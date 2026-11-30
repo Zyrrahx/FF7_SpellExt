@@ -2502,6 +2502,7 @@ static void link_chains(void)
 }
 
 static BOOL word_is(const char *start, const char *end, const char *word);
+#include "omc.inc"      /* (other mods' code) Gameplay Tweaks recognised by its bytes: the tiers every adaptation below reads */
 static void wide_watch(const char *where, BOOL known);      /* the wide item list, stage 0 (shadow): see "THE WIDE ITEM LIST" */
 static void wide_watch_tick(void);
 static int wide_live;                                       /* (stage 1, the switch) THE ONE VARIABLE: 1 once the item list is the DLL's wide array */
@@ -2527,7 +2528,7 @@ static void box_battle_note(const BYTE *copy, int rows);
 static BOOL box_aid_give(int number, int quantity, BOOL room, const char *aid);
 static void stock_add(int number, int quantity);
 static BOOL box_equip_list(int kind);    /* (the box, stage B4) the Equip menu's list from both stores: see "THE BOX (stage B4)" */
-static void stock_add_old_word(DWORD word);
+static void stock_add_old_word(DWORD word, const BYTE *at);     /* (wide_gear_gt stage 4) `at`: NULL for +0x1e; the seat's +0x1b byte for Gameplay Tweaks' second accessory */
 static void stock_remove(int number, int quantity);
 static BOOL stock_holds(int number);
 
@@ -3221,13 +3222,17 @@ static void __cdecl battle_slots_hook(int character)
 
 /* FUN_006f4db2(grid): cursor movement and scrolling for one grid. */
 static BOOL command_view_shown(int character);     /* ("New commands", stage 8) */
+static BOOL gt_phs_open_for(int actor);            /* (other mods' code) Gameplay Tweaks' In-Battle PHS list in this grid */
+static int gt_phs_bar_rows(int actor);
+static void gt_phs_open(int actor, int *grid);
 static void __cdecl battle_grid_input_hook(int *grid)
 {
     DWORD offset = (DWORD)grid - ADDR_BATTLE_MAGIC_GRID;
     int actor = (int)(offset / BATTLE_GRID_STRIDE);
 
     ((void (__cdecl *)(int *))FN_GRID_INPUT)(grid);
-    if (offset % BATTLE_GRID_STRIDE == 0 && actor < 3 && !command_view_shown(actor) && slide_window(actor, grid)) {  /* (new commands, stage 8) no sliding under a lent list */
+    if (offset % BATTLE_GRID_STRIDE == 0 && actor < 3 && !command_view_shown(actor) && !gt_phs_open_for(actor) &&    /* (GT's PHS list: its own rows, no spell window under it) */
+        slide_window(actor, grid)) {  /* (new commands, stage 8) no sliding under a lent list */
         mark_slot_flags_stale(actor);
         ((void (__cdecl *)(int, int))FN_REFRESH_SLOT_FLAGS)(actor, 1);
     }
@@ -3259,6 +3264,16 @@ static void draw_list_scrollbar(int character, short *bar, DWORD alpha, DWORD dr
 
 static void __cdecl battle_scrollbar_hook(short *bar, DWORD alpha)
 {
+    int rows = gt_phs_bar_rows(*(WORD *)ADDR_BATTLE_MENU_ACTOR);
+
+    if (rows > 0) {             /* (other mods' code) GT's In-Battle PHS list: the bar is the list's rows, the top as drawn */
+        short total = bar[BAR_TOTAL_ROWS];
+
+        bar[BAR_TOTAL_ROWS] = (short)rows;
+        ((void (__cdecl *)(short *, DWORD))FN_DRAW_SCROLLBAR)(bar, alpha);
+        bar[BAR_TOTAL_ROWS] = total;
+        return;
+    }
     draw_list_scrollbar(*(WORD *)ADDR_BATTLE_MENU_ACTOR, bar, alpha, FN_DRAW_SCROLLBAR);
 }
 
@@ -3455,6 +3470,8 @@ static void __cdecl battle_magic_open_hook(int actor, int list)
         set_window_base(actor, 0);
         mark_slot_flags_stale(actor);
     }
+    if (actor >= 0 && actor < 3)        /* (other mods' code) GT's In-Battle PHS: its list, only when that is the command (after a list's grid is given back) */
+        gt_phs_open(actor, (int *)(ADDR_BATTLE_MAGIC_GRID + (DWORD)actor * BATTLE_GRID_STRIDE));
     ((void (__cdecl *)(int, int))FN_REFRESH_SLOT_FLAGS)(actor, list);
 }
 
@@ -4132,6 +4149,13 @@ static struct wide_gear *wide_gears;        /* the catalogue: reserved once for 
 static int wide_gear_count, wide_gear_room;
 static WORD wide_gear_at[GEAR_WIDE_NUMBERS];        /* number - 10000 -> its place in the catalogue + 1; 0: not defined */
 static int gear_wide_live;                  /* THE ONE VARIABLE of wide gear: set once, by gear_wide_gate; never cleared */
+/* (other mods' code, wide_gear_gt stage 2) 1: wide gear is at work BESIDE Gameplay Tweaks' "Two Accessories" 1.78,
+   recognised whole with gameplay_tweaks_compat = yes and its bytes checked (gear_gt_refusal, with the gate). Wide pieces
+   are worn in the weapon, armour and FIRST accessory rows (+0x1c, +0x1d, +0x1e); the SECOND accessory byte (+0x1b, the
+   Equip menu's kind 3) never holds a lent slot: its row offers no wide piece and a lent value found there is set to ff.
+   Set once, by gear_wide_gate, only together with gear_wide_live; 0 without GT: then nothing below reads +0x1b. */
+static int gear_gt_live;
+#define GEAR_GT_ACC2            (SAVE_RECORD_ACCESSORY - 3)     /* 0x1b: GT's second accessory byte (its `sub eax,3` from +0x1e everywhere) */
 static WORD gear_lent[3][256];              /* [kind][slot] -> the wide number the slot is lent to; 0: free (or not a slot that is ever lent) */
 static BYTE gear_listed[3][256];            /* the slot is a candidate of the Equip menu's list as it was last built */
 static long gear_lends, gear_releases;      /* since the start */
@@ -4538,16 +4562,16 @@ static void gear_equip_plain(int kind);   /* (wide gear in the item list, stage 
 /* The game's list builder only knows item IDs 128-255 as weapons, and takes
    IDs 320-351 for accessories. Adds the new weapons to the weapon list and
    keeps them out of the accessory list. */
-static void __cdecl equip_list_hook(int kind)
+static void __cdecl equip_list_hook(int asked)
 {
     BYTE *list = (BYTE *)ADDR_EQUIP_LIST;
     int *count = (int *)ADDR_EQUIP_LIST_COUNT;
-    int i, n, hidden;
+    int i, n, hidden, kind = equip_kind(asked);    /* (other mods' code) Two Accessories' second row (kind 3) is an accessory row; the game's builder is asked as it was */
 
     if (box_live && box_equip_list(kind))   /* (the box, stage B4, R5) the list of what can be worn from BOTH stores, built by the DLL in the game's builder's place; never with the box off or LOCKED: then the lines below, as before */
         return;
     hidden = wide_equip_hide(kind); /* (the wide list, stage 3) with 510 rows: no more rows of gear than the list has room for; nothing with 320 */
-    ((void (__cdecl *)(int))FN_EQUIP_LIST)(kind);
+    ((void (__cdecl *)(int))FN_EQUIP_LIST)(asked);
     wide_equip_show(hidden);
     if (kind == 0) {
         int character = ((const BYTE *)ADDR_PARTY)[*(int *)ADDR_EQUIP_MENU_SLOT];
@@ -5209,28 +5233,31 @@ static __attribute__((unused)) void show_tables_to_driver(void)
    any operand is not what the unmodified exe holds, nothing is changed. */
 static void move_weapon_table(void)
 {
-    const int count = sizeof weapon_operands / sizeof weapon_operands[0];
+    int count;
+    const DWORD *operands;
     DWORD delta = (DWORD)weapon_table - ADDR_WEAPON_TABLE, old_protect;
     int i;
 
     if (InterlockedExchange(&weapon_sites_moved, 1))
         return;
+    operands = omc_table_operands(OMC_T_WEAPON, weapon_operands, sizeof weapon_operands / sizeof weapon_operands[0], &count);    /* (other mods' code) with Show Bonuses' edit */
     for (i = 0; i < count; i++) {
-        DWORD value = *(DWORD *)weapon_operands[i];
+        DWORD value = *(DWORD *)operands[i];
 
         if (value >= (DWORD)weapon_table && value < (DWORD)weapon_table + WEAPON_RECORD_SIZE)
             continue;                               /* shown to the driver at start-up (show_tables_to_driver) */
         if (value < ADDR_WEAPON_TABLE || value >= ADDR_WEAPON_TABLE + WEAPON_RECORD_SIZE) {
-            log_line("weapon table not moved: operand at %08lx holds %08lx", weapon_operands[i], value);
+            log_line("weapon table not moved: operand at %08lx holds %08lx", operands[i], value);
+            omc_say_owner(operands[i], "weapon table");
             return;
         }
     }
     for (i = 0; i < count; i++) {
-        DWORD *p = (DWORD *)weapon_operands[i];
+        DWORD *p = (DWORD *)operands[i];
 
         if (!VirtualProtect(p, 4, PAGE_EXECUTE_READWRITE, &old_protect)) {
             log_line("weapon table: VirtualProtect failed at %08lx after %d of %d operands (error %lu)",
-                     weapon_operands[i], i, count, GetLastError());
+                     operands[i], i, count, GetLastError());
             return;
         }
         if (*p < (DWORD)weapon_table || *p >= (DWORD)weapon_table + WEAPON_RECORD_SIZE)
@@ -5240,6 +5267,7 @@ static void move_weapon_table(void)
     }
     log_line("weapon table moved to %08lx (%d records): %d operands repointed", (DWORD)weapon_table,
              WEAPON_COUNT_EXTENDED, count);
+    omc_apply_extras(OMC_T_WEAPON, ADDR_WEAPON_TABLE, (DWORD)weapon_table, "weapon table");     /* (other mods' code) EXP Share */
     *(DWORD *)ADDR_KERNEL_WEAPON_POINTER = (DWORD)weapon_table;
     weapon_table_live = 1;
 }
@@ -5356,6 +5384,7 @@ static BOOL move_table_operands(const DWORD *operands, int count, DWORD old_base
             continue;                               /* shown to the driver at start-up (show_tables_to_driver) */
         if (value < old_base || value >= old_base + (DWORD)record_size) {
             log_line("%s table not moved: operand at %08lx holds %08lx", what, operands[i], value);
+            omc_say_owner(operands[i], "the table");
             return FALSE;
         }
     }
@@ -5380,10 +5409,15 @@ static void move_gear_tables(void)
 {
     if (InterlockedExchange(&gear_sites_moved, 1))
         return;
-    if (move_table_operands(armour_operands, sizeof armour_operands / sizeof armour_operands[0], ADDR_ARMOUR_TABLE,
-                            ARMOUR_RECORD_SIZE, armour_table, "armour")) {
-        *(DWORD *)ADDR_KERNEL_ARMOUR_POINTER = (DWORD)armour_table;
-        armour_table_live = 1;
+    {
+        int count;
+        const DWORD *operands = omc_table_operands(OMC_T_ARMOUR, armour_operands, sizeof armour_operands / sizeof armour_operands[0], &count);    /* (other mods' code) with Show Bonuses' edit */
+
+        if (move_table_operands(operands, count, ADDR_ARMOUR_TABLE, ARMOUR_RECORD_SIZE, armour_table, "armour")) {
+            *(DWORD *)ADDR_KERNEL_ARMOUR_POINTER = (DWORD)armour_table;
+            armour_table_live = 1;
+            omc_apply_extras(OMC_T_ARMOUR, ADDR_ARMOUR_TABLE, (DWORD)armour_table, "armour table");    /* (other mods' code) EXP Share */
+        }
     }
     if (move_table_operands(accessory_operands, sizeof accessory_operands / sizeof accessory_operands[0],
                             ADDR_ACCESSORY_TABLE, ACCESSORY_RECORD_SIZE, accessory_table, "accessory")) {
@@ -7586,11 +7620,12 @@ static int box_equip_return(DWORD number, DWORD quantity, DWORD caller, const ch
 static DWORD box_equip_take(DWORD number, DWORD quantity, DWORD caller, const char *routine);
 /* (the box, stage B5) A byte that is a LENT slot stands for a wide piece: see "THE BOX (stage B5), wide gear: the worn pieces" below. */
 static int gear_wide_live;
-static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from);
+static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from, const BYTE *at);
 static BOOL gear_wide_taken(DWORD word, DWORD caller, DWORD *answer);
 static void gear_wide_gate(void);       /* (with the Equip menu's start-up line, among the sites) */
 static void gear_wide_loaded(void);
 static void gear_worn_after_load(void); /* (the three are with the companion's code) */
+static void name_pad_after_load(void);  /* (the name pad) with the character records: see "THE NAME PAD" */
 static void forget_flags_poll(const char *moment);     /* (`forget_flag`) with the worn pieces' code */
 static void seat_when_poll(const char *moment);       /* (`seat_when`) after forget_flag's code */
 static void seat_when_after_load(void);
@@ -7602,6 +7637,7 @@ static void gear_worn_save_begin(void);
 static void gear_worn_save_end(int result);
 static BOOL gear_worn_writes(void);     /* (fix pass of B5, findings 2 and 3) */
 static int gear_worn_count(void);
+static int gear_acc2_count(void);       /* (wide_gear_gt stage 3) */
 static void gear_worn_take_file(const BYTE *file, DWORD size, const char *name);
 #define BOX_RETURN_STITM        0x0061e676u /* after `call 006cbffa` at 0061e671 */
 static __attribute__((noinline)) void __cdecl wide_game_add(DWORD argument)
@@ -7638,7 +7674,16 @@ static __attribute__((noinline)) DWORD __cdecl wide_game_remove_one(DWORD number
 
 static __attribute__((noinline)) void __cdecl wide_game_add_old(DWORD word)
 {
-    if (gear_wide_live && gear_wide_came_off(word, (DWORD)__builtin_return_address(0), BOX_FROM_GAME))      /* (the box, stage B5) the byte was a lent slot: the wide piece goes to the box; never unless wide gear is at work */
+    /* (other mods' code, wide_gear_gt stage 2) Gameplay Tweaks' strip (00717fa7 `50 52 e8`: push the byte's address, push
+       the word, call) leaves the byte's address in the dword just above the word, and after the call pops it back into eax
+       and writes ff through it (00717fae `5a 58 c6 00 ff`). It is READ here, first thing and only then; it is never written:
+       this routine keeps ONE declared parameter, so the compiler has no reason to store into the slot above it. The slot is
+       reached through the frame (ebp + 12: saved ebp, the return address, the word, then it), which makes this routine keep
+       a frame pointer. For every other caller the dword is the caller's own and is not looked at (gear_wide_came_off takes
+       it from the strip alone). */
+    const BYTE *at = gear_gt_live ? (const BYTE *)((volatile const DWORD *)__builtin_frame_address(0))[3] : NULL;
+
+    if (gear_wide_live && gear_wide_came_off(word, (DWORD)__builtin_return_address(0), BOX_FROM_GAME, at))      /* (the box, stage B5) the byte was a lent slot: the wide piece goes to the box; never unless wide gear is at work */
         return;
     if (box_live) {     /* (the box, stage B4, R4) the old piece of a swap, an accessory taken off, the strip: where arriving gear goes (wide_add itself while the box is LOCKED); never with the box off */
         box_equip_return(word & 0x1ff, (word & 0xffffu) >> 9, (DWORD)__builtin_return_address(0), "add (a piece of gear back to the list)", BOX_FROM_GAME);
@@ -7724,10 +7769,13 @@ static __attribute__((noinline)) void stock_add(int number, int quantity)
 }
 
 /* The game's add with the game's OLD word as its argument, (ID | quantity << 9), as the game's
-   own code builds it for a piece of gear (the DLL's "take everything off" for a seat). */
-static __attribute__((noinline)) void stock_add_old_word(DWORD word)
+   own code builds it for a piece of gear (the DLL's "take everything off" for a seat).
+   (Wide_gear_gt stage 4) `at`: NULL for the first accessory byte (+0x1e), as before; the address of the seat's SECOND
+   accessory byte (+0x1b, Gameplay Tweaks' "Two Accessories") when the strip returns that one: gear_wide_came_off then
+   takes the piece as ledger column 3. Read only while wide gear is at work. */
+static __attribute__((noinline)) void stock_add_old_word(DWORD word, const BYTE *at)
 {
-    if (gear_wide_live && gear_wide_came_off(word, (DWORD)__builtin_return_address(0), BOX_FROM_SEAT_STRIP))        /* (the box, stage B5) a seat's wide accessory; never unless wide gear is at work */
+    if (gear_wide_live && gear_wide_came_off(word, (DWORD)__builtin_return_address(0), BOX_FROM_SEAT_STRIP, at))    /* (the box, stage B5) a seat's wide accessory; never unless wide gear is at work */
         return;
     if (wide_live && box_live)      /* (the box, stage B4, R4) a seat's accessory, taken off by the DLL's own strip: where arriving gear goes; never with the box off */
         box_equip_return(word & 0x1ff, (word & 0xffffu) >> 9, (DWORD)__builtin_return_address(0), "add (the DLL's own, a piece of gear back)", BOX_FROM_SEAT_STRIP);
@@ -9294,7 +9342,12 @@ static int box_battle_surplus(BOOL won)
 #define BOX_RETURN_EQUIP_ARMOUR     0x00707563u /* after `call 006cbffa` at 0070755e */
 #define BOX_RETURN_EQUIP_ACCESSORY  0x007075b1u /* after `call 006cbffa` at 007075ac */
 #define BOX_RETURN_EQUIP_OFF        0x007072ecu /* after `call 006cbffa` at 007072e7 */
-#define BOX_RETURN_STRIP            0x00717fbfu /* after `call 006cbffa` at 00717fba */
+/* (other mods' code) the strip's add and where it returns: 00717fba / 00717fbf as the game has them; Gameplay Tweaks'
+   "Two Accessories" (1.78) moves the add to 00717fa9 (returning to 00717fae, inside an instruction in the game's code,
+   so no call of the game's returns there): omc_apply_wide sets both, before the switch reads its table. */
+static DWORD strip_add_site = 0x00717fbau;
+static DWORD box_return_strip = 0x00717fbfu;
+#define BOX_RETURN_STRIP            box_return_strip    /* after `call 006cbffa` at strip_add_site */
 #define BOX_RETURN_EQUIP_TAKE       0x007075ccu /* after `call 006cbe5f` at 007075c7 */
 #define BOX_FROM_SEAT_STRIP         2           /* the DLL's own strip of a seat's record */
 #define BOX_EQUIP_ROOM              0x140       /* the game's list: 00dca6a8-00dca7e7 */
@@ -9545,6 +9598,7 @@ static BOOL box_equip_list(int kind)
     BYTE *list = (BYTE *)ADDR_EQUIP_LIST;
     int character, n, i, listed, boxed, cut, fill;
 
+    kind = equip_kind(kind);         /* (other mods' code) Two Accessories' second row: accessories */
     if (!box_acts() || !wide_live || kind < 0 || kind > 2 || !box_equip_take_ours())
         return FALSE;       /* (a piece the box alone holds is offered only while the call that takes the chosen piece is the DLL's: else it would be worn AND stay in the box) */
     wide_sync("the Equip menu's list");
@@ -9762,6 +9816,7 @@ static void __cdecl load_accepted_hook(int argument)
         gear_worn_after_load();     /* (the box, stage B5, A14) the wide pieces the save's characters wore: lent a slot and worn again, or boxed, or carried; before the game rebuilds the party's figures (007224ab, after the Load menu closes); never unless wide gear is at work */
     else
         character_wide_wear_pending("a load");     /* (a sheet's wide piece) wide gear is not at work: each wish's one line, the stand-in stays */
+    name_pad_after_load();          /* (the name pad) with Gameplay Tweaks' "Two Accessories" only: a record with the character file's old 00 pad after its name, repaired once */
     seat_when_after_load();         /* (`seat_when`) the look: a save made with the bit on comes back as it was */
     forget_flags_poll("the end of a load");       /* (`forget_flag`) a save made with the bit on: settled now, after the save's wide pieces are worn again */
     command_learn_after_load();     /* (new commands, stage 9b) a field request and test_lesson, after the companion's learned entries were taken */
@@ -20725,26 +20780,29 @@ static void give_materia_on_load(void)
 /* All or nothing, like the weapon table. */
 static void move_materia_table(void)
 {
-    const int count = sizeof materia_operands / sizeof materia_operands[0];
+    int count;
+    const DWORD *operands;
     DWORD delta = (DWORD)materia_table - ADDR_MATERIA_TABLE, old_protect;
     int i;
 
     if (InterlockedExchange(&materia_sites_moved, 1))
         return;
+    operands = omc_table_operands(OMC_T_MATERIA, materia_operands, sizeof materia_operands / sizeof materia_operands[0], &count);  /* (other mods' code) with More Materia Pairs' reads */
     for (i = 0; i < count; i++) {
-        DWORD value = *(DWORD *)materia_operands[i];
+        DWORD value = *(DWORD *)operands[i];
 
         if (value < ADDR_MATERIA_TABLE - 2 || value >= ADDR_MATERIA_TABLE + MATERIA_RECORD_SIZE) {
-            log_line("materia table not moved: operand at %08lx holds %08lx", materia_operands[i], value);
+            log_line("materia table not moved: operand at %08lx holds %08lx", operands[i], value);
+            omc_say_owner(operands[i], "materia table");
             return;
         }
     }
     for (i = 0; i < count; i++) {
-        DWORD *p = (DWORD *)materia_operands[i];
+        DWORD *p = (DWORD *)operands[i];
 
         if (!VirtualProtect(p, 4, PAGE_EXECUTE_READWRITE, &old_protect)) {
             log_line("materia table: VirtualProtect failed at %08lx after %d of %d operands (error %lu)",
-                     materia_operands[i], i, count, GetLastError());
+                     operands[i], i, count, GetLastError());
             return;
         }
         *p += delta;
@@ -20755,6 +20813,7 @@ static void move_materia_table(void)
     *(DWORD *)ADDR_KERNEL_MATERIA_POINTER = (DWORD)materia_table;
     log_line("materia table moved to %08lx (%d records): %d operands repointed", (DWORD)materia_table,
              MATERIA_COUNT_EXTENDED, count);
+    omc_apply_extras(OMC_T_MATERIA, ADDR_MATERIA_TABLE, (DWORD)materia_table, "materia table");    /* (other mods' code) AP Plus, EXP Share */
 }
 
 /* ---- New characters (prototype) --------------------------------------------- */
@@ -20785,7 +20844,7 @@ static void move_materia_table(void)
 #define UNUSED_RECORD_ID        0xfe         /* never matches a party slot (ff = empty slot) */
 #define RECORD_NAME             0x10
 #define RECORD_MATERIA          0x40         /* 16 dwords: weapon slots, then armour slots */
-#define ADDR_PHS_MASKS          0x00dc0ddcu  /* two words: may join, is shown */
+#define ADDR_PHS_MASKS          0x00dc0ddcu  /* two words: locked in the party (field MMBLK / MMBUK), is shown */
 #define ADDR_BATTLE_SLOT_ID     0x009a87f4u  /* character ID of each battle party slot, 0x10 apart */
 #define ADDR_GROWTH_TABLE       0x0099ce10u  /* kernel growth records of the nine, 0x38 each */
 #define GROWTH_RECORD_SIZE      0x38
@@ -21108,6 +21167,7 @@ struct forget_view {
     int wide_worn[3];               /* the ledger: the wide piece the record wears of each kind, 0 none */
     int wide_slot[3];               /* the lent slot of wide_number now, -1 none */
     unsigned long start_materia[16];        /* the sheet's materia: ID | AP << 8, ffffffff empty */
+    int wide_acc2;                  /* (wide_gear_gt stage 3) the ledger: the wide piece worn in Gameplay Tweaks' second accessory row (+0x1b), 0 none (always 0 without it) */
 };
 
 /* forget_judge's answers */
@@ -21157,6 +21217,9 @@ static int forget_judge(const struct forget_view *v, int *detail)
             return FORGET_GEAR_DIFFERS;
         }
     }
+    *detail = 3;
+    if (v->wide_acc2)
+        return FORGET_GEAR_DIFFERS;     /* (wide_gear_gt stage 3) a wide piece in the second accessory row: no sheet names one, so the record is not its sheet's (detail 3) */
     for (i = 0; i < 16; i++) {
         const unsigned char *m = v->record + FORGET_RECORD_MATERIA + i * 4;
         int want = (int)(v->start_materia[i] & 0xff), have = m[0];
@@ -22177,6 +22240,8 @@ static int seat_for(struct new_character *c, int spare_slot)
                 continue;
             if (there && there->keep_seat > 0)
                 continue;                   /* `keep_seat`: that seat is nobody else's */
+            if (there && (((const WORD *)ADDR_PHS_MASKS)[0] & (1 << id)))
+                continue;                   /* its character is locked (MMBLK): it does not give its seat up */
             if (seat_when_holds(seat))
                 continue;                   /* (`seat_when`) a key whose bit is on holds it */
             for (slot = 0; slot < 3; slot++)
@@ -23923,6 +23988,36 @@ static void install_form_hooks(BOOL archive_hooked)
                        : ": no form = key is honoured");
 }
 
+/* (other mods' code) A call of a game routine that may return with ebx changed. Gameplay Tweaks 1.78's Two
+   Accessories rewrites FUN_006c545b (FN_COPY_WEAPON) with code that uses ebx (xor ebx,ebx / inc ebx at 006c573f /
+   006c57d1 and 006c5933 / 006c5977) and does not save it: the routine's prologue keeps only ebp, esi and edi. So it,
+   and the game routines that call it without saving ebx themselves (FUN_00700a9f, FUN_006cc2fb, FUN_006cc3e8, and
+   through them FUN_006cc446 and FUN_006cbd32), return with ebx = 1. A C caller here may keep a value in ebx across
+   the call: the PHS list's seat loop kept its counter there and never ended. Two Accessories also changes ebx in
+   FUN_00717eb6 (FN_STRIP_CHARACTER, its block at 00717f89), which is called through here too; Break Damage's cave at
+   009a7000 changes it in FUN_005da5da (FN_HIT_TARGET), not called through here. This calls `routine` with one argument
+   (a routine that takes none ignores it) and gives ebx, esi, edi and ebp back, whatever the routine did with them.
+   `routine` must be cdecl (it leaves its argument for the caller: each one named above ends with a plain c3 ret,
+   READ FROM CODE ff7_en.exe). Returns eax. */
+DWORD __cdecl game_call_keep_regs(DWORD routine, DWORD arg);
+__attribute__((naked)) DWORD __cdecl game_call_keep_regs(DWORD routine __attribute__((unused)), DWORD arg __attribute__((unused)))
+{
+    __asm__(
+        "pushl %ebx\n"
+        "pushl %esi\n"
+        "pushl %edi\n"
+        "pushl %ebp\n"
+        "pushl 24(%esp)\n"              /* arg */
+        "call *24(%esp)\n"              /* routine (above the argument just pushed) */
+        "addl $4, %esp\n"
+        "popl %ebp\n"
+        "popl %edi\n"
+        "popl %esi\n"
+        "popl %ebx\n"
+        "ret\n"
+    );
+}
+
 /* ---- New characters in the PHS ---- */
 
 /* The PHS screen keeps a list of the character IDs outside the party and
@@ -24088,28 +24183,82 @@ static void phs_replace(BYTE was, BYTE now, const BYTE *but)
             phs_all[i] = now;
 }
 
-/* The second press. When it would exchange a party slot with a stand-in, the stand-in is seated
-   first (see "stand-ins" above). */
+/* ---- The PHS's lock (00dc0ddc word 0, set by the field's MMBLK) ----
+
+   The game refuses a locked character in the PHS with the buzzer: at the first press (FUN_00700794,
+   the byte under the cursor) and at the second (FUN_007008c3, the second byte); a refused press
+   changes nothing else, so after a refused second press the first choice is still waiting. Its test
+   is (1 << (byte & 0x1f)) against the 16-bit word, so seats 12-15 are locked by bits 12-15, and a
+   stand-in byte (16 or more in its low five bits) and ff are never locked. Other mods may jump over
+   those four tests (Gameplay Tweaks 1.78 In-Battle PHS: its BattlePHS and Misc\FreePartyFix folders
+   write EB at 007007de, 0070084e, 00700906, 00700969, "swapping required chars outside of battle").
+   The two presses are followed here and make the same test for a byte IN THE PARTY (party[0..2]),
+   so a locked party member stays where it is whatever those bytes are, and a stand-in never takes a
+   locked member's place in the party (the game would write the stand-in byte into the party: a crash
+   in FUN_006c545b). A locked byte in the grid is let through to the game: without those EB bytes
+   the game's own test refuses it as before; with them, a locked member that GT's In-Battle PHS
+   swapped out of the party (GT writes 00dc0230 directly, and tests no lock) can be put back. */
+#define SITE_PHS_CHOOSE         0x00700a8fu  /* the only call of FUN_00700794 (from FUN_00700a75) */
+#define FN_PHS_CHOOSE           0x00700794u  /* FUN_00700794: first press; notes the chosen cell */
+#define ADDR_PHS_CHOSEN_MODE    0x00dca180u  /* the mode of the first press (the game writes it before its test) */
+
+static BOOL phs_byte_locked(BYTE b)
+{
+    return (((const WORD *)ADDR_PHS_MASKS)[0] & (1u << (b & 0x1f))) != 0;
+}
+
+/* The cell under the cursor in mode 0 (the party column) or 1 (the grid), or NULL. */
+static BYTE *phs_cursor_cell(int mode)
+{
+    int i = *(const int *)0x00dca17cu, row = *(const int *)0x00dca128u, column = *(const int *)0x00dca11cu;
+
+    if (mode == 0 && i >= 0 && i < 3)
+        return (BYTE *)ADDR_PARTY + i;
+    if (mode == 1 && row >= 0 && row < 3 && column >= 0 && column < 3)
+        return (BYTE *)ADDR_PHS_LIST + row * 3 + column;
+    return NULL;
+}
+
+/* The first press: a locked character in the party column is refused as the game refuses it (a
+   locked character in the grid goes to the game's routine, see above). */
+static void __cdecl phs_choose_hook(void)
+{
+    int mode = *(const int *)0x0091f480u;
+    const BYTE *cell = mode == 0 ? phs_cursor_cell(0) : NULL;
+
+    if (cell && phs_byte_locked(*cell)) {
+        *(int *)ADDR_PHS_CHOSEN_MODE = mode;
+        ((void (__cdecl *)(int))FN_PLAY_SOUND)(3);
+        return;
+    }
+    ((void (__cdecl *)(void))FN_PHS_CHOOSE)();
+}
+
+/* The second press. A locked character in the party, on either side, is refused as the game refuses
+   it (a locked character in the grid may come into the party). When it
+   would exchange a party slot with a stand-in, the stand-in is seated first (see "stand-ins" above);
+   a stand-in byte that cannot be seated is never handed to the game's swap. */
 static void __cdecl phs_swap_hook(void)
 {
     int *detail = (int *)ADDR_PHS_DETAIL_RECORD, mode = *(const int *)0x0091f480u, id = -1;
     BYTE *party = (BYTE *)ADDR_PARTY, *list = (BYTE *)ADDR_PHS_LIST;
-    BYTE *first = *(BYTE **)0x00dca174u, *second = NULL, *cell = NULL, *slot = NULL;
-    const WORD *phs = (const WORD *)ADDR_PHS_MASKS;
+    BYTE *first = *(BYTE **)0x00dca174u, *second = phs_cursor_cell(mode), *cell = NULL, *slot = NULL;
     struct new_character *c;
 
-    if (mode == 0 && *(const int *)0x00dca17cu >= 0 && *(const int *)0x00dca17cu < 3)
-        second = party + *(const int *)0x00dca17cu;
-    else if (mode == 1 && *(const int *)0x00dca128u >= 0 && *(const int *)0x00dca128u < 3 &&
-             *(const int *)0x00dca11cu >= 0 && *(const int *)0x00dca11cu < 3)
-        second = list + *(const int *)0x00dca128u * 3 + *(const int *)0x00dca11cu;
+    if (second && ((second >= party && second < party + 3 && phs_byte_locked(*second))
+                   || (first >= party && first < party + 3 && phs_byte_locked(*first)))) {
+        /* as the game's refusal (00700906 / 00700969): the buzzer, and the first choice stays waiting
+           (the first is tested too, for when the first press was not followed); only a byte in the
+           party: a locked one in the grid may come back into the party */
+        ((void (__cdecl *)(int))FN_PLAY_SOUND)(3);
+        return;
+    }
     if (second && first >= list && first < list + 9 && second >= party && second < party + 3)
         cell = first, slot = second;
     else if (second && second >= list && second < list + 9 && first >= party && first < party + 3)
         cell = second, slot = first;
     c = cell ? standin_character(*cell) : NULL;
-    /* (the game refuses a locked second cell itself; the first was tested when it was chosen) */
-    if (c && new_characters_live && !(phs[0] & (1 << (*second & 0x1f)))) {
+    if (c && new_characters_live) {
         BOOL was_there;
 
         seat_given_up = NULL;
@@ -24135,7 +24284,7 @@ static void __cdecl phs_swap_hook(void)
             *(int *)0x00dca118u = 0;
             for (n = 0; n < 3; n++)
                 if (party[n] != 0xff) {
-                    ((void (__cdecl *)(int))FN_COPY_WEAPON)(n);
+                    game_call_keep_regs(FN_COPY_WEAPON, (DWORD)n);
                     ((void (__cdecl *)(int))FN_REBUILD_SLOT)(n);
                 }
             return;
@@ -24145,6 +24294,13 @@ static void __cdecl phs_swap_hook(void)
         *cell = (BYTE)id;
         if (cell == first)
             *(BYTE *)0x00dca154u = (BYTE)id;    /* the game's note of the first press's character */
+    }
+    if (cell && (*cell & 0xd0) == 0x10) {
+        /* a stand-in byte (0x10-0x1f, 0x30-0x3f) that was not seated: the game would write it into the
+           party, and it is no character's ID */
+        ((void (__cdecl *)(int))FN_PLAY_SOUND)(3);
+        log_line("PHS: list byte %02x (a character without a seat) could not be seated: not swapped into the party", *cell);
+        return;
     }
     ((void (__cdecl *)(void))FN_PHS_SWAP)();
     if (new_character(*detail))
@@ -24195,7 +24351,7 @@ static void __cdecl phs_build_list_hook(int mode)
     int id, i, count = 0;
 
     new_characters_joining();
-    ((void (__cdecl *)(int))FN_PHS_BUILD_LIST)(mode);
+    game_call_keep_regs(FN_PHS_BUILD_LIST, (DWORD)mode);
     for (i = 0; i < PHS_ALL_MAX; i++)
         phs_all[i] = 0xff;
     for (i = 0; i < 9; i++)
@@ -24206,7 +24362,7 @@ static void __cdecl phs_build_list_hook(int mode)
         if (!new_character(id) || !(visible & (1 << id)))
             continue;
         party[0] = (BYTE)id;
-        ((void (__cdecl *)(int))FN_COPY_WEAPON)(0);
+        game_call_keep_regs(FN_COPY_WEAPON, 0);
         ((void (__cdecl *)(int))FN_REBUILD_SLOT)(0);
         if (party[1] == id || party[2] == id || first == id)
             continue;
@@ -24214,7 +24370,7 @@ static void __cdecl phs_build_list_hook(int mode)
             phs_all[count++] = (BYTE)id;
     }
     party[0] = first;
-    ((void (__cdecl *)(int))FN_COPY_WEAPON)(0);
+    game_call_keep_regs(FN_COPY_WEAPON, 0);
     ((void (__cdecl *)(int))FN_REBUILD_SLOT)(0);
     for (i = 0; i < ROSTER_MAX && new_characters_live; i++) {       /* those with a record but no seat: stand-ins */
         const struct new_character *c = &new_characters[i];
@@ -24852,6 +25008,15 @@ static void portrait_source_line(const struct new_character *c)
 }
 
 /* Reads the character file. Returns how many characters it defines. */
+/* (the name pad: see "THE NAME PAD" with build_character_record) */
+#define NAME_PAD_LAST           0x1b        /* the name's last byte (+0x10 + 11): Gameplay Tweaks' second accessory */
+#define NAME_PAD_GT_MOST        10          /* the most characters a name keeps with that option */
+static int name_pad_gt(void)
+{
+    return omc_known_folder(OMC_F_TWOACCESSORIES_CODE);
+}
+static void name_pad_self_test(void);
+
 static int load_characters(void)
 {
     char path[MAX_PATH + 96];
@@ -24963,7 +25128,15 @@ static int load_characters(void)
                 trim(&value, &stop);
                 p = value;
                 if (word_is(start, key_end, "name")) {
+                    int k;
+
                     encode_text_range(current->name, sizeof current->name, value, stop);
+                    for (k = 0; k < (int)sizeof current->name && current->name[k] != 0xff; k++)
+                        ;
+                    if (name_pad_gt() && k > NAME_PAD_GT_MOST && k < (int)sizeof current->name) {
+                        current->name[NAME_PAD_GT_MOST] = current->name[NAME_PAD_GT_MOST + 1] = 0xff;
+                        problem = "the name has 11 characters: with Gameplay Tweaks' \"Two Accessories\" the 11th would be its second accessory byte (+0x1b): the name is cut to 10";
+                    }
                 } else if (word_is(start, key_end, "base")) {
                     if (!parse_number(&p, stop, &n) || p != stop || n > 8)
                         problem = "base must be one of the nine characters, 0 to 8";
@@ -25904,9 +26077,25 @@ static DWORD flim_hash(const BYTE *p, DWORD n)
 }
 
 /* Is the row one of this moment's? The info rows only when `info` (the registry has not moved that table). */
+/* (other mods' code) Rows another mod's recognised code moved (to its new address) or dropped (to 0), set before the
+   checks (Gameplay Tweaks' Character Order Randomizer: flim_alias_cor). None: every row at its own address. */
+static DWORD flim_alias_from[2], flim_alias_to[2];
+static int flim_alias_count;
+
+static DWORD flim_row_at(const struct flim_row *row)
+{
+    int i;
+
+    for (i = 0; i < flim_alias_count; i++)
+        if (row->at == flim_alias_from[i])
+            return flim_alias_to[i];
+    return row->at;
+}
+
 static int flim_row_in(const struct flim_row *row, int moment, int info)
 {
-    return flim_groups[row->group].moment == moment && (row->group != FLIM_G_INFO || info);
+    return flim_groups[row->group].moment == moment && (row->group != FLIM_G_INFO || info) &&
+           flim_row_at(row) != 0;      /* (other mods' code) a read another mod dropped is no row */
 }
 
 /* The edited field's bytes: 4 for an operand, 1 for the rest. */
@@ -25934,9 +26123,11 @@ static DWORD flim_value(const struct flim_row *row, const DWORD *new_base)
 /* Where the row's instruction is in `image` (which holds the exe's image from address `base`, `size` bytes), or NULL. */
 static BYTE *flim_place(BYTE *image, DWORD base, DWORD size, const struct flim_row *row)
 {
-    if (row->at < base || row->at - base > size || size - (row->at - base) < row->length)
+    DWORD at = flim_row_at(row);        /* (other mods' code) a read another mod moved */
+
+    if (!at || at < base || at - base > size || size - (at - base) < row->length)
         return NULL;
-    return image + (row->at - base);
+    return image + (at - base);
 }
 
 static DWORD flim_field(const BYTE *p, const struct flim_row *row)
@@ -26132,6 +26323,15 @@ static void flim_trip_range(DWORD models, DWORD *from, DWORD *to)
     *to = 32 * 0x88;
 }
 /* ---- FIELD LIMITS PURE end ---- */
+
+/* (other mods' code) Gameplay Tweaks' "Character Order Randomizer" (1.78) recognised: its read of the entity script
+   positions sits at 0061c135 (the same 8 bytes as the row at 0061c13b), and the read at 0061c843 is gone from its code. */
+static void flim_alias_cor(void)
+{
+    flim_alias_from[0] = OMC_GT_COR_OLD_READ, flim_alias_to[0] = OMC_GT_COR_READ;
+    flim_alias_from[1] = OMC_GT_COR_GONE_READ, flim_alias_to[1] = 0;
+    flim_alias_count = 2;
+}
 
 /* The DLL's tables, all of them (the KAWAI work buffers are most of it), zero at start as the game's are. */
 static BYTE flim_space[FLIM_SPACE_BYTES] __attribute__((aligned(16)));
@@ -26557,20 +26757,26 @@ static BOOL guard_field_join(void)
    reads as materia and overwrites with ff. A seat's record is at a negative index, so for those
    IDs the same work is done here on that record, with the game's own two routines; an ID that
    is no seat (14 and 15 with two seats), or a seat with no record yet, has nothing taken off and
-   nothing written. Every other ID goes to the game's routine as before. */
+   nothing written. Every other ID goes to the game's routine as before.
+   (Wide_gear_gt stage 4) With Gameplay Tweaks' "Two Accessories" recognised whole (name_pad_gt) the seat's SECOND
+   accessory byte (+0x1b) comes off too, after +0x1e, as GT's own strip does for the nine: added first, then ff. Without
+   it +0x1b is the name's 12th byte and is not touched. The nine never come here (their IDs go to GT's strip), so no
+   piece goes through both strips. */
 #define SITE_STRIP_CHARACTER    0x006cbd9du  /* the only call of FUN_00717eb6 */
 #define FN_STRIP_CHARACTER      0x00717eb6u  /* FUN_00717eb6(character ID) */
 #define FN_MATERIA_TO_STOCK     0x006cc0eau  /* FUN_006cc0ea(materia dword): into the first empty stock slot */
 #define FN_ITEM_TO_LIST         0x006cbffau  /* FUN_006cbffa(item word: ID, count << 9) */
 #define SAVE_RECORD_MATERIA     0x40         /* 8 dwords for the weapon's slots, then 8 for the armour's */
 
+#define SEAT_STRIP_ACC2         (SAVE_RECORD_ACCESSORY - 3)     /* (wide_gear_gt stage 4) 0x1b: GT's second accessory byte (GEAR_GT_ACC2) */
+
 static void __cdecl strip_character_hook(int id)
 {
     BYTE *record;
-    int i;
+    int i, seat_strip_second = name_pad_gt();       /* (wide_gear_gt stage 4) +0x1b is an accessory only while GT's "Two Accessories" is recognised whole (as the name pad, stage 1); otherwise the name's 12th byte, never touched */
 
     if (id < NEW_CHARACTER_FIRST_ID || id >= NEW_CHARACTER_FIRST_ID + SEAT_MAX) {
-        ((void (__cdecl *)(int))FN_STRIP_CHARACTER)(id);
+        game_call_keep_regs(FN_STRIP_CHARACTER, (DWORD)id);     /* (GT Two Accessories changes ebx in it) */
         return;
     }
     record = new_character_record(id);
@@ -26588,10 +26794,18 @@ static void __cdecl strip_character_hook(int id)
         }
     }
     if (record[SAVE_RECORD_ACCESSORY] != 0xff) {
-        stock_add_old_word((DWORD)(record[SAVE_RECORD_ACCESSORY] + 0x120) | 0x200);    /* (the game's add, FN_ITEM_TO_LIST, in whichever format is live) */
+        stock_add_old_word((DWORD)(record[SAVE_RECORD_ACCESSORY] + 0x120) | 0x200, NULL);      /* (the game's add, FN_ITEM_TO_LIST, in whichever format is live) */
         record[SAVE_RECORD_ACCESSORY] = 0xff;
     }
-    log_line("MENU 0x11 (take everything off) for character %d: done on the seat's own record", id);
+    if (seat_strip_second && record[SEAT_STRIP_ACC2] != 0xff) {
+        /* (wide_gear_gt stage 4) Gameplay Tweaks' "Two Accessories" recognised whole: the SECOND accessory byte (+0x1b) comes off
+           too, in GT's own order (its strip, 00717f89: +0x1e, then +0x1b; each added first, then ff): a game accessory to where
+           arriving gear goes, once; a wide one (a lent slot) through the ledger's column 3, once */
+        stock_add_old_word((DWORD)(record[SEAT_STRIP_ACC2] + 0x120) | 0x200, record + SEAT_STRIP_ACC2);
+        record[SEAT_STRIP_ACC2] = 0xff;
+    }
+    log_line("MENU 0x11 (take everything off) for character %d: done on the seat's own record%s", id,
+             seat_strip_second ? " (both accessory rows: Gameplay Tweaks' \"Two Accessories\")" : "");
 }
 
 /* ---- Field entities for the seats, added as a field is read --------------------------------
@@ -28443,7 +28657,12 @@ static void __cdecl name_screen_hook(int id)
         if (record) {
             for (i = 0; i < 9 && naming_stray[i] != 0xff; i++)
                 record[0x10 + i] = naming_stray[i];
-            for (; i < 12; i++)
+            for (; i < 11; i++)     /* (wide_gear_gt stage 4, decision D7; review 1 minor 2 (a)) the pad ends at +0x1a ALWAYS: GT on or off,
+                                       gameplay_tweaks_compat yes or no. The screen gives at most 9 letters (the copy above stops at 9),
+                                       so the name ends by +0x19 and +0x1b is never needed for it. Under GT's "Two Accessories" +0x1b is
+                                       the record's SECOND accessory and stays as it is (a game or a wide one), so a rename made with GT
+                                       off keeps what a GT-on save put there. (An old 00 pad at +0x1b stays too, and after a rename stage
+                                       1's judge no longer sees it, since +0x1a is ff now: under GT it shows as one worn Power Wrist.) */
                 record[0x10 + i] = 0xff;
             log_line("name screen: character %d renamed in its record", character_file_id(naming_character));
         }
@@ -29118,22 +29337,32 @@ static void field_limits_dllmain(void)
 {
     char *text;
     DWORD size = 0, image_size, saved[FLIM_PAGES_MOST];
-    int breaking, limits, bad = -1;
+    int breaking, limits, compat, bad = -1;
     BYTE *image = (BYTE *)FLIM_IMAGE;
 
     text = read_whole_file(FLIM_GAME_FILE, &size);
     if (!text)
         return;
     flim_peek(text, size, &breaking, &limits);
+    compat = omc_peek_compat(text, size);   /* (other mods' code) gameplay_tweaks_compat, as the full reading will take it */
     VirtualFree(text, 0, MEM_RELEASE);
     if (!breaking || !limits)
         return;
     image_size = flim_image_size();
     flim_set_bases();
+    if (omc_detect_cor() == OMC_KNOWN && compat) {
+        /* (other mods' code) Gameplay Tweaks' bytes are in already: its moved read takes the row's place, the dropped one is no row */
+        flim_alias_cor();
+        log_line("field limits: Gameplay Tweaks' \"Character Order Randomizer\" (%s) recognised: 2 sites adjusted (%08lx for %08lx; %08lx is not in its code)",
+                 OMC_GT_VERSION, OMC_GT_COR_READ, OMC_GT_COR_OLD_READ, OMC_GT_COR_GONE_READ);
+    }
     if (flim_check(image, FLIM_IMAGE, image_size, FLIM_DLLMAIN, 0, 0, flim_new_base, &bad) < 0) {
         flim_state = FLIM_STATE_REFUSED;
         log_line("field limits: NOT on: the game's code at %08lx (%s) is not as the exe has it (another mod's patch?): nothing moved; fields keep 16 models and 48 entities",
                  bad >= 0 ? flim_rows[bad].at : 0, flim_row_what(bad));
+        if (bad >= 0 && omc_cor_dllmain > OMC_NONE && omc_folder_covers(OMC_F_RANDOMIZER_CHARACTERORDERRANDO, flim_rows[bad].at))
+            log_line("field limits: Gameplay Tweaks' \"Character Order Randomizer\" writes there (%s): turn that option off to have field limits",
+                     omc_cor_dllmain == OMC_KNOWN ? "gameplay_tweaks_compat = no: not adapted" : "a version this DLL does not know");
         return;
     }
     if (!flim_unprotect(FLIM_DLLMAIN_LOW, FLIM_DLLMAIN_HIGH, saved)) {
@@ -29190,6 +29419,27 @@ static void flim_kernel_refused(const char *why, DWORD at)
              flim_state == FLIM_STATE_HALF ? "; the start-up half stays (the tables the driver reads are the DLL's)" : "");
 }
 
+/* (other mods' code) At the first kernel load, when the start-up half moved the field tables with the game's bytes at
+   0061c13b and 0061c843 and Gameplay Tweaks' "Character Order Randomizer" was written over them after it: GT's moved
+   read at 0061c135 still names the game's table (cc0cf8). It is pointed at the DLL's, and the two rows take GT's form,
+   so the check of the start-up half below finds them as planned. Nothing unless recognised (omc_detect) now. */
+static void flim_cor_late(void)
+{
+    const BYTE *p = omc_read_memory(OMC_GT_COR_READ, 8);
+    static const BYTE read[4] = { 0x66, 0x8b, 0x14, 0x4d };
+
+    if (flim_alias_count || !omc_known(OMC_O_CHARORDER))
+        return;
+    if (!p || !omc_same_bytes(p, read, 4) || omc_dword(p + 4) != 0x00cc0cf8u || !omc_put_dword(OMC_GT_COR_READ + 4, flim_script_pos)) {
+        log_line("field limits: Gameplay Tweaks' \"Character Order Randomizer\" was written after start-up, but its read at %08lx is not as expected: left alone",
+                 OMC_GT_COR_READ);
+        return;
+    }
+    flim_alias_cor();
+    log_line("field limits: Gameplay Tweaks' \"Character Order Randomizer\" was written after start-up: its read at %08lx repointed to %08lx",
+             OMC_GT_COR_READ, flim_script_pos);
+}
+
 /* At the first kernel load, after fields_start (the registry has moved the info table, or not): the rest, checked
    against the code as the driver left it. All or nothing; 32 models and 255 entities only when both halves landed. */
 static void field_limits_kernel_load(void)
@@ -29218,6 +29468,8 @@ static void field_limits_kernel_load(void)
         flim_kernel_refused("the start-up peek of the game file did not find breaking_limits = on and field_limits = on", 0);
         return;
     }
+    flim_cor_late();                /* (other mods' code) Character Order Randomizer written after the start-up half: its moved read named first */
+    omc_apply_extras(OMC_T_SCRIPT_POS, 0x00cc0cf8u, flim_script_pos, "field limits (entity script positions)");  /* (other mods' code) Item Randomizer's STITM read */
     image_size = flim_image_size();
     if (flim_check(image, FLIM_IMAGE, image_size, FLIM_DLLMAIN, 0, 1, flim_new_base, &bad) < 0) {
         flim_kernel_refused("a start-up operand no longer names the DLL's table (the driver rewrote it?)", flim_rows[bad].at);
@@ -29226,6 +29478,7 @@ static void field_limits_kernel_load(void)
     if (flim_check(image, FLIM_IMAGE, image_size, FLIM_KERNEL, info, 0, flim_new_base, &bad) < 0) {
         log_line("breaking limits: field_limits: the game's code at %08lx (%s) is not as the exe has it (another mod's patch?)",
                  flim_rows[bad].at, flim_row_what(bad));
+        omc_say_owner(flim_rows[bad].at, "field limits");
         flim_kernel_refused("the game's code is not as the exe has it", flim_rows[bad].at);
         return;
     }
@@ -29690,7 +29943,7 @@ static void __cdecl new_game_hook(void)
     }
     sxc2_forget_loaded();           /* nothing of the game that was loaded is carried into this one's SXC2 files */
     wide_watch("before a new game", FALSE);         /* (the wide list, shadow) reads only */
-    ((void (__cdecl *)(void))FN_NEW_GAME_DEFAULTS)();
+    game_call_keep_regs(FN_NEW_GAME_DEFAULTS, 0);
     wide_refill("a new game");      /* (the switch) the BLOCK is taken; nothing unless the switch is on */
     wide_new_game();                /* is the stock the kernel's starting stock? (for the log) */
 }
@@ -30015,11 +30268,19 @@ static void enable_new_characters(void)
     int i, ok = 0, count;
     BOOL archive_name_hooked;
 
-    if (new_characters_live || !weapon_table_live)
+    if (new_characters_live)
         return;
+    if (!weapon_table_live) {
+        static LONG said;
+
+        if (!InterlockedExchange(&said, 1))
+            log_line("*** new characters OFF: the weapon table was not moved (see the \"weapon table not moved\" line above): no character of the character file is switched on this run (a seat shows its base character) ***");
+        return;
+    }
     count = load_characters();
     if (!count)
         return;
+    name_pad_self_test();           /* (the name pad) with Gameplay Tweaks' "Two Accessories" only: its one line */
     if (!driver_weapon_pointer_ok) {
         log_line("new characters off: the original driver may still read the game's weapon table");
         return;
@@ -30104,6 +30365,8 @@ static void enable_new_characters(void)
     for (i = 0; i < 2; i++)
         ok += patch_call(render_ninth_sites[i], FN_RENDER_TEXTURE, render_ninth_portrait_hook);
     ok += patch_call(SITE_PHS_SWAP, FN_PHS_SWAP, phs_swap_hook);
+    log_line("PHS: a locked party member is refused at the first press as well as the second: %s",
+             patch_call(SITE_PHS_CHOOSE, FN_PHS_CHOOSE, phs_choose_hook) ? "on" : "NOT on (only the second press tests it)");
     ok += patch_call(SITE_PHS_BUILD_LIST, FN_PHS_BUILD_LIST, phs_build_list_hook);
     log_line("PHS: the grid scrolls when there are more than nine to show: %s",
              patch_call(SITE_PHS_UP, FN_PHS_REPEAT, phs_up_hook) & patch_call(SITE_PHS_DOWN, FN_PHS_REPEAT, phs_down_hook)
@@ -34330,7 +34593,418 @@ static void state_dex_end(int actor)
              now == state_run[actor].dex_written ? " (the value before the state)" : " (it had been changed since the raise: only the state's part comes off, at least 1 left)");
 }
 
+/* ---- (other mods' code) Gameplay Tweaks 1.78's In-Battle PHS: SpellExt's seated characters in its list (stage 6b) ----
+   GT's In-Battle PHS (command 1d) borrows the battle Magic grid (window 6, 00dc2110 + actor * 0x700) and draws in its own
+   code cave at 009a7a00 (read from GT 1.78's bytes; tools/work/compat_gameplaytweaks/s6b/DESIGN_6b.md): the cell number
+   is the character ID, cells above 8 are not drawn (009a7a50), the record is 00dbfd8c + cell * 0x84, and the grid's top
+   row is set back to 0 at every frame (009a7a0d). So the grid never scrolls and characters 12-15 have no cell.
+   With the option recognised by all its bytes (omc_known) and gameplay_tweaks_compat = yes, five places of GT's cave are
+   rewritten here (gt_phs_list_install: every one compared first, all or none, read back):
+     P0 009a7a0d  c7 42 14 00 00 00 00  -> 7 nops: the grid keeps its own top row (it scrolls)
+     P1 009a7a50  83 f8 08 7f 72        -> jmp gt_phs_draw_thunk: a cell is drawn through the list below
+     P2 009a7b2b  69 d0 84 00 00        -> jmp gt_phs_select_thunk: a cell may be chosen through the list
+     P3 009a7b09  66 89 c2 e9 87        -> jmp gt_phs_value_thunk: the chosen value (00dc3c78) is the ID, not the cell
+     P4 009a7cdd  89 45 fc 89 4d        -> jmp gt_phs_limits_thunk: the game's own copy of the party's limits (00703517,
+                                           whose limit-entry calls and table this DLL already follows) in place of GT's
+                                           loop over the old limit table
+   The list is made when the grid opens (battle_magic_open_hook): the nine in their own cells 0-8 with GT's own tests,
+   then from cell 9 each SEATED character 12-15 that has a record and is shown. The grid's total rows [7] become the
+   list's rows (at least the rows shown), so the game's own scrolling and page keys stop at its last row. Characters
+   without a seat (the menu PHS's stand-ins) are not listed: seating one (seat_put) is a menu's work, never a battle's.
+   Nothing of the game's code and nothing FFNx replaced is written: only GT's bytes. */
+/* ---- GT PHS PURE BEGIN (no game memory, no Windows: s6b/test compiles this block as it is) ---- */
+#define GT_PHS_NINE             9            /* GT's own cells: characters 0-8 */
+#define GT_PHS_FIRST_SEAT       12           /* = NEW_CHARACTER_FIRST_ID */
+#define GT_PHS_SEATS            4            /* = SEAT_MAX */
+#define GT_PHS_CELLS_MAX        (GT_PHS_NINE + GT_PHS_SEATS)
+#define GT_PHS_IDS              16
+
+struct gt_phs_view {                    /* what the list reads of the game, for each character ID 0-15 */
+    DWORD shown;                        /* the dword at 00dc0dde, as GT reads it: bit per ID */
+    BYTE party[3];                      /* 00dc0230..32 */
+    BYTE seated[GT_PHS_IDS];            /* 12-15: a character sits in the seat (and its record index is the seat's) */
+    BYTE has_record[GT_PHS_IDS];        /* 12-15: the seat's record holds it (record byte 0 = its ID) */
+    WORD hp[GT_PHS_IDS];                /* the record's HP word (+0x2c) */
+};
+
+struct gt_phs_list {
+    int actor;                          /* battle menu slot the list was made for; -1 none */
+    int cells, rows, visible;           /* cells in use (9 + listed seats), the grid's rows, the rows shown */
+    BYTE id[GT_PHS_CELLS_MAX];          /* cell -> character ID */
+};
+
+/* The list: the nine in their own cells, then each seat whose character is seated, has its record and is shown. */
+static void gt_phs_build(const struct gt_phs_view *v, int seats, int visible, struct gt_phs_list *out)
+{
+    int id;
+
+    out->cells = 0;
+    for (id = 0; id < GT_PHS_NINE; id++)
+        out->id[out->cells++] = (BYTE)id;
+    for (id = GT_PHS_FIRST_SEAT; id < GT_PHS_FIRST_SEAT + seats && id < GT_PHS_FIRST_SEAT + GT_PHS_SEATS; id++)
+        if (v->seated[id] && v->has_record[id] && (v->shown >> id & 1))
+            out->id[out->cells++] = (BYTE)id;
+    out->visible = visible;
+    out->rows = (out->cells + 2) / 3 > visible ? (out->cells + 2) / 3 : visible;
+}
+
+/* The character in a cell: 0-8 are GT's own (the cell itself); a later cell only in the list made for this menu. -1 none. */
+static int gt_phs_cell_char(const struct gt_phs_list *l, int actor_now, int cell)
+{
+    if (cell < 0)
+        return -1;
+    if (cell < GT_PHS_NINE)
+        return cell;
+    if (l->actor != actor_now || cell >= l->cells)
+        return -1;
+    return l->id[cell];
+}
+
+/* -1 not drawn, 0 grey (HP 0 or in the party: refused), 1 white (may be chosen). For 0-8 exactly GT's tests (009a7a59-
+   009a7ab2 draw, 009a7b2b-009a7b79 choose): shown bit, HP word, the three party bytes. */
+static int gt_phs_cell_state(const struct gt_phs_view *v, int id)
+{
+    if (id < 0 || id >= GT_PHS_IDS || (id >= GT_PHS_NINE && id < GT_PHS_FIRST_SEAT))
+        return -1;
+    if (!(v->shown >> id & 1))
+        return -1;
+    if (id >= GT_PHS_FIRST_SEAT && (!v->seated[id] || !v->has_record[id]))
+        return -1;
+    if (v->hp[id] == 0 || v->party[0] == id || v->party[1] == id || v->party[2] == id)
+        return 0;
+    return 1;
+}
+
+/* The top row kept inside the list. */
+static int gt_phs_clamp(int rows, int visible, int top)
+{
+    if (top > rows - visible)
+        top = rows - visible;
+    return top < 0 ? 0 : top;
+}
+
+/* A swap by GT's PHS (its call of 005cf650 at 009a7d6e, which rebuilds all three slots' battle data): the member who
+   leaves ends its state; a member who stays keeps it, and gets back what that rebuild undid (dexterity raise, frozen
+   gauge). */
+struct gt_phs_swap_plan { BYTE end[3], dex_again[3], gauge_again[3]; };
+
+static void gt_phs_swap_plan_of(int slot, const BYTE on[3], const BYTE dex_on[3], const BYTE gauge_held[3], struct gt_phs_swap_plan *p)
+{
+    int k;
+
+    for (k = 0; k < 3; k++) {
+        p->end[k] = (BYTE)(k == slot && on[k]);
+        p->dex_again[k] = (BYTE)(k != slot && on[k] && dex_on[k]);
+        p->gauge_again[k] = (BYTE)(k != slot && on[k] && gauge_held[k]);
+    }
+}
+
+/* A staying member's dexterity raise put on again over the rebuilt plain value: 255 at most; *added = what really is. */
+static BYTE gt_phs_dex_again(BYTE plain, BYTE wanted, BYTE *added)
+{
+    unsigned room = 255u - plain;
+
+    *added = (BYTE)(wanted > room ? room : wanted);
+    return (BYTE)(plain + *added);
+}
+
+/* The five writes in GT's cave, in the order they are made, each with GT 1.78's bytes it must find. */
+#define GT_PHS_SITES            5
+#define GT_PHS_REBUILD_SITE     OMC_GT_PHS_REBUILD_CALL  /* (P5, read only: 009a7d6e) GT's call of 005cf650: this DLL's gt_phs_rebuild_hook (6a) */
+static const struct gt_phs_site { DWORD at; BYTE length, thunk; BYTE want[7]; const char *what; } gt_phs_sites[GT_PHS_SITES] = {
+    { 0x009a7b2bu, 5, 2, { 0x69, 0xd0, 0x84, 0x00, 0x00 },             "P2 the confirm tests" },
+    { 0x009a7b09u, 5, 3, { 0x66, 0x89, 0xc2, 0xe9, 0x87 },             "P3 the chosen value" },
+    { 0x009a7cddu, 5, 4, { 0x89, 0x45, 0xfc, 0x89, 0x4d },             "P4 the limit copy" },
+    { 0x009a7a50u, 5, 1, { 0x83, 0xf8, 0x08, 0x7f, 0x72 },             "P1 the cell drawn" },
+    { 0x009a7a0du, 7, 0, { 0xc7, 0x42, 0x14, 0x00, 0x00, 0x00, 0x00 }, "P0 the top row" },
+};
+struct gt_phs_write { DWORD at; BYTE length; BYTE bytes[7]; };
+
+/* Every site checked (and P5 is this DLL's call), then the writes planned: to[1..4] = the thunks of P1-P4 (to[0] unused:
+   P0 is nops). -1 when all hold and `out` is filled; else the index of the first site that differs (GT_PHS_SITES: P5). */
+static int gt_phs_plan(omc_reader read, DWORD rebuild_hook, const DWORD to[5], struct gt_phs_write out[GT_PHS_SITES])
+{
+    const BYTE *p = read(GT_PHS_REBUILD_SITE, 5);
+    int i, k;
+
+    if (!p || p[0] != 0xe8 || GT_PHS_REBUILD_SITE + 5 + omc_dword(p + 1) != rebuild_hook)
+        return GT_PHS_SITES;
+    for (i = 0; i < GT_PHS_SITES; i++) {
+        const struct gt_phs_site *s = &gt_phs_sites[i];
+
+        p = read(s->at, s->length);
+        if (!p || !omc_same_bytes(p, s->want, s->length))
+            return i;
+    }
+    for (i = 0; i < GT_PHS_SITES; i++) {
+        const struct gt_phs_site *s = &gt_phs_sites[i];
+        DWORD rel = to[s->thunk] - (s->at + 5);
+
+        out[i].at = s->at;
+        out[i].length = s->length;
+        for (k = 0; k < s->length; k++)
+            out[i].bytes[k] = 0x90;
+        if (s->thunk) {
+            out[i].bytes[0] = 0xe9;
+            for (k = 0; k < 4; k++)
+                out[i].bytes[1 + k] = (BYTE)(rel >> (8 * k));
+        }
+    }
+    return -1;
+}
+/* ---- GT PHS PURE END ---- */
+typedef char gt_phs_ids_agree[GT_PHS_FIRST_SEAT == NEW_CHARACTER_FIRST_ID && GT_PHS_SEATS == SEAT_MAX ? 1 : -1];
+
+#define GT_PHS_RECORD_HP        0x2c         /* the record's HP word (GT's 00dbfdb8 = 00dbfd8c + 0x2c) */
+#define GT_PHS_RECORD_NAME      0x10         /* the name GT draws (00dbfd9c) */
+#define ADDR_GT_PHS_SHOWN       0x00dc0ddeu  /* the "is shown" word, read as a dword as GT does */
+#define ADDR_GT_PHS_COMMAND     0x00dc3c70u  /* = ADDR_MENU_COMMAND: GT compares the dword with 1d */
+#define ADDR_GT_PHS_ACTOR       0x0099e308u  /* byte: the acting party slot, as GT's swap reads it (009a7c5e) */
+#define FN_COPY_PARTY_LIMITS    0x00703517u  /* FUN_00703517: each party slot's limits into its battle record */
+static const BYTE gt_phs_copy_head[8] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x14, 0x56, 0x57 };    /* its first bytes (the game's) */
+static struct gt_phs_list gt_phs = { -1, 0, 0, 0, { 0 } };
+static BOOL gt_phs_live;                /* P0-P4 written */
+static BOOL gt_phs_said;                /* this battle's list line */
+static BYTE gt_phs_leaving[3] = { 0xff, 0xff, 0xff };  /* the character in the chooser's slot when it chose (for the swap's line) */
+static int gt_phs_swap_lines;
+
+/* A record GT's list draws: the nine's at their own place (as GT), a seat's at the seat's index; NULL for anything else. */
+static BYTE *gt_phs_record(int id)
+{
+    if (id >= 0 && id < GT_PHS_NINE)
+        return (BYTE *)ADDR_SAVE_RECORDS + id * SAVE_RECORD_SIZE;
+    if (id >= NEW_CHARACTER_FIRST_ID && id < NEW_CHARACTER_FIRST_ID + seat_count)
+        return new_character_record(id);
+    return NULL;
+}
+
+static void gt_phs_view_fill(struct gt_phs_view *v)
+{
+    const BYTE *party = (const BYTE *)ADDR_PARTY;
+    int id;
+
+    v->shown = *(const DWORD *)ADDR_GT_PHS_SHOWN;
+    v->party[0] = party[0], v->party[1] = party[1], v->party[2] = party[2];
+    for (id = 0; id < GT_PHS_IDS; id++) {
+        const BYTE *record = gt_phs_record(id);
+
+        v->seated[id] = v->has_record[id] = 0;
+        v->hp[id] = record ? *(const WORD *)(record + GT_PHS_RECORD_HP) : 0;
+        if (id < NEW_CHARACTER_FIRST_ID || !record)
+            continue;
+        v->seated[id] = (BYTE)(new_characters_live && new_character(id) &&
+                               ((const DWORD *)ADDR_ID_TO_RECORD)[id] == (DWORD)new_character_index(id));
+        v->has_record[id] = (BYTE)(record[0] == id);
+    }
+}
+
+/* Is GT's PHS list open in this battle menu slot's grid now (its command is 1d and the list was made for it)? */
+static BOOL gt_phs_open_for(int actor)
+{
+    return gt_phs_live && *(const DWORD *)ADDR_GT_PHS_COMMAND == 0x1d && gt_phs.actor == actor;
+}
+
+/* battle_scrollbar_hook: the list's rows while it is open, else 0. */
+static int gt_phs_bar_rows(int actor)
+{
+    return gt_phs_open_for(actor) ? gt_phs.rows : 0;
+}
+
+/* battle_magic_open_hook (006d9b8c, the end of window 6's set-up): when the command is GT's 1d, the list for this menu
+   slot; the grid's total rows become the list's, its top row is kept inside them (the cursor memory). */
+static void gt_phs_open(int actor, int *grid)
+{
+    struct gt_phs_view v;
+    int visible = grid[GRID_VISIBLE_ROWS], i, left_out = 0, n = 0;
+    char ids[32], why[96];
+
+    if (!gt_phs_live || *(const DWORD *)ADDR_GT_PHS_COMMAND != 0x1d)
+        return;
+    gt_phs.actor = -1;
+    if (visible < 1 || visible > WINDOW_ROWS)
+        return;                         /* not a grid this was made for: GT's nine alone */
+    gt_phs_view_fill(&v);
+    gt_phs_build(&v, seat_count, visible, &gt_phs);
+    gt_phs.actor = actor;
+    grid[GRID_TOTAL_ROWS] = gt_phs.rows;
+    grid[GRID_TOP_ROW] = gt_phs_clamp(gt_phs.rows, visible, grid[GRID_TOP_ROW]);
+    if (gt_phs_said)
+        return;
+    gt_phs_said = TRUE;
+    for (i = 0; i < ROSTER_MAX && new_characters_live; i++) {
+        const struct new_character *c = &new_characters[i];
+
+        left_out += c->defined && !c->seated && c->has_record && !c->hidden;
+    }
+    ids[0] = 0;
+    for (i = GT_PHS_NINE; i < gt_phs.cells; i++)
+        n += wsprintfA(ids + n, " %d", gt_phs.id[i]);
+    for (i = NEW_CHARACTER_FIRST_ID; i < NEW_CHARACTER_FIRST_ID + seat_count; i++)
+        if (new_characters_live && new_character(i) && ((const DWORD *)ADDR_ID_TO_RECORD)[i] != (DWORD)new_character_index(i))
+            log_line("In-Battle PHS (Gameplay Tweaks %s): character %d is not listed: its record index (%ld) is not its seat's (%d)",
+                     OMC_GT_VERSION, i, (long)((const DWORD *)ADDR_ID_TO_RECORD)[i], new_character_index(i));
+    if (left_out)
+        wsprintfA(why, "; %d character(s) without a seat are not listed in battle: the menu PHS seats them", left_out);
+    else
+        why[0] = 0;
+    log_line("In-Battle PHS (Gameplay Tweaks %s): battle list: the nine in their cells, then %d seated character(s)%s%s, %d rows (%d shown)%s",
+             OMC_GT_VERSION, gt_phs.cells - GT_PHS_NINE, gt_phs.cells > GT_PHS_NINE ? ":" : "", ids, gt_phs.rows, visible, why);
+}
+
+/* From the thunks (cdecl, called from GT's code with the battle menu's slot in 00dc3c7c). */
+int __cdecl gt_phs_draw_cell(int cell, DWORD *out)
+{
+    struct gt_phs_view v;
+    int id = gt_phs_cell_char(&gt_phs, *(const WORD *)ADDR_BATTLE_MENU_ACTOR, cell), state;
+    BYTE *record;
+
+    if (id < 0)
+        return 0;
+    gt_phs_view_fill(&v);
+    state = gt_phs_cell_state(&v, id);
+    record = gt_phs_record(id);
+    if (state < 0 || !record)
+        return 0;
+    out[0] = (DWORD)(record + GT_PHS_RECORD_NAME);
+    out[1] = state ? 7 : 0;             /* GT's colours: 7, or 0 for one that cannot be chosen */
+    return 1;
+}
+
+int __cdecl gt_phs_cell_ok(int cell)
+{
+    struct gt_phs_view v;
+    int id = gt_phs_cell_char(&gt_phs, *(const WORD *)ADDR_BATTLE_MENU_ACTOR, cell);
+
+    if (id < 0)
+        return 0;
+    gt_phs_view_fill(&v);
+    return gt_phs_cell_state(&v, id) == 1 && gt_phs_record(id) != NULL;
+}
+
+int __cdecl gt_phs_cell_value(int cell)
+{
+    int actor = *(const WORD *)ADDR_BATTLE_MENU_ACTOR, id = gt_phs_cell_char(&gt_phs, actor, cell);
+
+    if (id < 0)
+        return cell;                    /* (never: the cell was accepted) GT's own value */
+    if (actor >= 0 && actor < 3)
+        gt_phs_leaving[actor] = ((const BYTE *)ADDR_PARTY)[actor];
+    return id;
+}
+
+void __cdecl gt_phs_limits(void)
+{
+    ((void (__cdecl *)(void))FN_COPY_PARTY_LIMITS)();
+}
+
+/* ---- GT PHS THUNKS BEGIN (s6b/test assembles these natively with the exits pointed at its own labels) ---- */
+#define GT_PHS_X_DRAW           "0x006dfb43"     /* the game's push y, x / call 006f5b03 (eax, ecx, edx loaded there) */
+#define GT_PHS_X_SKIP           "0x009a7ac7"     /* GT's skip: add esp, 4 (its push of 3ecd4fdf) / jmp 006dfb6b */
+#define GT_PHS_X_OK             "0x006d9c6c"     /* GT's own way on: eax, ecx, edx loaded there */
+#define GT_PHS_X_BUZZ           "0x006d9d6f"     /* the buzzer */
+#define GT_PHS_X_VALUE          "0x006d9c98"     /* mov [00dc3c78], dx; eax and ecx loaded after it */
+#define GT_PHS_X_LIMITS_DONE    "0x009a7d54"     /* add esp, 10 / mov esp, ebp / pop ebp: GT's own end of its limit block */
+/* P1, 009a7a50: eax = the cell; GT has pushed 3ecd4fdf (9a7a39). Drawn: the colour and the name pushed as GT does. */
+__attribute__((naked)) void gt_phs_draw_thunk(void)
+{
+    __asm__(
+        "subl $8, %esp\n"
+        "movl %esp, %ecx\n"
+        "pushl %ecx\n"
+        "pushl %eax\n"
+        "call _gt_phs_draw_cell\n"
+        "addl $8, %esp\n"
+        "popl %ecx\n"                   /* out[0]: the name */
+        "popl %edx\n"                   /* out[1]: the colour */
+        "testl %eax, %eax\n"
+        "jz 1f\n"
+        "pushl %edx\n"
+        "pushl %ecx\n"
+        "pushl $" GT_PHS_X_DRAW "\n"
+        "ret\n"
+        "1:\n"
+        "pushl $" GT_PHS_X_SKIP "\n"
+        "ret\n"
+    );
+}
+
+/* P2, 009a7b2b: eax = the cell. */
+__attribute__((naked)) void gt_phs_select_thunk(void)
+{
+    __asm__(
+        "pushl %eax\n"
+        "call _gt_phs_cell_ok\n"
+        "addl $4, %esp\n"
+        "testl %eax, %eax\n"
+        "jz 1f\n"
+        "pushl $" GT_PHS_X_OK "\n"
+        "ret\n"
+        "1:\n"
+        "pushl $" GT_PHS_X_BUZZ "\n"
+        "ret\n"
+    );
+}
+
+/* P3, 009a7b09: eax = the cell; dx = the value stored. */
+__attribute__((naked)) void gt_phs_value_thunk(void)
+{
+    __asm__(
+        "pushl %eax\n"
+        "call _gt_phs_cell_value\n"
+        "addl $4, %esp\n"
+        "movl %eax, %edx\n"
+        "pushl $" GT_PHS_X_VALUE "\n"
+        "ret\n"
+    );
+}
+
+/* P4, 009a7cdd: inside GT's frame (ebp), its ecx already popped: every register kept, then GT's own end of the block. */
+__attribute__((naked)) void gt_phs_limits_thunk(void)
+{
+    __asm__(
+        "pushal\n"
+        "call _gt_phs_limits\n"
+        "popal\n"
+        "pushl $" GT_PHS_X_LIMITS_DONE "\n"
+        "ret\n"
+    );
+}
+/* ---- GT PHS THUNKS END ---- */
+
 static void commands_battle_start(void);       /* ("New commands", after the materia file code) */
+
+/* A new character's limit data in party slot `slot`, from its record: gauge, level, divisor, limit slots (the game's
+   FUN_005cf650 does this for the nine only). `battle_start`: also the character's full_gauge (a battle-start thing). */
+static void seat_limits_set(int slot, BOOL battle_start)
+{
+    const BYTE *party = (const BYTE *)ADDR_PARTY;
+    struct new_character *c = new_character(party[slot]);
+    BYTE *limit = (BYTE *)ADDR_BATTLE_LIMIT + slot * 0x34, *battle = (BYTE *)ADDR_BATTLE_RECORDS + slot * 0x440;
+    BYTE *record;
+    int level;
+
+    if (!c || (c->limits_like < 0 && !c->own_limits))
+        return;
+    record = new_character_record(party[slot]);
+    level = record[0x0e];
+    if (record[0] != party[slot] || level < 1 || level > 4)
+        return;
+    if (battle_start && c->full_gauge > 0) {
+        record[0x0f] = 0xff;
+        log_line("new character %d: full_gauge: limit gauge filled for this battle", party[slot]);
+    }
+    *(WORD *)(limit + 8) = *(WORD *)(limit + 10) = record[0x0f];           /* gauge, 0-255 */
+    limit[5] = (BYTE)(level - 1);
+    *(DWORD *)(limit + 0x1c) = c->full_gauge > 0 ? 1 : c->own_limits ? c->limit_gauge[level - 1]
+        : *(const DWORD *)(ADDR_GROWTH_TABLE + c->limits_like * GROWTH_RECORD_SIZE + 0x28 + (level - 1) * 4);
+    *(WORD *)(battle + 0x1a) = (WORD)(record[0x0f] << 8);
+    battle[0x20] = (BYTE)level;
+    ((void (__cdecl *)(int, int, BYTE *))FN_LIMIT_SLOTS)(party[slot], *(const WORD *)(record + 0x22), battle + 0xac);
+    if (*(WORD *)(limit + 8) == 0xff) {
+        ((void (__cdecl *)(int))FN_LIMIT_READY)(slot);
+        *(WORD *)(0x009a8b18u + slot * 0x44) &= 0xfffe;
+    }
+}
 
 static void __cdecl battle_start_party_hook(void)
 {
@@ -34361,11 +35035,11 @@ static void __cdecl battle_start_party_hook(void)
     native_battle_start();          /* native effects: no group handle or task is carried over */
     prop_battle_start();        /* props: no group handle, armed prop or task is carried over */
     state_battle_start();       /* states: nobody is in one when a battle starts */
+    gt_phs_said = FALSE, gt_phs.actor = -1, gt_phs_leaving[0] = gt_phs_leaving[1] = gt_phs_leaving[2] = 0xff;   /* (other mods' code) GT's In-Battle PHS: this battle's list line; no list, no choice yet */
     form_in_slot[0] = form_in_slot[1] = form_in_slot[2] = NULL;    /* forms: every slot holds its own model */
     pause_battle_start();
     char_ai_battle_start();     /* character AI: no seat is linked (before the party's init scripts run) */
     for (slot = 0; slot < 3; slot++) {
-        struct new_character *c = new_character(party[slot]);
         BYTE *limit = (BYTE *)ADDR_BATTLE_LIMIT + slot * 0x34, *battle = (BYTE *)ADDR_BATTLE_RECORDS + slot * 0x440;
 
         if (party[slot] < 9 && (test_full_gauge_mask & (1u << party[slot]))) {
@@ -34381,31 +35055,153 @@ static void __cdecl battle_start_party_hook(void)
             }
             log_line("[test] full_gauge: character %d in slot %d starts with a full limit gauge", party[slot], slot);
         }
-        BYTE *record;
-        int level;
+        seat_limits_set(slot, TRUE);
+    }
+}
 
-        if (!c || (c->limits_like < 0 && !c->own_limits))
-            continue;
-        record = new_character_record(party[slot]);
-        level = record[0x0e];
-        if (record[0] != party[slot] || level < 1 || level > 4)
-            continue;
-        if (c->full_gauge > 0) {
-            record[0x0f] = 0xff;
-            log_line("new character %d: full_gauge: limit gauge filled for this battle", party[slot]);
+/* (other mods' code) Gameplay Tweaks' In-Battle PHS rebuilds the party's battle data after a swap by calling
+   FUN_005cf650 itself (its call at 009a7d6e, inside its own code), past the hook at 00437efd: the game's routine gives
+   a character of 9 and up limit level ff and no limit slots. The call is chained here: the game's routine, then for
+   each slot the same seat fix-up as at a battle's start (gauge, level, divisor, limit slots; from the record, which
+   GT's swap has just written back through 005c6b60). None of the battle-start resets.
+   (stage 6b) 005cf650 rebuilds ALL THREE slots, and GT then loads all three party models again (0042a45c, through
+   pick_models_hook and load_party_model_hook: a seat's own files, every slot its own form). So first, while the old
+   models are still loaded: the scripts lent into them go back (as at any action's set-up), and the member who leaves
+   (the acting slot, 0099e308) ends its state and drops an armed prop, which the newcomer would otherwise inherit. After
+   005cf650: a member who stays in a state gets back its dexterity raise and its frozen gauge, which the rebuild undid,
+   and the time gauge's dexterity snapshot is taken again (as at a battle's start, before GT's 004339c2 for each slot).
+   A staying state's idle is lent again by the state's own task once the reload gives the model a new script table. */
+static void bs_party_models_reloaded(void);
+static void __cdecl gt_phs_rebuild_hook(void)
+{
+    int slot = *(const BYTE *)ADDR_GT_PHS_ACTOR, k;
+    const BYTE *party = (const BYTE *)ADDR_PARTY;
+    BYTE on[3], dex_on[3], held[3], left = 0xff;
+    struct gt_phs_swap_plan plan;
+    char kept[200];
+    int n = 0;
+
+    if (slot > 2) {                     /* (never: GT swaps the acting party slot) the 6a body alone */
+        ((void (__cdecl *)(void))FN_BATTLE_START_PARTY)();
+        for (k = 0; k < 3; k++)
+            seat_limits_set(k, FALSE);
+        return;
+    }
+    for (k = 0; k < 3; k++) {
+        on[k] = state_run[k].on;
+        dex_on[k] = state_run[k].dex_on;
+        held[k] = state_run[k].gauge_held;
+    }
+    gt_phs_swap_plan_of(slot, on, dex_on, held, &plan);
+    left = gt_phs_leaving[slot];
+    gt_phs_leaving[slot] = 0xff;
+    spell_bytes_put_back();             /* script_bytes: lent cast slots back into the models still loaded */
+    state_scripts_restore_all();        /* a state's attack slots likewise */
+    if (plan.end[slot])
+        state_end(slot, "the actor left the party (In-Battle PHS)");
+    state_run[slot].armed = state_run[slot].reached = 0;
+    state_action[slot].live = 0;
+    prop_disarm(slot, "the actor left the party (In-Battle PHS)");
+    ((void (__cdecl *)(void))FN_BATTLE_START_PARTY)();
+    for (k = 0; k < 3; k++)
+        seat_limits_set(k, FALSE);
+    kept[0] = 0;
+    for (k = 0; k < 3; k++) {
+        if (plan.dex_again[k]) {
+            BYTE *dex = (BYTE *)(ADDR_ACTOR_DEXTERITY + (DWORD)k * 0x68), plain = *dex, added;
+
+            *dex = gt_phs_dex_again(plain, state_run[k].dex_added, &added);
+            state_run[k].dex_base = plain;
+            state_run[k].dex_written = *dex;
+            state_run[k].dex_added = added;
+            state_run[k].dex_on = added != 0;
+            n += wsprintfA(kept + n, "; slot %d keeps its state's dexterity %u -> %u", k, (unsigned)plain, (unsigned)*dex);
         }
-        *(WORD *)(limit + 8) = *(WORD *)(limit + 10) = record[0x0f];           /* gauge, 0-255 */
-        limit[5] = (BYTE)(level - 1);
-        *(DWORD *)(limit + 0x1c) = c->full_gauge > 0 ? 1 : c->own_limits ? c->limit_gauge[level - 1]
-            : *(const DWORD *)(ADDR_GROWTH_TABLE + c->limits_like * GROWTH_RECORD_SIZE + 0x28 + (level - 1) * 4);
-        *(WORD *)(battle + 0x1a) = (WORD)(record[0x0f] << 8);
-        battle[0x20] = (BYTE)level;
-        ((void (__cdecl *)(int, int, BYTE *))FN_LIMIT_SLOTS)(party[slot], *(const WORD *)(record + 0x22), battle + 0xac);
-        if (*(WORD *)(limit + 8) == 0xff) {
-            ((void (__cdecl *)(int))FN_LIMIT_READY)(slot);
-            *(WORD *)(0x009a8b18u + slot * 0x44) &= 0xfffe;
+        if (plan.gauge_again[k]) {
+            DWORD *divisor = (DWORD *)(ADDR_BATTLE_LIMIT + (DWORD)k * 0x34 + 0x1c);
+
+            if (*divisor != STATE_GAUGE_NEVER) {
+                state_run[k].gauge_divisor = *divisor;
+                *divisor = STATE_GAUGE_NEVER;
+            }
+            n += wsprintfA(kept + n, "; slot %d keeps its frozen gauge", k);
         }
     }
+    atb_dex_battle_start();             /* atb_follows_dexterity: the dexterity GT's 004339c2 for each slot is about to read */
+    if (gt_phs_swap_lines < 32) {
+        gt_phs_swap_lines++;
+        if (left == 0xff)
+            log_line("In-Battle PHS: party slot %d: character %d came in%s%s; the party's models are loaded again by Gameplay Tweaks",
+                     slot, party[slot], plan.end[slot] ? "; the leaving member's state ended" : "", kept);
+        else
+            log_line("In-Battle PHS: party slot %d: character %d left, character %d came in%s%s; the party's models are loaded again by Gameplay Tweaks",
+                     slot, left, party[slot], plan.end[slot] ? "; its state ended" : "", kept);
+    }
+    bs_party_models_reloaded();         /* model_skinning: the reload GT makes next is expected, not counted against a skin */
+}
+
+/* (stage 6b) From omc_chain_limit_calls, with In-Battle PHS recognised by all its bytes and gameplay_tweaks_compat = yes:
+   GT's list made SpellExt's (see "Gameplay Tweaks 1.78's In-Battle PHS" above). All checks, then all five writes, then
+   a read-back; a failure puts back what was written. Without seats nothing is written and nothing is said. */
+static BOOL command_call_goes_to(DWORD site, const void *target);
+static void gt_phs_list_install(void)
+{
+    static const struct { DWORD site; const void *hook; const char *name; } hooks[3] = {
+        { SITE_BATTLE_MAGIC_OPEN, (const void *)battle_magic_open_hook, "the list's set-up" },
+        { SITE_BATTLE_GRID_INPUT, (const void *)battle_grid_input_hook, "the grid's input" },
+        { SITE_BATTLE_SCROLLBAR, (const void *)battle_scrollbar_hook, "the scrollbar" },
+    };
+    DWORD to[5] = { 0, (DWORD)gt_phs_draw_thunk, (DWORD)gt_phs_select_thunk, (DWORD)gt_phs_value_thunk, (DWORD)gt_phs_limits_thunk };
+    struct gt_phs_write w[GT_PHS_SITES];
+    DWORD low = 0xffffffffu, high = 0, old_protect;
+    char why[160];
+    int i, k, bad;
+
+    if (seat_count < 1)
+        return;
+    why[0] = 0;
+    for (i = 0; i < 3 && !why[0]; i++)
+        if (!command_call_goes_to(hooks[i].site, hooks[i].hook))
+            wsprintfA(why, "SpellExt's call at %08lx (%s) is not in", hooks[i].site, hooks[i].name);
+    if (!why[0] && !bytes_are(FN_COPY_PARTY_LIMITS, gt_phs_copy_head, sizeof gt_phs_copy_head))
+        wsprintfA(why, "the game's limit copy %08lx does not start as the game's", FN_COPY_PARTY_LIMITS);
+    if (!why[0] && (bad = gt_phs_plan(omc_read_memory, (DWORD)gt_phs_rebuild_hook, to, w)) >= 0) {
+        if (bad == GT_PHS_SITES)
+            wsprintfA(why, "the swap's party rebuild call at %08lx is not this DLL's", GT_PHS_REBUILD_SITE);
+        else {
+            const BYTE *p = (const BYTE *)gt_phs_sites[bad].at;
+
+            wsprintfA(why, "%s at %08lx holds %02x %02x %02x %02x %02x, not Gameplay Tweaks 1.78's", gt_phs_sites[bad].what,
+                      gt_phs_sites[bad].at, p[0], p[1], p[2], p[3], p[4]);
+        }
+    }
+    for (i = 0; i < GT_PHS_SITES && !why[0]; i++) {
+        low = w[i].at < low ? w[i].at : low;
+        high = w[i].at + w[i].length > high ? w[i].at + w[i].length : high;
+    }
+    if (!why[0] && !VirtualProtect((void *)low, high - low, PAGE_EXECUTE_READWRITE, &old_protect))
+        wsprintfA(why, "VirtualProtect error %lu at %08lx", GetLastError(), low);
+    if (!why[0]) {
+        for (i = 0; i < GT_PHS_SITES; i++)
+            copy_bytes((BYTE *)w[i].at, w[i].bytes, w[i].length);
+        for (i = 0, bad = 0; i < GT_PHS_SITES; i++)
+            bad |= !bytes_are(w[i].at, w[i].bytes, w[i].length);
+        if (bad) {
+            for (k = 0; k < GT_PHS_SITES; k++)
+                copy_bytes((BYTE *)gt_phs_sites[k].at, gt_phs_sites[k].want, gt_phs_sites[k].length);
+            wsprintfA(why, "a written site did not read back: all five put back");
+        }
+        VirtualProtect((void *)low, high - low, old_protect, &old_protect);
+        FlushInstructionCache(GetCurrentProcess(), (void *)low, high - low);
+    }
+    if (why[0]) {
+        log_line("In-Battle PHS (Gameplay Tweaks %s): its battle list NOT adapted (%s): characters 12-15 cannot be swapped in from it (swapping one out works); the menu PHS lists them",
+                 OMC_GT_VERSION, why);
+        return;
+    }
+    gt_phs_live = TRUE;
+    log_line("In-Battle PHS (Gameplay Tweaks %s): its battle list is SpellExt's: the nine in their cells, then the seated characters 12-15 that are shown; the grid scrolls (%08lx %08lx %08lx %08lx %08lx written, each compared first and read back); characters without a seat are not listed in battle",
+             OMC_GT_VERSION, gt_phs_sites[4].at, gt_phs_sites[3].at, gt_phs_sites[1].at, gt_phs_sites[0].at, gt_phs_sites[2].at);
 }
 
 /* Learning limits reads kill and use thresholds from the growth record of
@@ -36481,6 +37277,9 @@ static void move_limit_tables(void)
     repoint_operand(0x007021b2u, ADDR_LIMIT_TABLE, limit_table, "limit table (Limit menu)");
     repoint_operand(0x00428030u, ADDR_LIMIT_EFFECT_SETUP, limit_effect_setup, "limit effect set-up table");
     repoint_operand(0x0042838du, ADDR_LIMIT_EFFECT_INDEX, limit_effect_index, "limit effect table");
+    omc_apply_extras(OMC_T_LIMIT, ADDR_LIMIT_TABLE, (DWORD)limit_table, "limit table");    /* (other mods' code) Limit Command Rework, Show Effectiveness */
+    if (omc_opt_tier[OMC_O_SHOWWEAK] != OMC_NONE)
+        log_line("limit table: Gameplay Tweaks' \"Show Effectiveness\" reads the game's attack table by number: for a spell of this DLL's (served by its hooks, not the table) it shows what the record of that number holds: display only");
 }
 
 /* LIMIT EFFECT STEP BEGIN */
@@ -38257,6 +39056,33 @@ static void load_limits(void)
 
 static BOOL battle_start_install(void);        /* ("New commands": the battle-start call, put in once for whoever needs it) */
 
+/* (other mods' code) From install_limit_hooks (new characters on): Gameplay Tweaks 1.78's own calls of the game's limit
+   routines, which the game's call sites above do not cover. Limit Command Rework calls 005c8684 four times from its
+   code cave (the same cdecl (index, n) as the game's sites); In-Battle PHS calls 005cf650 after a swap (009a7d6e).
+   Each only when that option is recognised (all its bytes as 1.78 writes them) and gameplay_tweaks_compat = yes. */
+static void omc_chain_limit_calls(void)
+{
+    int t;
+
+    if (omc_known(OMC_O_LIMITOVERHAUL) &&
+        omc_patch_calls(omc_gt_lo_limit_calls, OMC_GT_LO_LIMIT_CALLS_COUNT, FN_LIMIT_COMMAND, limit_command_hook, "Limit Command Rework (Gameplay Tweaks)"))
+        log_line("Limit Command Rework (Gameplay Tweaks %s): its %d calls of the limit entry routine (%08lx, %08lx, %08lx, %08lx) are followed: a new character's limit entries answer there as at the game's own calls",
+                 OMC_GT_VERSION, OMC_GT_LO_LIMIT_CALLS_COUNT, omc_gt_lo_limit_calls[0], omc_gt_lo_limit_calls[1], omc_gt_lo_limit_calls[2], omc_gt_lo_limit_calls[3]);
+    if (omc_opt_tier[OMC_O_LIMITOVERHAUL] != OMC_NONE)
+        log_line("Limit Command Rework (Gameplay Tweaks): characters 12-15 have no Limit levels in its menu (it reads the nine characters' records by ID only); their Limit command is the game's");
+    t = omc_opt_tier[OMC_O_BATTLEPHS];
+    if (omc_known(OMC_O_BATTLEPHS)) {
+        static const DWORD site[1] = { OMC_GT_PHS_REBUILD_CALL };
+
+        if (battle_start_hooked && omc_patch_calls(site, 1, FN_BATTLE_START_PARTY, gt_phs_rebuild_hook, "In-Battle PHS (Gameplay Tweaks)"))
+            log_line("In-Battle PHS (Gameplay Tweaks %s): a swap's party rebuild (%08lx) is followed: a seated character keeps its limit; the member who leaves ends its state, one who stays keeps it", OMC_GT_VERSION, OMC_GT_PHS_REBUILD_CALL);
+        gt_phs_list_install();  /* (stage 6b) its list made SpellExt's: needs the chain just made (checked there) */
+    } else if (t == OMC_SIGNATURE)
+        log_line("In-Battle PHS (Gameplay Tweaks, a version this DLL does not know): a swap's party rebuild is not followed: after a swap a seated character may lose its limit for that battle; turn In-Battle PHS off to keep it");
+    if (t != OMC_NONE && !gt_phs_live)
+        log_line("In-Battle PHS (Gameplay Tweaks): its list holds characters 0-8 only: characters 12-15 cannot be swapped in from it (swapping one out works); the menu PHS lists them");
+}
+
 static int install_limit_hooks(void)
 {
     int ok = 0, i;
@@ -38264,6 +39090,7 @@ static int install_limit_hooks(void)
     for (i = 0; i < (int)(sizeof limit_command_sites / sizeof limit_command_sites[0]); i++)
         ok += patch_call(limit_command_sites[i], FN_LIMIT_COMMAND, limit_command_hook);
     ok += (battle_start_hooked = battle_start_install());
+    omc_chain_limit_calls();    /* (other mods' code) Gameplay Tweaks' own calls of the limit routines: chained the same way; nothing without it */
     ok += patch_call(SITE_LIMIT_LEARNING, FN_LIMIT_LEARNING, limit_learning_hook);
     /* a limit's `state`: the weapon set-up, handler 0x0e, as action_setup_hook has handler 0x0c. Not counted
        with the hooks above: without it everything else works, and states change no hits */
@@ -39128,6 +39955,7 @@ static void sxc2_part_sums(const BYTE *slot, BYTE *out)
 #define SXC3_ITEM_ROWS_ROOM     ((SXC3_SECTIONS_ROOM - SXC3_SECTION_HEAD - 8) / 4) /* (stage 4) the most rows a version-3 list can have in any file (its readers' arrays) */
 #define SXC3_KEPT_ROOM          (SXC3_SECTIONS_ROOM - SXC3_SECTION_HEAD - SXC3_ITEM_BYTES_MAX)  /* a list of this build's own always fits beside what is carried (stage 4: its longest) */
 #define SXC3_WORN_ROOM          (SXC3_SECTION_HEAD + 4 + 125 * 8)                   /* (stage 4b, fix pass) the longest WORN section (GEAR_WORN_MAX entries: checked where that is defined) */
+#define SXC3_ACC2_ROOM          (SXC3_SECTION_HEAD + 4 + 82 * 8)                    /* (wide_gear_gt stage 3) the longest ACC2 section, 672 bytes (GEAR_ACC2_MAX entries: checked where that is defined); in the box's reserve, and kept free only while gear_gt_live */
 #define SXC3_CMDL_ROOM          (SXC3_SECTION_HEAD + 4 + 512 * 4)                   /* (new commands, stage 9b) the longest CMDL section, the learned list entries (COMMAND_LEARNED_MOST: checked where that is defined) */
 #define SXC3_KEPT_ROOM_WHOLE    (SXC3_SECTIONS_ROOM - SXC3_WORN_ROOM - FLDX_SECTION) /* (stage 4b, fix pass) the same when the loaded file's item list is CARRIED WHOLE: no list of this build's own is written beside it, so its room is free; the longest WORN and FLDX sections this build may write still fit (the box's own room is its cap's: box_kinds_allowed) */
 #define SXC3_DIFFERENCES_LOGGED 12
@@ -39355,7 +40183,8 @@ static BOOL sxc3_keep_section(const BYTE *head)
        (Stage 4b, fix pass) when the file's item list is carried whole (sxc3_list_whole), the room of this build's own list is free too:
        without it a box kept beside a long list (rows + box kinds above about 13,000) would not be carried by a run that cannot read the list.
        (New commands, stage 9b, review 1) there the longest CMDL section's room stays free too, only while the learned set is wanted */
-    if (sxc3_kept_size + bytes > (DWORD)((sxc3_list_whole ? SXC3_KEPT_ROOM_WHOLE - (command_learn_wanted() ? SXC3_CMDL_ROOM : 0) : SXC3_KEPT_ROOM) - (box_live ? BOX_SECTION_FIXED : 0)) || sxc3_kept_count >= SXC3_SECTIONS_MAX - 1 - (box_live != 0) - (gear_wide_live != 0) - (command_learn_wanted() != 0)) {       /* (new commands, stage 9b: and one for the CMDL section) */       /* (stage B5: and one for the WORN section, whose bytes are in the box's reserve) */     /* (one place of the SXC3_SECTIONS_MAX always stays free for this build's own list) */
+    if (sxc3_kept_size + bytes > (DWORD)((sxc3_list_whole ? SXC3_KEPT_ROOM_WHOLE - (command_learn_wanted() ? SXC3_CMDL_ROOM : 0) - (gear_gt_live ? SXC3_ACC2_ROOM : 0) : SXC3_KEPT_ROOM) - (box_live ? BOX_SECTION_FIXED : 0))
+        || sxc3_kept_count >= SXC3_SECTIONS_MAX - 1 - (box_live != 0) - (gear_wide_live != 0) - (command_learn_wanted() != 0) - (gear_gt_live != 0)) {       /* (wide_gear_gt stage 3: and, beside Gameplay Tweaks' "Two Accessories" only, one place and the longest ACC2 section's room for the second accessory row's section) */       /* (new commands, stage 9b: and one for the CMDL section) */       /* (stage B5: and one for the WORN section, whose bytes are in the box's reserve) */     /* (one place of the SXC3_SECTIONS_MAX always stays free for this build's own list) */
         log_line("SXC3: *** no room to carry section '%s' (%lu bytes) forward: it is NOT in the files this game writes; it stays in %s ***",
                  sxc3_tag_text(head), bytes, sxc2_load_name[0] ? sxc2_load_name : "the loaded file");
         return FALSE;
@@ -39710,6 +40539,8 @@ typedef char box_check_max[!(WIDE_ROWS_MAX & 1) && WIDE_ROWS_MAX >= WIDE_V2_ROWS
 /* (new commands, stage 9b) the box's reserve holds the longest WORN, FLDX and CMDL sections beside the BOX_RETURN_OVER kinds the box may pass its cap by
    (1,016 + 68 + 2,064 + 256 = 3,404 of 4,096): the box at its cap beside the longest list still leaves room for all three */
 typedef char box_check_reserve[SXC3_WORN_ROOM + FLDX_SECTION + SXC3_CMDL_ROOM + BOX_RETURN_OVER * 4 <= BOX_RESERVE ? 1 : -1];
+/* (wide_gear_gt stage 3) and the longest ACC2 section beside them (1,016 + 68 + 2,064 + 256 + 672 = 4,076 of 4,096) */
+typedef char box_check_reserve_acc2[SXC3_WORN_ROOM + FLDX_SECTION + SXC3_CMDL_ROOM + BOX_RETURN_OVER * 4 + SXC3_ACC2_ROOM <= BOX_RESERVE ? 1 : -1];
 #define SXC2_FLAG_HAS_BOX       0x0001u
 #define SXC2_FLAG_BOX_NEW       0x0002u     /* (box = auto) the box of this save WOKE and its Box screen has not been opened since: the Box row reads "Box new" */
 #define BOX_VERSION             1
@@ -39883,7 +40714,7 @@ static const char *gear_index_field(const char *outcome)
 
     if (!gear_wide_live || box_selftest_running || (outcome[0] != 'w' && outcome[0] != 's' && outcome[0] != 'F' && outcome[0] != 'n'))
         return "";
-    n = gear_worn_count();
+    n = gear_worn_count() + gear_acc2_count();         /* (wide_gear_gt stage 3: WORN's and ACC2's; the second is 0 without Gameplay Tweaks) */
     if (n <= 0)
         return "";
     wsprintfA(field, " worn=%d", n);
@@ -39944,11 +40775,25 @@ typedef char gear_check_worn_room[SXC3_WORN_ROOM == SXC3_SECTION_HEAD + 4 + GEAR
 #define FN_GEAR_NAME            0x006c6b1bu /* FUN_006c6b1b(item ID): its name, through 0041963c(4, ID, 8) */
 static const char gear_worn_tag[5] = "WORN";
 static const int gear_base[3] = { ITEM_ID_WEAPON_BASE, ITEM_ID_ARMOUR_BASE, ITEM_ID_ACCESSORY_BASE };
-static WORD gear_worn[GEAR_HOLDERS][3];     /* THE LEDGER */
-static BYTE gear_kept[GEAR_WORN_MAX][8];    /* WORN entries carried as they are: of records not in this game; the loaded file's, until gear_worn_after_load */
+/* (wide_gear_gt stage 3) THE LEDGER'S COLUMNS. A column is a place in a record: 0 the weapon (+0x1c), 1 the armour (+0x1d),
+   2 the accessory (+0x1e), and, only while gear_acc2_live (Gameplay Tweaks' "Two Accessories" recognised whole, no ACC2
+   section refused at the last load), 3 the SECOND accessory (+0x1b, GEAR_GT_ACC2). A column is NOT a kind: every table
+   helper (gear_slot_lend/_of/_lendable, gear_base, gear_lent, GEAR_LENT_FIRST, gear_kept_new, gear_piece_to_store) is
+   called with gear_col_kind(c), and the byte is always gear_col_byte(c). Column 3 shares the accessories' lent slots: one
+   slot per wide number, whatever row and whoever wears it. Its entries go into the companion file's ACC2 section (e[1] = 3
+   there is the column code), never into WORN; a KEPT label is always of its piece's KIND (2), so it is a WORN entry. */
+#define GEAR_COLS               4
+#define GEAR_ACC2_COL           3
+#define GEAR_ACC2_MAX           82          /* one worn piece per holder with a second row (9 + 32 = 41; the stash has none) and as many carried */
+#define GEAR_KEPT_ROOM          (GEAR_WORN_MAX + GEAR_ACC2_MAX)     /* the kept list: WORN's entries (at most 125) and ACC2's (at most 82), in any order */
+#define GEAR_ACC2_VERSION       1
+typedef char gear_check_acc2_room[SXC3_ACC2_ROOM == SXC3_SECTION_HEAD + 4 + GEAR_ACC2_MAX * 8 ? 1 : -1];
+static const char gear_acc2_tag[5] = "ACC2";
+static WORD gear_worn[GEAR_HOLDERS][GEAR_COLS];    /* THE LEDGER, by column (column 3 only while gear_acc2_live) */
+static BYTE gear_kept[GEAR_KEPT_ROOM][8];   /* WORN and ACC2 entries carried as they are: of records not in this game (ACC2: or of a number no wide accessory has now); the loaded file's, until gear_worn_after_load */
 static int gear_kept_count;
-static int gear_off_pending[3];             /* a piece of the kind that came off through the game's own call, whose byte the game writes right after */
-static struct { BYTE *at; BYTE was; } gear_standin_undo[GEAR_HOLDERS * 3];
+static int gear_off_pending[GEAR_COLS];     /* a piece of the column that came off through the game's own call, whose byte the game writes right after */
+static struct { BYTE *at; BYTE was; } gear_standin_undo[GEAR_HOLDERS * GEAR_COLS];
 static int gear_standin_count, gear_standins_on;
 static BYTE *gear_holder_override;          /* (the self-test) a COPY that stands for record 0 */
 static const char *gear_worn_refused_why;   /* the last load: why its WORN section was REFUSED (NULL: it was not) */
@@ -39958,9 +40803,39 @@ static int gear_worn_said;
    from either place or box_backup, with the slot's play time (set first thing in box_load_decided, for every load, box or
    no box; 0 for the fallback search, the old way, no companion, and until a load decides). Its WORN entries are put on. */
 static int sxc2_load_own;
-static WORD gear_kept_said[GEAR_WORN_MAX];  /* the KEPT pieces whose "stays KEPT" line was said (once a piece, not every frame) */
+static WORD gear_kept_said[GEAR_KEPT_ROOM]; /* the KEPT pieces whose "stays KEPT" line was said (once a piece, not every frame) */
 static int gear_kept_said_count;
 static int gear_worn_cut_said;              /* the last cut of the WORN section said (gear_worn_build) */
+static int gear_acc2_cut_said;              /* (wide_gear_gt stage 3) the last cut of the ACC2 section said (gear_acc2_build) */
+/* (wide_gear_gt stage 3) The last load: why its ACC2 section was REFUSED whole (a structural fault, or more than one ACC2 in the file);
+   NULL: it was not. While set, column 3 is OFF (gear_acc2_live): the section is carried as it is, no ACC2 of this run's own is
+   written (a file never holds two), and the second accessory row works as in stage 2 (no wide piece offered there). The box is
+   NOT locked by it. Set by gear_acc2_prescan, cleared with the ledger (gear_worn_forget) */
+static const char *gear_acc2_refused_why;
+
+/* (wide_gear_gt stage 3) Is column 3 (+0x1b) at work: wide gear beside Gameplay Tweaks' "Two Accessories", and no ACC2 section
+   of the loaded file was refused? */
+static BOOL gear_acc2_live(void)
+{
+    return gear_gt_live && !gear_acc2_refused_why;
+}
+
+/* (wide_gear_gt stage 3) A column's table kind {0, 1, 2, 2} and its byte in a record {+0x1c, +0x1d, +0x1e, +0x1b}. */
+static int gear_col_kind(int col)
+{
+    return col == GEAR_ACC2_COL ? 2 : col;
+}
+
+static int gear_col_byte(int col)
+{
+    return col == GEAR_ACC2_COL ? GEAR_GT_ACC2 : SAVE_RECORD_WEAPON + col;
+}
+
+/* (wide_gear_gt stage 3) The columns of the ledger now: 3 (0-2), and 4 while gear_acc2_live. */
+static int gear_ledger_cols(void)
+{
+    return gear_acc2_live() ? GEAR_COLS : 3;
+}
 
 static int gear_text_sites_in(void);        /* (the two are with the gate, among the sites) */
 static BOOL gear_tables_ours(void);
@@ -40021,6 +40896,12 @@ static BYTE *gear_holder_record(int holder)
 static int gear_holder_kinds(int holder)
 {
     return holder == GEAR_HOLDER_STASH ? 2 : 3;
+}
+
+/* (wide_gear_gt stage 3) The ledger's columns of a holder: the stash 2; any other 3, and 4 while gear_acc2_live. */
+static int gear_holder_cols(int holder)
+{
+    return holder == GEAR_HOLDER_STASH ? 2 : gear_ledger_cols();
 }
 
 static int gear_worn_code(int holder)
@@ -40122,23 +41003,40 @@ static int gear_number(int kind, int byte)
     return number ? number : box_equip_number(kind, byte);
 }
 
+/* WORN's count (wide_gear_gt stage 3: columns 0-2 of the ledger and the kept entries with e[1] <= 2; the only count WORN's
+   bounds use). Without Gameplay Tweaks every kept entry has e[1] <= 2: the count of before. */
 static int gear_worn_count(void)
 {
-    int h, k, n = gear_kept_count;
+    int h, k, i, n = 0;
 
+    for (i = 0; i < gear_kept_count; i++)
+        n += gear_kept[i][1] <= 2;
     for (h = 0; h < GEAR_HOLDERS; h++)
         for (k = 0; k < 3; k++)
             n += gear_worn[h][k] != 0;
     return n;
 }
 
-/* Does anything wear, or carry in a kept entry, this number? */
+/* (wide_gear_gt stage 3) ACC2's count: column 3 of the ledger and the kept entries with e[1] == 3 (carried ones). 0 without
+   Gameplay Tweaks. */
+static int gear_acc2_count(void)
+{
+    int h, i, n = 0;
+
+    for (i = 0; i < gear_kept_count; i++)
+        n += gear_kept[i][1] == GEAR_ACC2_COL;
+    for (h = 0; h < GEAR_HOLDERS; h++)
+        n += gear_worn[h][GEAR_ACC2_COL] != 0;
+    return n;
+}
+
+/* Does anything wear, or carry in a kept entry, this number? (wide_gear_gt stage 3: in any column, any section) */
 static BOOL gear_worn_holds(int number)
 {
     int h, k, i;
 
     for (h = 0; h < GEAR_HOLDERS; h++)
-        for (k = 0; k < 3; k++)
+        for (k = 0; k < GEAR_COLS; k++)
             if (gear_worn[h][k] == number)
                 return TRUE;
     for (i = 0; i < gear_kept_count; i++)
@@ -40154,14 +41052,16 @@ static BOOL gear_worn_wears(int number)
     int h, k;
 
     for (h = 0; h < GEAR_HOLDERS; h++)
-        for (k = 0; k < 3; k++)
+        for (k = 0; k < GEAR_COLS; k++)     /* (wide_gear_gt stage 3: the second accessory row too) */
             if (gear_worn[h][k] == number)
                 return TRUE;
     return FALSE;
 }
 
 /* The entries of the WORN section as this game would write it NOW, 8 bytes each, into `out`
-   (room for GEAR_WORN_MAX): the ledger's, then the kept ones as they are. Returns how many. */
+   (room for GEAR_WORN_MAX): the ledger's, then the kept ones as they are. Returns how many.
+   (Wide_gear_gt stage 3) Columns 0-2 of the ledger and ONLY the kept entries with e[1] <= 2: an ACC2 entry (e[1] = 3, a column
+   code) is never written into WORN, whose every reader refuses e[1] > 2 and locks the box with it. */
 static int gear_worn_build(BYTE *out)
 {
     int h, k, i, n = 0;
@@ -40179,8 +41079,9 @@ static int gear_worn_build(BYTE *out)
             e[5] = e[6] = e[7] = 0;
             n++;
         }
-    for (i = 0; i < gear_kept_count && n < GEAR_WORN_MAX; i++, n++)
-        copy_bytes(out + n * 8, gear_kept[i], 8);
+    for (i = 0; i < gear_kept_count && n < GEAR_WORN_MAX; i++)
+        if (gear_kept[i][1] <= 2)
+            copy_bytes(out + n++ * 8, gear_kept[i], 8);
     if (n < gear_worn_count() && gear_worn_count() != gear_worn_cut_said) {
         /* (wide gear in the item list, M1) no KEPT entry is made past the cap; this is a ledger grown past it beside kept entries */
         gear_worn_cut_said = gear_worn_count();
@@ -40217,6 +41118,103 @@ static BYTE *gear_worn_section_write(BYTE *p)
     put16(p + 14, 8);
     copy_bytes(p + 16, entries, n * 8);
     return p + 16 + n * 8;
+}
+
+/* (wide_gear_gt stage 3) THE ACC2 SECTION: the wide pieces of Gameplay Tweaks' SECOND accessory row (+0x1b), in WORN's layout:
+     word N; word 8 (bytes an entry); N entries: byte record (0-8; 12-43 a character of the character file by its ID; never the
+     stash), byte 3 (the COLUMN code: the second accessory row), word the piece's number, byte ff (the stand-in: GT's "no
+     accessory"), 3 bytes zero.
+   Written while column 3 is at work and gear_acc2_count() > 0, after WORN. An older build, a run without Gameplay Tweaks and a
+   run with gameplay_tweaks_compat = no carry it as it is (a section they do not read); the record's byte holds ff meanwhile.
+   The entries as this game would write them NOW into `out` (room for GEAR_ACC2_MAX): ledger column 3 first, then the kept
+   entries with e[1] == 3 (carried: a record not in this game, a number no wide accessory has now); past GEAR_ACC2_MAX the last
+   carried ones are left out with ***. */
+static int gear_acc2_build(BYTE *out)
+{
+    int h, i, n = 0;
+
+    for (h = 0; h < GEAR_HOLDERS && gear_acc2_live(); h++) {
+        BYTE *e = out + n * 8;
+
+        if (h == GEAR_HOLDER_STASH || !gear_worn[h][GEAR_ACC2_COL] || n >= GEAR_ACC2_MAX)
+            continue;
+        e[0] = (BYTE)gear_worn_code(h);
+        e[1] = GEAR_ACC2_COL;
+        put16(e + 2, gear_worn[h][GEAR_ACC2_COL]);
+        e[4] = 0xff;
+        e[5] = e[6] = e[7] = 0;
+        n++;
+    }
+    for (i = 0; i < gear_kept_count && n < GEAR_ACC2_MAX; i++)
+        if (gear_kept[i][1] == GEAR_ACC2_COL)
+            copy_bytes(out + n++ * 8, gear_kept[i], 8);
+    if (n < gear_acc2_count() && gear_acc2_count() != gear_acc2_cut_said) {
+        gear_acc2_cut_said = gear_acc2_count();
+        log_line("*** ACC2: %d wide pieces of the second accessory row are worn or carried and an ACC2 section holds %d: %d of them (the last carried ones, of records not in this game or numbers no wide accessory has now) are NOT in the section built now; the companion file they came from is kept. STOP and keep this log ***",
+                 gear_acc2_count(), GEAR_ACC2_MAX, gear_acc2_count() - n);
+    }
+    return n;
+}
+
+/* (wide_gear_gt stage 3) Does this game write an `ACC2` section? While column 3 is at work and a piece is worn or carried there. */
+static BOOL gear_acc2_writes(void)
+{
+    return gear_wide_live && box_live && gear_acc2_live() && gear_acc2_count() > 0;
+}
+
+static DWORD gear_acc2_section_size(void)
+{
+    int n = gear_acc2_count();
+
+    return SXC3_SECTION_HEAD + 4 + (DWORD)(n > GEAR_ACC2_MAX ? GEAR_ACC2_MAX : n) * 8;
+}
+
+static BYTE *gear_acc2_section_write(BYTE *p)
+{
+    static BYTE entries[GEAR_ACC2_MAX * 8];
+    int n = gear_acc2_build(entries);
+
+    p[0] = 'A', p[1] = 'C', p[2] = 'C', p[3] = '2';
+    put16(p + 4, 0);
+    put16(p + 6, GEAR_ACC2_VERSION);
+    put32(p + 8, 4 + (DWORD)n * 8);
+    put16(p + 12, (unsigned)n);
+    put16(p + 14, 8);
+    copy_bytes(p + 16, entries, n * 8);
+    return p + 16 + n * 8;
+}
+
+/* (wide_gear_gt stage 3) A STRUCTURAL fault of an `ACC2` section (`head`: its head; the length was checked against the file), or
+   NULL. What an entry holds never refuses it: a number no wide accessory has now, or a record not in this game, is a CARRIED
+   entry; two entries of one record with different numbers are settled at the load. */
+static const char *gear_acc2_fault(const BYTE *head)
+{
+    const BYTE *body = head + SXC3_SECTION_HEAD;
+    DWORD length = get32(head + 8), n, i, j;
+
+    if (get16(head + 6) != GEAR_ACC2_VERSION)
+        return "its ACC2 section (the second accessory row's wide pieces) is of a version this build does not know (it knows 1)";
+    if (length < 4)
+        return "its ACC2 section (the second accessory row's wide pieces) is shorter than its first four bytes";
+    n = get16(body);
+    if (get16(body + 2) != 8)
+        return "the entries of its ACC2 section (the second accessory row's wide pieces) are not eight bytes each";
+    if (n > GEAR_ACC2_MAX || length != 4 + n * 8)
+        return "its ACC2 section (the second accessory row's wide pieces) is not as long as the pieces it says it holds";
+    for (i = 0; i < n; i++) {
+        const BYTE *e = body + 4 + i * 8;
+
+        if (gear_worn_holder(e[0]) < 0 || e[0] == GEAR_WORN_STASH_CODE)
+            return "its ACC2 section (the second accessory row's wide pieces) names a record no game has, or the flashback's stash";
+        if (e[1] != GEAR_ACC2_COL)
+            return "its ACC2 section (the second accessory row's wide pieces) holds an entry that is not of the second accessory row";
+        if (e[4] != 0xff || (e[5] | e[6] | e[7]))
+            return "an entry of its ACC2 section (the second accessory row's wide pieces) has a stand-in other than ff or a spare byte that is not 0";
+        for (j = 0; j < i; j++)
+            if (body[4 + j * 8] == e[0] && get16(body + 6 + j * 8) == get16(e + 2))
+                return "its ACC2 section (the second accessory row's wide pieces) names one record's piece twice";
+    }
+    return NULL;
 }
 
 /* What is wrong with a `WORN` section of version 1 (`head`: its head; the length was checked
@@ -40290,9 +41288,58 @@ static BOOL gear_worn_section_met(const BYTE *head)
         return TRUE;
     }
     n = (int)get16(body);
-    for (i = 0; i < n; i++)
-        copy_bytes(gear_kept[i], body + 4 + i * 8, 8);
-    gear_kept_count = n;
+    for (i = 0; i < n && gear_kept_count < GEAR_KEPT_ROOM; i++)
+        copy_bytes(gear_kept[gear_kept_count++], body + 4 + i * 8, 8);    /* (wide_gear_gt stage 3) APPENDED: an ACC2 section may come first (the list is emptied once, by gear_worn_forget) */
+    return TRUE;
+}
+
+/* (wide_gear_gt stage 3) From sxc3_take_sections, before any section is taken: is the file's `ACC2` section one this run reads?
+   More than one, or a structural fault of the first: REFUSED whole (gear_acc2_refused_why): column 3 is OFF for this save, every
+   ACC2 section is carried as it is and none of it is read. WORN and the box are read as usual: the box is NOT locked by it.
+   Nothing unless wide gear is at work beside Gameplay Tweaks (otherwise every ACC2 is carried unread: gear_acc2_section_met). */
+static void gear_acc2_prescan(const BYTE *const *heads, int count)
+{
+    const BYTE *head = NULL;
+    int n, acc2s = 0;
+
+    gear_acc2_refused_why = NULL;
+    if (!gear_wide_live || !box_live || !gear_gt_live)
+        return;
+    for (n = 0; n < count; n++)
+        if (sxc3_tag_is(heads[n], gear_acc2_tag) && !acc2s++)
+            head = heads[n];
+    if (!acc2s)
+        return;
+    gear_acc2_refused_why = acc2s > 1 ? "the file holds more than one ACC2 section (the second accessory row's wide pieces)" : gear_acc2_fault(head);
+}
+
+/* (wide_gear_gt stage 3) From sxc3_take_sections, for every section that is not an item list, a box nor WORN. FALSE: not an `ACC2`
+   section. TRUE: dealt with here: read whole into the kept entries (appended: gear_worn_after_load puts the pieces on), or carried
+   as it is: REFUSED (gear_acc2_prescan), or unread in a run where column 3 cannot be (no Gameplay Tweaks recognised,
+   gameplay_tweaks_compat = no, wide gear not at work: decision D2; the pieces are worn again when the save is loaded with it). */
+static BOOL gear_acc2_section_met(const BYTE *head)
+{
+    const BYTE *body = head + SXC3_SECTION_HEAD;
+    int n, i;
+
+    if (!sxc3_tag_is(head, gear_acc2_tag))
+        return FALSE;
+    if (!gear_wide_live || !box_live || !gear_gt_live) {
+        log_line("ACC2: %s holds the wide pieces of Gameplay Tweaks' SECOND accessory row (%u entr%s): this run does not read them (%s): CARRIED as they are into the files this game writes; those characters wear nothing in that row meanwhile. They are worn again when the save is loaded with wide gear beside Gameplay Tweaks' \"Two Accessories\" (gameplay_tweaks_compat = yes), unless that row was changed in between",
+                 sxc2_load_name[0] ? sxc2_load_name : "the loaded companion file", get32(head + 8) >= 4 ? get16(body) : 0, get32(head + 8) >= 4 && get16(body) == 1 ? "y" : "ies",
+                 !gear_wide_live ? "wide gear is not at work in this run" : !box_live ? "the box is not at work" : "Gameplay Tweaks' \"Two Accessories\" is not recognised beside wide gear in this run");
+        sxc3_keep_section(head);
+        return TRUE;
+    }
+    if (gear_acc2_refused_why) {
+        log_line("*** ACC2: the second accessory row's wide pieces in %s are NOT read: %s. This section is carried as it is (nothing in it is lost: the pieces wait in the file until it is put right; tools\\sxc2.py shows it); for this save no wide piece is worn or offered in the second accessory row, and no ACC2 section of this game's own is written. The box and the other rows are NOT affected ***",
+                 sxc2_load_name[0] ? sxc2_load_name : "the loaded companion file", gear_acc2_refused_why);
+        sxc3_keep_section(head);            /* (no room: it stays in the loaded file, which the removal then keeps) */
+        return TRUE;
+    }
+    n = (int)get16(body);
+    for (i = 0; i < n && gear_kept_count < GEAR_KEPT_ROOM; i++)
+        copy_bytes(gear_kept[gear_kept_count++], body + 4 + i * 8, 8);
     return TRUE;
 }
 
@@ -40336,8 +41383,8 @@ static int gear_kept_new(int number, int holder, int kind, int avoid)
 {
     int pass, h;
 
-    if (kind < 0 || kind > 2 || gear_wide_kind(number) != kind || gear_worn_count() >= GEAR_WORN_MAX || gear_kept_count >= GEAR_WORN_MAX)
-        return -1;
+    if (kind < 0 || kind > 2 || gear_wide_kind(number) != kind || gear_worn_count() >= GEAR_WORN_MAX || gear_kept_count >= GEAR_KEPT_ROOM)
+        return -1;      /* (wide_gear_gt stage 3) `kind` is the piece's TABLE kind (a second-row piece: 2): the label is a WORN entry; WORN's own count bounds it */
     for (pass = 0; pass < 2; pass++)
         for (h = 0; h < GEAR_HOLDERS; h++) {
             BYTE *e;
@@ -40427,7 +41474,7 @@ static BOOL gear_kept_said_of(int number, BOOL say)
     for (i = 0; i < gear_kept_said_count; i++)
         if (gear_kept_said[i] == number)
             return TRUE;
-    if (say && gear_kept_said_count < GEAR_WORN_MAX)
+    if (say && gear_kept_said_count < GEAR_KEPT_ROOM)
         gear_kept_said[gear_kept_said_count++] = (WORD)number;
     return FALSE;
 }
@@ -40479,6 +41526,7 @@ static void gear_kept_place(const char *moment, BOOL wake)
    box, else KEPT: gear_piece_to_store), each with a *** line (never onto a character: the file is
    another state's). A WORN section that cannot be read is left where it is, with ***.
    Nothing unless wide gear is at work. */
+static void gear_acc2_take_file(const BYTE *file, DWORD size, const char *name);
 static void gear_worn_take_file(const BYTE *file, DWORD size, const char *name)
 {
     const BYTE *worn, *body;
@@ -40486,6 +41534,7 @@ static void gear_worn_take_file(const BYTE *file, DWORD size, const char *name)
 
     if (!gear_wide_live || !file)
         return;
+    gear_acc2_take_file(file, size, name);      /* (wide_gear_gt stage 3) the pieces of its second accessory row too */
     worn = sxc3_find_section(file, size, (const BYTE *)gear_worn_tag);
     if (!worn)
         return;
@@ -40508,14 +41557,69 @@ static void gear_worn_take_file(const BYTE *file, DWORD size, const char *name)
     }
 }
 
+/* (wide_gear_gt stage 3) "Take the box" from a file that is not the save's own: the pieces of its ACC2 section (the second
+   accessory row) go TO A STORE as WORN's do, each with a *** line (never onto a character), whether or not Gameplay Tweaks is
+   recognised in this run (they are wide accessories, usable in the first row). An entry whose number no wide accessory has now
+   stays in that file, as does a whole section this build cannot read; one *** line says so. */
+static void gear_acc2_take_file(const BYTE *file, DWORD size, const char *name)
+{
+    const BYTE *acc2 = sxc3_find_section(file, size, (const BYTE *)gear_acc2_tag), *body;
+    const struct wide_gear *g;
+    int n, i, left = 0;
+
+    if (!acc2)
+        return;
+    if (gear_acc2_fault(acc2)) {
+        log_line("*** ACC2: the second accessory row's wide pieces in %s cannot be read (%s): they are NOT taken; they stay in that file. KEEP %s ***", name, gear_acc2_fault(acc2), name);
+        return;
+    }
+    body = acc2 + SXC3_SECTION_HEAD;
+    n = (int)get16(body);
+    for (i = 0; i < n; i++) {
+        const BYTE *e = body + 4 + i * 8;
+        int h = gear_worn_holder(e[0]), number = (int)get16(e + 2), went;
+
+        if ((g = wide_gear(number)) == NULL || g->kind != 2) {
+            left++;
+            continue;
+        }
+        went = gear_piece_to_store(number, h, 2, -1, "another file's second accessory row");
+        if (went > 0)
+            log_line("*** ACC2: wide accessory %d \"%s\", worn in the SECOND accessory row by %s in %s, is NOT put on: the file is not this save's own. The piece goes to %s (the box holds %d of it now) ***",
+                     number, gear_wide_log_name(number), gear_holder_text(h), name, gear_store_text(went), box_held(number));
+    }
+    if (left)
+        log_line("*** ACC2: %d entr%s of the second accessory row in %s name%s a number no wide accessory has now: NOT taken; %s in that file. KEEP %s ***", left, left == 1 ? "y" : "ies", name, left == 1 ? "s" : "", left == 1 ? "it stays" : "they stay", name);
+}
+
 /* A record puts on wide piece `number` of a kind while a kept entry names that record and kind: an entry carried as it
    is (a stand-in byte: through a load, then "Start an empty box") goes to a store; a KEPT one (a lent-range byte, a
    label only) moves only if it names that very number (the reader refuses one record's piece twice), to a store or
-   KEPT under another record. */
+   KEPT under another record.
+   (Wide_gear_gt stage 3) `kind` is a COLUMN. Column 3 (the second accessory row): only CARRIED ACC2 entries of the record are
+   looked at (no KEPT label has e[1] = 3); one whose number is a wide accessory now goes to a store (so ACC2 never names one
+   record's piece twice); one whose number no wide accessory has now stays carried (no store may take it), written beside. */
 static void gear_kept_displace(int holder, int kind, int number)
 {
     int i, kept, went, code = gear_worn_code(holder);
 
+    if (kind == GEAR_ACC2_COL) {
+        for (i = 0; i < gear_kept_count; i++) {
+            const struct wide_gear *g;
+
+            if (gear_kept[i][0] != code || gear_kept[i][1] != GEAR_ACC2_COL)
+                continue;
+            kept = (int)get16(gear_kept[i] + 2);
+            if ((g = wide_gear(kept)) == NULL || g->kind != 2)
+                continue;
+            gear_kept_drop(i--);
+            went = gear_piece_to_store(kept, -1, 2, holder, "a record puts on a piece in its second accessory row while a carried entry named one there");
+            if (went > 0)
+                log_line("box: worn pieces: %s puts on wide accessory %d in the second accessory row while the companion file's ACC2 section still named wide accessory %d \"%s\" there: that piece goes to %s; the box holds %d of it now",
+                         gear_holder_text(holder), number, kept, gear_wide_log_name(kept), gear_store_text(went), box_held(kept));
+        }
+        return;
+    }
     for (i = 0; i < gear_kept_count; i++) {
         if (gear_kept[i][0] != code || gear_kept[i][1] != kind)
             continue;
@@ -40539,28 +41643,29 @@ static void gear_kept_displace(int holder, int kind, int number)
 static void gear_worn_settle(const char *moment)
 {
     const BYTE *stash = (const BYTE *)ADDR_GEAR_STASH;
-    int h, k;
+    int h, k, c;
 
     if (!gear_wide_live || gear_standins_on)
         return;
     for (h = 0; h < GEAR_HOLDERS; h++) {
         BYTE *record = gear_holder_record(h);
 
-        for (k = 0; k < 3; k++) {
-            int number = gear_worn[h][k], slot, byte, went;
+        for (c = 0; c < gear_holder_cols(h); c++) {     /* (wide_gear_gt stage 3) by COLUMN: k is the column's table kind */
+            int number = gear_worn[h][c], slot, byte, went;
 
+            k = gear_col_kind(c);
             if (!number)
                 continue;
             slot = gear_slot_of(k, number);
-            byte = record ? record[SAVE_RECORD_WEAPON + k] : -1;
+            byte = record ? record[gear_col_byte(c)] : -1;
             if (record && slot >= 0 && byte == slot)
                 continue;
-            gear_worn[h][k] = 0;
-            if (gear_off_pending[k] == number) {
-                gear_off_pending[k] = 0;        /* it came off through the game's own call: the box has it already */
+            gear_worn[h][c] = 0;
+            if (gear_off_pending[c] == number) {
+                gear_off_pending[c] = 0;        /* it came off through the game's own call: the box has it already */
                 continue;
             }
-            if (record && h < GEAR_HOLDER_STASH && k < 2 && slot >= 0 && gear_stash_in_use() && stash[k] == slot && !gear_worn[GEAR_HOLDER_STASH][k]) {       /* (fix pass of B5, findings 1 and 5: only while the two bytes are equipment) */
+            if (record && h < GEAR_HOLDER_STASH && c < 2 && slot >= 0 && gear_stash_in_use() && stash[k] == slot && !gear_worn[GEAR_HOLDER_STASH][k]) {       /* (fix pass of B5, findings 1 and 5: only while the two bytes are equipment) */
                 gear_kept_displace(GEAR_HOLDER_STASH, k, number);      /* (fix round, ledger 3) a KEPT label of this very number under the stash moves: the reader refuses one record's piece twice */
                 gear_worn[GEAR_HOLDER_STASH][k] = (WORD)number;
                 if (gear_worn_may_say())
@@ -40570,8 +41675,8 @@ static void gear_worn_settle(const char *moment)
             }
             went = gear_piece_to_store(number, h, k, -1, moment);
             if (went > 0)
-                log_line("*** box: worn pieces (%s): %s no longer wears wide %s %d \"%s\": %s. Something changed the record without the Equip menu (the name screen's copy of a record, the arena, another mod, a definition taken out; or a piece taken off while no store had room). The piece goes to %s: the box holds %d of it now ***",
-                         moment, gear_holder_text(h), gear_kind_text(k), number, gear_wide_log_name(number),
+                log_line("*** box: worn pieces (%s): %s no longer wears wide %s %d \"%s\"%s: %s. Something changed the record without the Equip menu (the name screen's copy of a record, the arena, another mod, a definition taken out; or a piece taken off while no store had room). The piece goes to %s: the box holds %d of it now ***",
+                         moment, gear_holder_text(h), gear_kind_text(k), number, gear_wide_log_name(number), c == GEAR_ACC2_COL ? " in its SECOND accessory row" : "",
                          !record ? "the record is gone" : slot < 0 ? "the piece has no lent slot any more" : "its byte is not the lent slot", gear_store_text(went), box_held(number));
         }
     }
@@ -40613,9 +41718,25 @@ static void gear_worn_sweep(const char *moment)
             log_line("*** box: worn pieces (%s): the %s byte of %s holds %d, a value only a LENT slot has, and nothing says which wide piece it stands for (a save made without this DLL's save hook, such as FFNx's crash save; or a record copied over another): it is set to the stand-in %d. If a wide piece was worn there, it is in the companion file of the last save made with this DLL ***",
                      moment, gear_kind_text(k), gear_holder_text(h), byte, stand_in);
         }
+        if (record && gear_gt_live && gear_slot_lendable(2, record[GEAR_GT_ACC2])
+            && !(gear_acc2_live() && gear_worn[h][GEAR_ACC2_COL] && gear_slot_of(2, gear_worn[h][GEAR_ACC2_COL]) == record[GEAR_GT_ACC2])) {
+            /* (wide_gear_gt stage 2) GT's second accessory byte: a lent value that stands for no piece (stage 3: that column 3 does not
+               explain; with column 3 OFF, a refused ACC2, none can be) is set to ff, GT's "no accessory" and the name's pad */
+            int byte = record[GEAR_GT_ACC2];
+
+            record[GEAR_GT_ACC2] = 0xff;
+            gear_worn_swept++;
+            if (gear_acc2_live())
+                log_line("*** box: worn pieces (%s): the SECOND accessory byte (+0x1b, Gameplay Tweaks' \"Two Accessories\") of %s holds %d, a value only a LENT slot has, and nothing says which wide piece it stands for (a save made without this DLL's save hook, such as FFNx's crash save; or a record copied over another): it is set to ff (no accessory). If a wide piece was worn there, it is in the companion file of the last save made with this DLL ***",
+                         moment, gear_holder_text(h), byte);
+            else
+                log_line("*** box: worn pieces (%s): the SECOND accessory byte (+0x1b, Gameplay Tweaks' \"Two Accessories\") of %s holds %d, a value only a LENT slot has, and this run lends no slot there (that row offers no wide piece%s): it is set to ff (no accessory); nothing is added to either store ***",
+                         moment, gear_holder_text(h), byte, gear_acc2_refused_why ? ": the loaded file's ACC2 section was refused" : "");
+        }
     }
 }
 
+static BOOL gear_gt_acc2_holds(int slot);     /* (wide_gear_gt stage 2) below, with gear_wide_came_off */
 /* Every lent slot that nobody wears and the Equip menu's list does not offer is given back. */
 static void gear_slots_free(void)
 {
@@ -40623,7 +41744,8 @@ static void gear_slots_free(void)
 
     for (kind = 0; kind < 3; kind++)
         for (slot = GEAR_LENT_FIRST(kind); slot < GEAR_LENT_FIRST(kind) + GEAR_LENT_COUNT(kind); slot++)
-            if (gear_lent[kind][slot] && !gear_listed[kind][slot] && !gear_worn_wears(gear_lent[kind][slot]))      /* (wide gear in the item list) a KEPT piece holds no slot */
+            if (gear_lent[kind][slot] && !gear_listed[kind][slot] && !gear_worn_wears(gear_lent[kind][slot])      /* (wide gear in the item list) a KEPT piece holds no slot */
+                && !(kind == 2 && gear_gt_acc2_holds(slot)))       /* (wide_gear_gt stage 2) never under a second accessory byte that holds it: the sweep sets that byte to ff first */
                 gear_slot_release(kind, slot);
 }
 
@@ -40634,11 +41756,125 @@ static void gear_worn_check(const char *moment)
     if (!gear_wide_live || gear_standins_on)
         return;
     gear_worn_settle(moment);
-    gear_off_pending[0] = gear_off_pending[1] = gear_off_pending[2] = 0;       /* (the game's write after its call has happened by now) */
+    gear_off_pending[0] = gear_off_pending[1] = gear_off_pending[2] = gear_off_pending[GEAR_ACC2_COL] = 0;       /* (the game's write after its call has happened by now) */
     gear_kept_place(moment, TRUE);      /* (wide gear in the item list) the KEPT pieces to a store that has room now; a sleeping box wakes for them (overflow) */
     gear_worn_sweep(moment);
     gear_window_quiet(moment);      /* (stage B6) outside the Equip menu's list no slot stays with the window; nothing unless a list in the window's form was open */
     gear_slots_free();
+}
+
+/* (other mods' code, wide_gear_gt stage 2) WHICH RECORD BYTE a piece that comes off was in, while wide gear is at work
+   beside Gameplay Tweaks' "Two Accessories" (gear_gt_live): SAVE_RECORD_ACCESSORY (+0x1e) or GEAR_GT_ACC2 (+0x1b) for
+   an accessory; SAVE_RECORD_WEAPON + kind for anything else, and always without GT (GT gives one return address to both
+   accessory bytes: DESIGN 4.3).
+   - The Equip menu's swap (007075b1) and take-off (007072ec): the menu's RAW kind, 00dca5c4, still set at the call
+     (GT 00707571 / 007072c6 pick the byte by it): 3 is +0x1b, anything else +0x1e.
+   - The game's strip (BOX_RETURN_STRIP): the byte's address GT pushed (`at`). It must be +0x1e or +0x1b of one of the
+     nine records (GT's strip finds the record by ID * 0x84 from the first) and hold the slot; otherwise one *** line and
+     +0x1e, as before this stage. `at` is compared with the records' addresses before it is read.
+   - The DLL's own strip of a seat (wide_gear_gt stage 4): `at` NULL is +0x1e; `at` set is the seat's +0x1b (the strip passes
+     that byte's address, and the byte still holds the slot: the add comes before the ff), so the piece is column 3. */
+static int gear_gt_came_off_byte(int kind, DWORD caller, int from, const BYTE *at, int slot)
+{
+    int h;
+
+    if (!gear_gt_live || kind != 2)
+        return SAVE_RECORD_WEAPON + kind;
+    if (from == BOX_FROM_SEAT_STRIP)
+        return at && *at == (BYTE)slot ? GEAR_GT_ACC2 : SAVE_RECORD_ACCESSORY;
+    if (caller == BOX_RETURN_EQUIP_ACCESSORY || caller == BOX_RETURN_EQUIP_OFF)
+        return *(const int *)ADDR_EQUIP_KIND == 3 ? GEAR_GT_ACC2 : SAVE_RECORD_ACCESSORY;
+    if (caller != BOX_RETURN_STRIP)
+        return SAVE_RECORD_ACCESSORY;
+    for (h = 0; h < GEAR_HOLDER_STASH; h++) {
+        const BYTE *record = (const BYTE *)ADDR_SAVE_RECORDS + h * SAVE_RECORD_SIZE;
+
+        if (at == record + SAVE_RECORD_ACCESSORY && *at == (BYTE)slot)
+            return SAVE_RECORD_ACCESSORY;
+        if (at == record + GEAR_GT_ACC2 && *at == (BYTE)slot)
+            return GEAR_GT_ACC2;
+    }
+    log_line("*** box: a piece comes off (Gameplay Tweaks' strip, asked by %08lx): the address it pushed above the word (%08lx) is not the first or second accessory byte of one of the nine records holding lent slot %d: it is taken as the first accessory byte (+0x1e), as before this stage ***",
+             caller, (DWORD)at, slot);
+    return SAVE_RECORD_ACCESSORY;
+}
+
+/* (wide_gear_gt stage 2) Does the second accessory byte (+0x1b) of any holder's record hold accessory slot `slot`? Only
+   while gear_gt_live (without GT that byte is the name's twelfth). Then gear_slots_free gives no such slot back: a lent
+   slot is never released under a byte GT reads as worn; the sweep sets the byte to ff and the slot goes at the check. */
+static BOOL gear_gt_acc2_holds(int slot)
+{
+    int h;
+
+    for (h = 0; gear_gt_live && h < GEAR_HOLDERS; h++) {
+        const BYTE *record = h == GEAR_HOLDER_STASH ? NULL : gear_holder_record(h);
+
+        if (record && record[GEAR_GT_ACC2] == (BYTE)slot)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+/* (wide_gear_gt stage 2) GAMEPLAY TWEAKS' TAKE-OFF (007072bf..007072ec): it writes ff into the record's byte at 007072db
+   and only THEN adds the old piece at 007072e7, the order of a swap, not of the game's own take-off (add at 007072e7, the
+   byte at 007072fb, which GT made NOPs). So this piece's entry is the one whose byte no longer holds the slot: it leaves
+   the ledger here, quietly (it came off through the game's own call; the store gets it below), BEFORE anything settles.
+   A piece of an EARLIER add-first call still pending (the strip, a seat's strip: its byte written by now) is then
+   settled, quietly too. Neither piece can be stored twice (the early settle of the game's own take-off would find this
+   piece's entry wrong while another piece is pending and store it, and then this routine would store it again: the
+   duplicate of DESIGN 4.4). No pending is left for this piece (gear_wide_taken would read a pending of the chosen number
+   as "the very piece goes on again"). A store that cannot take it: KEPT under the wearer, as a swap's piece is.
+   (Wide_gear_gt stage 3) `col`: the column the take-off was in (2 or 3: the Equip menu's raw kind); `kind` its table kind (2).
+   (Stage 2 review, minor 1) An earlier add-first piece of THE SAME NUMBER still pending (two wearers of one number): its entry,
+   whose byte is written by now, leaves quietly too, so neither piece is stored twice. */
+static BOOL gear_gt_taken_off(int number, int kind, int col, int slot, DWORD caller, int from)
+{
+    int h, wearer = -1, went;
+
+    for (h = 0; h < GEAR_HOLDERS; h++) {
+        const BYTE *record = h == GEAR_HOLDER_STASH ? NULL : gear_holder_record(h);
+
+        if (h == GEAR_HOLDER_STASH || gear_worn[h][col] != number)
+            continue;
+        if (!record || record[gear_col_byte(col)] != slot) {
+            wearer = h;
+            break;
+        }
+    }
+    if (wearer >= 0)
+        gear_worn[wearer][col] = 0;
+    else if (gear_worn_may_say())
+        log_line("box: a piece comes off (%s, asked by %08lx): wide %s %d \"%s\" (lent slot %d%s): no record of the ledger wore it with its byte written: it goes to a store all the same (the game took it off a record)",
+                 box_equip_caller(caller, from), caller, gear_kind_text(kind), number, gear_wide_log_name(number), slot, col == GEAR_ACC2_COL ? ", the second accessory row" : "");
+    if (gear_off_pending[col] && gear_off_pending[col] != number)
+        gear_worn_settle("a piece came off");      /* the EARLIER piece (an add-first call), whose byte is written by now: quietly */
+    if (gear_off_pending[col] == number) {
+        for (h = 0; h < GEAR_HOLDERS; h++) {     /* the EARLIER add-first piece was this very number: its entry (byte written by now) leaves quietly too */
+            const BYTE *record = h == GEAR_HOLDER_STASH ? NULL : gear_holder_record(h);
+
+            if (h == GEAR_HOLDER_STASH || gear_worn[h][col] != number)
+                continue;
+            if (!record || record[gear_col_byte(col)] != slot) {
+                gear_worn[h][col] = 0;
+                break;
+            }
+        }
+        gear_off_pending[col] = 0;
+    }
+    went = gear_piece_place(number, FALSE, box_equip_caller(caller, from));
+    if (went == 1)
+        box_equip_returned[1]++;
+    else if (went == 2)
+        box_equip_returned[0]++;
+    box_equip_went = went != 2;
+    if (!went)
+        gear_piece_to_store(number, wearer, kind, -1, "a piece came off");     /* (no store has room now: KEPT under the wearer; -1: the ledger named none) */
+    else if (box_equip_may_say())
+        log_line("box: a piece comes off: wide %s %d \"%s\" (%s, asked by %08lx; lent slot %d; Gameplay Tweaks' take-off: its byte written first): it goes to %s; the box holds %d of it now, %d kinds, %lu pieces%s",
+                 gear_kind_text(kind), number, gear_wide_log_name(number), box_equip_caller(caller, from), caller, slot, gear_store_text(went), box_held(number), box_kinds, box_pieces,
+                 box_equip_said == BOX_EQUIP_LINES ? " (no more such lines in this run)" : "");
+    gear_worn_settle("a piece came off");
+    return TRUE;
 }
 
 /* From the three routines that take the game's OLD word of a piece that comes off a character
@@ -40649,25 +41885,37 @@ static void gear_worn_check(const char *moment)
    KEPT once by the branch below (M2), and the ledger learns of it as soon as the game has
    written the record's byte.
    A value of a lent range that stands for no piece adds NOTHING (decoded by 9 bits it would be
-   another kind's number). FALSE: an identity byte: the caller goes on as before this stage. */
-static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from)
+   another kind's number). FALSE: an identity byte: the caller goes on as before this stage.
+   (Wide_gear_gt stage 2) `at`: the dword GT's strip pushed above the word (wide_game_add_old), looked at only for the
+   strip's call while gear_gt_live; NULL otherwise. */
+static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from, const BYTE *at)
 {
-    int kind = from == BOX_FROM_SEAT_STRIP ? 2 : box_equip_caller_kind(caller), slot, number, went;
+    int kind = from == BOX_FROM_SEAT_STRIP ? 2 : box_equip_caller_kind(caller), slot, number, went, col;
 
     if (!gear_wide_live || kind < 0)
         return FALSE;
     slot = (int)(word & 0x1ff) - gear_base[kind];
     if (!gear_slot_lendable(kind, slot))
         return FALSE;
+    col = gear_gt_came_off_byte(kind, caller, from, at, slot) == GEAR_GT_ACC2 ? GEAR_ACC2_COL : kind;      /* (wide_gear_gt stage 3) the ledger's column of the byte it was in */
+    if (col == GEAR_ACC2_COL && !gear_acc2_live()) {
+        /* (wide_gear_gt stage 2) GT's second accessory byte held a lent slot: this build never lends one there (its row offers no
+           wide piece), so the value stands for no piece of this run: decoded by 9 bits it would be another kind's number */
+        log_line("*** box: a piece comes off (%s, asked by %08lx): the SECOND accessory byte (+0x1b, Gameplay Tweaks' \"Two Accessories\") was %d, a value only a lent slot has; this build lends no slot there (that row offers no wide piece): NOTHING is added to either store ***",
+                 box_equip_caller(caller, from), caller, slot);
+        return TRUE;
+    }
     number = gear_lent[kind][slot];
     if (!number) {
         log_line("*** box: a piece comes off (%s, asked by %08lx): the %s byte was %d, a value only a lent slot has, and no wide piece is lent that slot: NOTHING is added to either store ***",
                  box_equip_caller(caller, from), caller, gear_kind_text(kind), slot);
         return TRUE;
     }
-    if (gear_off_pending[kind] && (from == BOX_FROM_SEAT_STRIP || caller == BOX_RETURN_EQUIP_OFF || caller == BOX_RETURN_STRIP))
-        gear_worn_settle("a piece came off");      /* (fix pass of B5, finding 6) the piece of an EARLIER take-off or strip, whose byte the game has written by now, leaves the ledger first; these three callers add BEFORE the byte is written, so this piece's own entry still agrees */
-    gear_off_pending[kind] = number;
+    if (gear_gt_live && caller == BOX_RETURN_EQUIP_OFF)
+        return gear_gt_taken_off(number, kind, col, slot, caller, from);    /* (wide_gear_gt stage 2) GT's take-off wrote ff BEFORE this add */
+    if (gear_off_pending[col] && (from == BOX_FROM_SEAT_STRIP || caller == BOX_RETURN_EQUIP_OFF || caller == BOX_RETURN_STRIP))
+        gear_worn_settle("a piece came off");      /* (fix pass of B5, finding 6) the piece of an EARLIER take-off or strip, whose byte the game has written by now, leaves the ledger first; these three callers add BEFORE the byte is written, so this piece's own entry still agrees (the take-off: the game's own code; under Gameplay Tweaks' "Two Accessories" it writes first and goes to gear_gt_taken_off above). (Wide_gear_gt stage 3) the pending mark is per column: GT's strip adds +0x1e's piece and then +0x1b's, each before its own write */
+    gear_off_pending[col] = number;
     went = gear_piece_place(number, FALSE, box_equip_caller(caller, from));     /* (wide gear in the item list, M2) the item list or the box; never KEPT here: the branch below keeps it, once */
     if (went == 1)
         box_equip_returned[1]++;
@@ -40679,7 +41927,7 @@ static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from)
         int h, wearer = -1;
 
         if (from == BOX_FROM_SEAT_STRIP || caller == BOX_RETURN_EQUIP_OFF || caller == BOX_RETURN_STRIP) {
-            gear_off_pending[kind] = 0;     /* the record's byte is not written yet: the check after the game's write finds the wearer and keeps the piece under it */
+            gear_off_pending[col] = 0;      /* the record's byte is not written yet: the check after the game's write finds the wearer and keeps the piece under it */
             gear_worn_settle("a piece came off");
             return TRUE;
         }
@@ -40687,11 +41935,11 @@ static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from)
         for (h = 0; h < GEAR_HOLDERS; h++) {
             const BYTE *record = gear_holder_record(h);
 
-            if (gear_worn[h][kind] != number)
+            if (gear_worn[h][col] != number)
                 continue;
             if (wearer < 0)
                 wearer = h;
-            if (!record || record[SAVE_RECORD_WEAPON + kind] != slot) {
+            if (!record || record[gear_col_byte(col)] != slot) {
                 wearer = h;     /* (a swap wrote the record's byte before this call: that one is the wearer) */
                 break;
             }
@@ -40718,7 +41966,7 @@ static BOOL gear_wide_came_off(DWORD word, DWORD caller, int from)
    list's remove gives for a row it emptied. */
 static BOOL gear_wide_taken(DWORD word, DWORD caller, DWORD *answer)
 {
-    int kind = *(const int *)ADDR_EQUIP_KIND, slot, number, h, from = 0, i;
+    int kind = equip_kind(*(const int *)ADDR_EQUIP_KIND), slot, number, h, from = 0, i, col;
     BOOL again, box_first;
 
     if (!gear_wide_live || caller != BOX_RETURN_EQUIP_TAKE || kind < 0 || kind > 2)
@@ -40728,14 +41976,23 @@ static BOOL gear_wide_taken(DWORD word, DWORD caller, DWORD *answer)
         return FALSE;
     number = gear_lent[kind][slot];
     *answer = 0xffffffffu;
+    col = gear_gt_live && *(const int *)ADDR_EQUIP_KIND == 3 ? GEAR_ACC2_COL : kind;     /* (wide_gear_gt stage 3) the raw kind gives the column, equip_kind the table */
+    if (col == GEAR_ACC2_COL && !gear_acc2_live()) {
+        /* (wide_gear_gt stage 2) GT's second accessory row (+0x1b): its list offers no wide piece (gear_equip_wide), so a lent byte
+           chosen there stands for none this build can wear in that row; taken, the ledger would have no wearer and the piece would be
+           lost. Nothing is taken; the sweep of the next check sets the byte to ff, and the slot is not given back before it */
+        log_line("*** box: the Equip menu takes a piece (asked by %08lx): the chosen byte of the SECOND accessory row (+0x1b, Gameplay Tweaks' \"Two Accessories\") is %d, a lent slot (wide %d), and this build lends no slot in that row: NOTHING is taken from either store; the byte is set to ff (no accessory) at the next check ***",
+                 caller, slot, number);
+        return TRUE;
+    }
     if (!number) {
         log_line("*** box: the Equip menu takes a piece (asked by %08lx): the chosen %s byte is %d, a value only a lent slot has, and no wide piece is lent that slot: NOTHING is taken from either store; the byte is set to its stand-in at the next check ***",
                  caller, gear_kind_text(kind), slot);
         return TRUE;
     }
-    again = gear_off_pending[kind] == number;
+    again = gear_off_pending[col] == number;
     if (again)
-        gear_off_pending[kind] = 0;         /* the very piece that came off a moment ago goes on again (the record's byte never changed): its entry stays */
+        gear_off_pending[col] = 0;          /* the very piece that came off a moment ago goes on again (the record's byte never changed): its entry stays */
     box_first = box_acts() && box_routes(number);     /* (wide gear in the item list) box = on: the box first (R5) */
     if (box_first && box_take(number, 1))
         from = 1;
@@ -40766,14 +42023,14 @@ static BOOL gear_wide_taken(DWORD word, DWORD caller, DWORD *answer)
     for (h = again ? GEAR_HOLDERS : 0; h < GEAR_HOLDERS; h++) {
         BYTE *record = gear_holder_record(h);
 
-        if (!record || h == GEAR_HOLDER_STASH || record[SAVE_RECORD_WEAPON + kind] != slot || gear_worn[h][kind])
+        if (!record || h == GEAR_HOLDER_STASH || record[gear_col_byte(col)] != slot || gear_worn[h][col])
             continue;
-        gear_kept_displace(h, kind, number);
-        gear_worn[h][kind] = (WORD)number;
+        gear_kept_displace(h, col, number);
+        gear_worn[h][col] = (WORD)number;
         break;
     }
     if (h == GEAR_HOLDERS && !again)
-        log_line("*** box: the Equip menu took wide %s %d and no record holds its lent slot %d without wearing it already: the ledger has no wearer for it ***", gear_kind_text(kind), number, slot);
+        log_line("*** box: the Equip menu took wide %s %d%s and no record holds its lent slot %d without wearing it already: the ledger has no wearer for it ***", gear_kind_text(kind), number, col == GEAR_ACC2_COL ? " (the second accessory row)" : "", slot);
     *answer = (DWORD)number | 1u << 16;
     gear_kept_place("the Equip menu took a wide piece", FALSE);     /* (wide gear in the item list) the old piece, KEPT a moment ago with a full list, into the row the chosen piece just freed; no wake here */
     return TRUE;
@@ -41046,6 +42303,7 @@ static void forget_view_of(int n, struct forget_view *v)
     }
     for (k = 0; k < 16; k++)
         v->start_materia[k] = c->start_materia[k];
+    v->wide_acc2 = gear_wide_live ? gear_worn[h][GEAR_ACC2_COL] : 0;      /* (wide_gear_gt stage 3) */
 }
 
 static void forget_act(int n, const struct forget_view *v)
@@ -41107,6 +42365,8 @@ static void forget_say(int n, int flag, int verdict, int detail)
     default:
         if (verdict == FORGET_MATERIA_DIFFERS && detail >= 0 && detail < 16)
             wsprintfA(what, "%s slot %d holds other materia than its sheet's", detail < 8 ? "a weapon" : "an armour", detail % 8 + 1);
+        else if (verdict == FORGET_GEAR_DIFFERS && detail == 3)
+            lstrcpyA(what, "it wears a wide accessory in Gameplay Tweaks' second accessory row, which no sheet names");     /* (wide_gear_gt stage 3) */
         else if (verdict >= FORGET_GEAR_NOT_SAID && verdict <= FORGET_GEAR_DIFFERS && detail >= 0 && detail < 3)
             wsprintfA(what, verdict == FORGET_GEAR_NOT_SAID ? "its sheet does not name its %s (the record was a copy of its base's: what it was made with cannot be told)"
                           : verdict == FORGET_WIDE_OFF ? "its sheet names a wide %s and wide gear is not at work in this run (whether the piece was made cannot be told)"
@@ -41169,7 +42429,7 @@ static void seat_when_move(int seat, struct new_character *c)
         create_new_character(id, "joined: seat_when, its seat is in the party");
     for (slot = 0; slot < 3; slot++)
         if (party[slot] == id)
-            ((void (__cdecl *)(int))FN_COPY_WEAPON)(slot);
+            game_call_keep_regs(FN_COPY_WEAPON, (DWORD)slot);
     *(DWORD *)0x00dc1124u = 1;          /* (as new_characters_joining) the main menu copies the slots' limits */
     *(BYTE *)0x00cc0888u = 1;           /* the party changed: rebuilt at the next menu or world map */
     limits_to_copy = TRUE;              /* and a battle that starts first: battle_start_party_hook */
@@ -41463,7 +42723,7 @@ static void gear_window_drop(int place)
     if (slot < 0)
         return;
     gear_listed[kind][slot] = 0;
-    if (!gear_worn_holds(number) && gear_off_pending[kind] != number)
+    if (!gear_worn_holds(number) && gear_off_pending[kind] != number && (kind != 2 || gear_off_pending[GEAR_ACC2_COL] != number))      /* (wide_gear_gt stage 3: the second accessory row's pending mark too) */
         gear_slot_release(kind, slot);
 }
 
@@ -41593,7 +42853,7 @@ static void gear_window_frame(void)
         gear_window_close(TRUE, "the list was left");
         return;
     }
-    if (*(const int *)ADDR_EQUIP_LIST_COUNT != gear_window_count || *(const int *)ADDR_EQUIP_KIND != gear_window_kind) {
+    if (*(const int *)ADDR_EQUIP_LIST_COUNT != gear_window_count || (gear_acc2_live() ? equip_kind(*(const int *)ADDR_EQUIP_KIND) : *(const int *)ADDR_EQUIP_KIND) != gear_window_kind) {      /* (wide_gear_gt stage 2) the RAW kind against the mapped one on purpose while Gameplay Tweaks' second accessory row (3) offers no wide piece, so a window built for the first (2) closes there. (Stage 3) with column 3 at work both rows list the accessories (0070840d): the MAPPED kind; a change of row builds the list again (gear_equip_wide closes the window first) */
         gear_window_list = NULL;        /* (that list's bytes are not this window's to write) */
         gear_window_close(TRUE, "the game's memory holds another list than the one the window was built for");
         return;
@@ -41695,6 +42955,17 @@ static int gear_equip_wide(int kind, int character, BYTE *list, int n, int room,
             gear_listed[k][slot] = 0;
     gear_worn_settle("the Equip menu's list");
     gear_slots_free();
+    if (gear_gt_live && *(const int *)ADDR_EQUIP_KIND == 3 && !gear_acc2_live()) {
+        /* (wide_gear_gt stage 2) Gameplay Tweaks' SECOND accessory row (the builder is asked with 00dca5c4 = 3: 00707187): no wide piece is
+           offered there while column 3 is off (stage 3: the loaded file's ACC2 section was refused, DESIGN 4.8 and D8). Here, not in
+           box_equip_list: equip_list_hook also comes here through gear_equip_plain while the box does not act. The game's and the mod's
+           accessories are listed as before. (Stage 3) With column 3 at work the row lists the accessories as the first does */
+        static int said;
+
+        if (!said++)
+            log_line("box: the Equip menu's list: the SECOND accessory row (Gameplay Tweaks' \"Two Accessories\") offers no wide piece for this save: the loaded companion file's ACC2 section was refused (see the \"*** ACC2:\" line of the load); wide accessories are worn in the first accessory row; the game's and the mod's accessories are offered in both (said once)");
+        return n;
+    }
     /* (wide gear in the item list) THE CANDIDATES: the item list's wide pieces of the kind, in row order; then the box's, ascending, while
        it acts; each number once */
     for (i = 0; i < GEAR_WIDE_BAND; i++)
@@ -41807,14 +43078,16 @@ static void gear_equip_plain(int kind)
 /* The shop's "Equipped" figure, WHOLE (F1: the game's own count adds a base to the byte, which a
    lent slot makes another thing's number): how many of the nine the PHS shows, and of the seats'
    characters who are with the player, wear the thing: a piece of gear by its NUMBER through the
-   map (type 0), a materia in any of the sixteen slots (type 1). */
+   map (type 0), a materia in any of the sixteen slots (type 1).
+   (wide_gear_gt stage 3) Beside Gameplay Tweaks' "Two Accessories" (gear_gt_live) the second accessory byte (+0x1b) counts too:
+   the game's, the mod's and a wide accessory there are worn. Without it that byte is the name's twelfth and is not looked at. */
 static int gear_record_wears(const BYTE *record, int type, int id)
 {
     int k, n = 0;
 
     if (type == 0)
-        for (k = 0; k < 3; k++)
-            n += id >= ITEM_ID_WEAPON_BASE && gear_number(k, record[SAVE_RECORD_WEAPON + k]) == id;
+        for (k = 0; k < 3 + (gear_gt_live != 0); k++)
+            n += id >= ITEM_ID_WEAPON_BASE && gear_number(gear_col_kind(k), record[gear_col_byte(k)]) == id;
     else if (type == 1)
         for (k = 0; k < 16; k++)
             n += record[SAVE_RECORD_MATERIA + k * 4] == (BYTE)id;
@@ -41851,7 +43124,7 @@ static int gear_text_id(int kind, int id)
 static const BYTE *__cdecl gear_name_hook_weapon(int id) { return ((const BYTE *(__cdecl *)(int))FN_GEAR_NAME)(gear_text_id(0, id)); }
 static const BYTE *__cdecl gear_name_hook_armour(int id) { return ((const BYTE *(__cdecl *)(int))FN_GEAR_NAME)(gear_text_id(1, id)); }
 static const BYTE *__cdecl gear_name_hook_accessory(int id) { return ((const BYTE *(__cdecl *)(int))FN_GEAR_NAME)(gear_text_id(2, id)); }
-static const BYTE *__cdecl gear_name_hook_row(int id) { return ((const BYTE *(__cdecl *)(int))FN_GEAR_NAME)(gear_text_id(*(const int *)ADDR_EQUIP_KIND, id)); }
+static const BYTE *__cdecl gear_name_hook_row(int id) { return ((const BYTE *(__cdecl *)(int))FN_GEAR_NAME)(gear_text_id(equip_kind(*(const int *)ADDR_EQUIP_KIND), id)); }
 static const BYTE *__cdecl gear_text_hook_weapon(int type, int id, int what) { return ((const BYTE *(__cdecl *)(int, int, int))FN_GET_TEXT)(type, gear_text_id(0, id), what); }
 static const BYTE *__cdecl gear_text_hook_armour(int type, int id, int what) { return ((const BYTE *(__cdecl *)(int, int, int))FN_GET_TEXT)(type, gear_text_id(1, id), what); }
 static const BYTE *__cdecl gear_text_hook_accessory(int type, int id, int what) { return ((const BYTE *(__cdecl *)(int, int, int))FN_GET_TEXT)(type, gear_text_id(2, id), what); }
@@ -41872,26 +43145,26 @@ static void gear_worn_save_begin(void)
     for (h = 0; h < GEAR_HOLDERS; h++) {
         BYTE *record = gear_holder_record(h);
 
-        for (k = 0; record && k < gear_holder_kinds(h); k++) {
-            BYTE *at = record + SAVE_RECORD_WEAPON + k;
+        for (k = 0; record && k < gear_holder_cols(h); k++) {      /* (wide_gear_gt stage 3) by column: +0x1b's stand-in is ff */
+            BYTE *at = record + gear_col_byte(k);
 
-            if (!gear_slot_lendable(k, *at))
+            if (!gear_slot_lendable(gear_col_kind(k), *at))
                 continue;
             gear_standin_undo[gear_standin_count].at = at;
             gear_standin_undo[gear_standin_count].was = *at;
             gear_standin_count++;
-            *at = (BYTE)gear_stand_in(h, k, record);
+            *at = (BYTE)(k == GEAR_ACC2_COL ? 0xff : gear_stand_in(h, k, record));
         }
     }
     for (i = 0; i < sxc2_kept_count; i++)
-        for (k = 0; k < 3; k++) {
-            BYTE *at = sxc2_kept[i] + 4 + SAVE_RECORD_WEAPON + k;
+        for (k = 0; k < 3 + (gear_gt_live != 0); k++) {        /* (wide_gear_gt stage 3) beside Gameplay Tweaks, +0x1b too */
+            BYTE *at = sxc2_kept[i] + 4 + gear_col_byte(k);
 
-            if (!gear_slot_lendable(k, *at))
+            if (!gear_slot_lendable(gear_col_kind(k), *at))
                 continue;
-            log_line("box: worn pieces (a save): the record carried for character %d, which no file defines now, held the %s byte %d, a lent slot's value: set to %d in the carried record (its piece went to the box when the definition left)",
-                     sxc2_kept[i][0], gear_kind_text(k), *at, k == 2 ? 0xff : 0);
-            *at = (BYTE)(k == 2 ? 0xff : 0);
+            log_line("box: worn pieces (a save): the record carried for character %d, which no file defines now, held the %s%s byte %d, a lent slot's value: set to %d in the carried record (its piece went to the box when the definition left)",
+                     sxc2_kept[i][0], k == GEAR_ACC2_COL ? "second " : "", gear_kind_text(gear_col_kind(k)), *at, k >= 2 ? 0xff : 0);
+            *at = (BYTE)(k >= 2 ? 0xff : 0);
         }
     gear_standins_on = 1;
 }
@@ -41907,10 +43180,10 @@ static void gear_worn_save_end(int result)
     for (i = gear_standin_count - 1; i >= 0; i--)
         *gear_standin_undo[i].at = gear_standin_undo[i].was;
     gear_standins_on = 0;
-    worn = gear_worn_count();
+    worn = gear_worn_count() + gear_acc2_count();      /* (wide_gear_gt stage 3: WORN's and ACC2's) */
     if (worn || gear_standin_count)
         log_line("save: wide gear: %d worn piece(s) %s (%d of them carried for records that are not in this game, or kept); %d byte(s) of lent slots were written as stand-ins and are put back in the game's memory now%s",
-                 worn, result == 0 ? "are in the companion file's WORN section by number" : result < 0 ? "were to be saved; the save was REFUSED" : "were to be saved; the game's writer FAILED", gear_kept_count, gear_standin_count,
+                 worn, result == 0 ? (gear_acc2_count() ? "are in the companion file's WORN and ACC2 sections by number" : "are in the companion file's WORN section by number") : result < 0 ? "were to be saved; the save was REFUSED" : "were to be saved; the game's writer FAILED", gear_kept_count, gear_standin_count,
                  result == 0 ? "" : ": nothing of the pieces is lost, the records are as before the save");
     gear_standin_count = 0;
 }
@@ -41924,13 +43197,14 @@ static void gear_worn_forget(void)
     gear_kept_count = 0;
     gear_kept_said_count = 0;       /* (wide gear in the item list) the "stays KEPT" lines belong to that game */
     gear_worn_refused_why = NULL;
+    gear_acc2_refused_why = NULL;   /* (wide_gear_gt stage 3) column 3 is at work again unless the next load refuses its ACC2 */
     gear_standins_on = gear_standin_count = 0;
-    gear_off_pending[0] = gear_off_pending[1] = gear_off_pending[2] = 0;
+    gear_off_pending[0] = gear_off_pending[1] = gear_off_pending[2] = gear_off_pending[GEAR_ACC2_COL] = 0;
     if (!gear_wide_live)
         return;
     gear_window_forget();           /* (stage B6) no list, no window (every slot is given back below) */
     for (h = 0; h < GEAR_HOLDERS; h++)
-        gear_worn[h][0] = gear_worn[h][1] = gear_worn[h][2] = 0;
+        gear_worn[h][0] = gear_worn[h][1] = gear_worn[h][2] = gear_worn[h][GEAR_ACC2_COL] = 0;
     for (k = 0; k < 3; k++)
         for (slot = GEAR_LENT_FIRST(k); slot < GEAR_LENT_FIRST(k) + GEAR_LENT_COUNT(k); slot++)
             gear_slot_release(k, slot);
@@ -41941,6 +43215,26 @@ static void gear_worn_forget(void)
    list of worn pieces; a line says which). Given like a wide item: into a free row of the item list
    (box = on: the box, as it stores all gear: box_aid_give); with no row the box (box = auto: a
    sleeping box WAKES for it, overflow), else not given, with a line. */
+/* (wide_gear_gt stage 3) Does an ACC2 section CARRIED in this run (unread: no Gameplay Tweaks, or refused) name this number? Its
+   piece is the save's own, worn in the second accessory row when the save is loaded with Gameplay Tweaks: give_on_load must not
+   make a second one meanwhile. Only the layout is trusted (entries of 8 bytes inside the section's length). */
+static BOOL gear_acc2_carried_holds(int number)
+{
+    DWORD at, length, n, i;
+
+    for (at = 0; at + SXC3_SECTION_HEAD <= sxc3_kept_size; at += SXC3_SECTION_HEAD + length) {
+        const BYTE *head = sxc3_kept + at, *body = head + SXC3_SECTION_HEAD;
+
+        length = get32(head + 8);
+        if (!sxc3_tag_is(head, gear_acc2_tag) || length < 4 || get16(body + 2) != 8)
+            continue;
+        for (n = get16(body), i = 0; i < n && 4 + i * 8 + 8 <= length; i++)
+            if ((int)get16(body + 4 + i * 8 + 2) == number)
+                return TRUE;
+    }
+    return FALSE;
+}
+
 static void gear_wide_give(void)
 {
     int i;
@@ -41955,9 +43249,10 @@ static void gear_wide_give(void)
         if (!g->given)
             continue;
         listed = wide_live && wide_find(g->number, 0, "find (give_on_load, wide gear)") != WIDE_EMPTY;
-        if (listed || box_held(g->number) || gear_worn_holds(g->number)) {
+        if (listed || box_held(g->number) || gear_worn_holds(g->number) || (g->kind == 2 && gear_acc2_carried_holds(g->number))) {
             log_line("box: give_on_load (wide gear): wide %s %d \"%s\" is not given: the save owns one (%s)", gear_kind_text(g->kind), g->number, gear_wide_log_name(g->number),
-                     listed ? "in the item list" : box_held(g->number) ? "in the box" : gear_worn_wears(g->number) ? "worn" : "KEPT in the list of worn pieces");
+                     listed ? "in the item list" : box_held(g->number) ? "in the box" : gear_worn_wears(g->number) ? "worn" : gear_worn_holds(g->number) ? "KEPT in the list of worn pieces"
+                     : "worn in Gameplay Tweaks' second accessory row: the companion file's ACC2 section, carried unread in this run");
             continue;
         }
         if (box_live && (box_state == BOX_MISSING || box_state == BOX_REFUSED)) {
@@ -41989,21 +43284,40 @@ static void gear_wide_give(void)
    stays KEPT and is placed by the check at the end; a piece not put on goes TO A STORE. */
 static void gear_worn_after_load(void)
 {
-    static struct { WORD number; BYTE holder, kind, again; const char *why; } off[GEAR_WORN_MAX];
+    static struct { WORD number; BYTE holder, kind, col, again; const char *why; } off[GEAR_KEPT_ROOM];
     int i, keep = 0, lent = 0, boxed = 0, listed = 0, carried = 0, kept = 0, offs = 0;
 
     if (!gear_wide_live)
         return;
     for (i = 0; i < gear_kept_count; i++) {
         BYTE *e = gear_kept[i];
-        int h = gear_worn_holder(e[0]), k = e[1], number = (int)get16(e + 2), slot = -1;
+        int h = gear_worn_holder(e[0]), c = e[1], k = gear_col_kind(c), number = (int)get16(e + 2), slot = -1;     /* (wide_gear_gt stage 3) e[1] is a COLUMN: 3 (an ACC2 entry) is table kind 2 at +0x1b */
         BYTE *record = h < 0 ? NULL : gear_holder_record(h);
         BOOL remade = h >= GEAR_HOLDER_ROSTER && new_characters[h - GEAR_HOLDER_ROSTER].defined && new_characters[h - GEAR_HOLDER_ROSTER].remake_on_load > 0;
         struct new_character *sheet = remade ? &new_characters[h - GEAR_HOLDER_ROSTER] : NULL;
-        BOOL again = sheet && record && (sheet->gear_wish_pending & (1 << k)) && sheet->start_wide[k] == number;   /* (a sheet's wide piece) the remade record's sheet names this very piece: it is worn again, not made a second time */
+        BOOL again = c <= 2 && sheet && record && (sheet->gear_wish_pending & (1 << k)) && sheet->start_wide[k] == number;   /* (a sheet's wide piece) the remade record's sheet names this very piece: it is worn again, not made a second time. (Stage 3) a sheet never names a second accessory */
+        const BYTE *wg = NULL;
         const char *why = NULL;
 
-        if (gear_slot_lendable(k, e[4])) {
+        if (c == GEAR_ACC2_COL) {
+            /* (wide_gear_gt stage 3) an ACC2 entry (read only while column 3 is at work: gear_acc2_section_met). A number no wide
+               accessory has now, or a record not in this game: CARRIED as it is, worn by nobody, written back into this run's ACC2
+               (put on, or sent to a store, at a later load when it can be). Otherwise as a WORN entry, below, at +0x1b */
+            const struct wide_gear *g = wide_gear(number);
+
+            if (!g || g->kind != 2 || (!record && !remade) || h == GEAR_HOLDER_STASH || !gear_acc2_live()) {
+                if (keep != i)
+                    copy_bytes(gear_kept[keep], e, 8);
+                keep++;
+                carried++;
+                if (gear_worn_may_say())
+                    log_line("ACC2: wide accessory %d of the SECOND accessory row of %s is CARRIED as it is (%s): it stays in the companion file of every save, and is worn again at a load where it can be",
+                             number, gear_holder_text(h), !g || g->kind != 2 ? "no wide accessory has that number now" : "the record is not in this game");
+                continue;
+            }
+            wg = e;
+        }
+        if (!wg && gear_slot_lendable(k, e[4])) {
             /* (wide gear in the item list, B1) a KEPT entry (gear_piece_to_store): a label under any record, never put on: it stays
                KEPT and goes to a store at the check below (gear_kept_place), or later */
             if (keep != i)
@@ -42012,7 +43326,7 @@ static void gear_worn_after_load(void)
             kept++;
             continue;
         }
-        if (!record && (!remade || sheet->start_wide[k] == number) && h != GEAR_HOLDER_STASH) {
+        if (!wg && !record && (!remade || sheet->start_wide[k] == number) && h != GEAR_HOLDER_STASH) {
             /* not in this game (a character no file defines now, or one without a record): carried verbatim.
                (fix round) Also a remade character not created at this load whose sheet names this very piece: the entry is its
                piece, which character_wide_wear takes back when the character is created (stored here, the sheet would make another).
@@ -42033,25 +43347,29 @@ static void gear_worn_after_load(void)
             why = "the game's put-away bytes (00dc07d8, 00dc07d9) hold no equipment now: outside the flashback they are the second stolen materia";
         else if (!sxc2_load_own)
             why = "the companion file is not this save's own (the fallback search's, another play time, or none): its worn pieces are not put on another state's characters";
-        else if (record[SAVE_RECORD_WEAPON + k] != e[4])
-            why = "the record no longer holds the stand-in the save was written with: the equipment was changed without this DLL (the unmodified game, an older build, box = off)";
-        else if (gear_worn[h][k])
-            why = "the record already wears a wide piece of the kind";
+        else if (c == GEAR_ACC2_COL && gear_worn[h][c])
+            why = "the record already wears a wide piece in its second accessory row";      /* (wide_gear_gt stage 3) asked first: the byte holds that piece's slot now */
+        else if (record[gear_col_byte(c)] != e[4])
+            why = c == GEAR_ACC2_COL ? "the record's second accessory row no longer holds the stand-in ff the save was written with: that row was changed without this build beside Gameplay Tweaks (a run without it, gameplay_tweaks_compat = no, an older build)"
+                : "the record no longer holds the stand-in the save was written with: the equipment was changed without this DLL (the unmodified game, an older build, box = off)";
+        else if (gear_worn[h][c])
+            why = c == GEAR_ACC2_COL ? "the record already wears a wide piece in its second accessory row" : "the record already wears a wide piece of the kind";
         else if ((slot = gear_slot_lend(k, number)) < 0)
             why = "no lent slot of the kind is free";
         if (!why) {
-            record[SAVE_RECORD_WEAPON + k] = (BYTE)slot;
-            gear_worn[h][k] = (WORD)number;
+            record[gear_col_byte(c)] = (BYTE)slot;
+            gear_worn[h][c] = (WORD)number;
             lent++;
             if (again)
                 log_line("WORN: %s, remade from its sheet at this load, wears wide %s %d \"%s\" again: the sheet names the same piece, which is not made a second time (lent slot %d in the place of the stand-in %d)",
                          gear_holder_text(h), gear_kind_text(k), number, gear_wide_log_name(number), slot, e[4]);
             else if (gear_worn_may_say())
-                log_line("WORN: %s wears wide %s %d \"%s\" again: lent slot %d in the place of the stand-in %d", gear_holder_text(h), gear_kind_text(k), number, gear_wide_log_name(number), slot, e[4]);
+                log_line("%s: %s wears wide %s %d \"%s\" again%s: lent slot %d in the place of the stand-in %d", c == GEAR_ACC2_COL ? "ACC2" : "WORN", gear_holder_text(h), gear_kind_text(k), number, gear_wide_log_name(number),
+                         c == GEAR_ACC2_COL ? " in its SECOND accessory row" : "", slot, e[4]);
             continue;
         }
         /* (wide gear in the item list) not put on: TO A STORE, once the kept list is whole again (below) */
-        off[offs].number = (WORD)number, off[offs].holder = (BYTE)h, off[offs].kind = (BYTE)k, off[offs].again = (BYTE)again, off[offs++].why = why;
+        off[offs].number = (WORD)number, off[offs].holder = (BYTE)h, off[offs].kind = (BYTE)k, off[offs].col = (BYTE)c, off[offs].again = (BYTE)again, off[offs++].why = why;
     }
     gear_kept_count = keep;
     for (i = 0; i < offs; i++) {
@@ -42061,9 +43379,10 @@ static void gear_worn_after_load(void)
         if (went >= 0 && off[i].again)
             new_characters[h - GEAR_HOLDER_ROSTER].gear_wish_pending |= (BYTE)(0x10 << k);     /* (a sheet's wide piece) the sheet's piece is this one, now in a store or KEPT: character_wide_wear takes it back rather than make another */
         boxed += went == 1, listed += went == 2, kept += went == 0;
-        log_line("*** WORN: wide %s %d \"%s\", worn by %s when the save was made, is NOT put on: %s. The piece goes to %s (the box holds %d of it now); the record's %s byte stays %d ***",
-                 gear_kind_text(k), number, gear_wide_log_name(number), gear_holder_text(h), off[i].why, gear_store_text(went), box_held(number), gear_kind_text(k),
-                 record ? record[SAVE_RECORD_WEAPON + k] : -1);
+        log_line("*** %s: wide %s %d \"%s\", worn by %s%s when the save was made, is NOT put on: %s. The piece goes to %s (the box holds %d of it now); the record's %s%s byte stays %d ***",
+                 off[i].col == GEAR_ACC2_COL ? "ACC2" : "WORN", gear_kind_text(k), number, gear_wide_log_name(number), gear_holder_text(h), off[i].col == GEAR_ACC2_COL ? " in its second accessory row" : "",
+                 off[i].why, gear_store_text(went), box_held(number), off[i].col == GEAR_ACC2_COL ? "second " : "", gear_kind_text(k),
+                 record ? record[gear_col_byte(off[i].col)] : -1);
     }
     character_wide_wear_pending("a load");     /* (a sheet's wide piece) after the WORN entries (a remade character's own piece is worn again above), before the checks and give_on_load (which then sees it worn) */
     gear_worn_check("a load");
@@ -42077,10 +43396,149 @@ static void gear_worn_after_load(void)
 /* The checksum of the worn pieces as the WORN section would hold them (the self-test's tier 2). */
 static DWORD gear_worn_sum(void)
 {
-    static BYTE entries[GEAR_WORN_MAX * 8];
-    int n = gear_worn_build(entries);
+    static BYTE entries[GEAR_WORN_MAX * 8], acc2[GEAR_ACC2_MAX * 8];
+    int n = gear_worn_build(entries), m = gear_acc2_count() ? gear_acc2_build(acc2) : 0;
+    DWORD sum = crc32_of(entries, (DWORD)n * 8, 0);
 
-    return crc32_of(entries, (DWORD)n * 8, 0);
+    return m ? crc32_of(acc2, (DWORD)m * 8, sum) : sum;     /* (wide_gear_gt stage 3) and the second accessory row's, when there are any: the sum of before otherwise */
+}
+
+/* (wide_gear_gt stage 3) THE SELF-TEST OF THE SECOND ACCESSORY ROW (the box's self-test, tier 1, while column 3 is at work; also
+   run natively by the offline harness). On `copy`, the COPY of record 0 the caller set as holder 0 (gear_holder_override), after
+   its B5_CLEAN; `number`: a wide accessory a file defines. Writes no record of a character (only the copy, and holders' ledger
+   entries for records not in this game) and no section of the loaded file (the carried list's size and count are put back).
+   Returns the failed checks; `say` gets the line. The cases are DESIGN 4.8's 1-6: an entry of a record not in this game survives
+   a load and a save and WORN passes its reader; a second-row piece KEPT is a kind-2 WORN label; both sections' sizes are what
+   their writers write; an entry of a number nothing defines is carried and written beside the run's own piece of that record;
+   two ACC2 sections are refused whole (column 3 off, no ACC2 written); ACC2 before WORN: both read. Plus the same number in both
+   rows of one record, and Gameplay Tweaks' write-first take-off in the second row and the piece taken back. */
+static int gear_acc2_selftest(BYTE *copy, int number, char *say)
+{
+    static BYTE worn_s[SXC3_SECTION_HEAD + 4 + GEAR_WORN_MAX * 8 + 16], acc2_s[SXC3_ACC2_ROOM + 16], bad_s[SXC3_ACC2_ROOM + 16], built_s[GEAR_WORN_MAX * 8];
+    const BYTE *heads[2];
+    DWORD kept_size_was = sxc3_kept_size, answer = 0, length;
+    int kept_count_was = sxc3_kept_count, own_was = sxc2_load_own, kind_was = *(const int *)ADDR_EQUIP_KIND, rules_was = box_rules_override;
+    int bad = 0, slot, undefined = -1, stranger = -1, n, i, entries, h;
+    const BYTE *e;
+
+    box_rules_override = 0;     /* (box = on's rules: a piece on nobody goes to the box) */
+    for (i = WIDE_GEAR_FIRST + 2 * GEAR_WIDE_BAND; i < WIDE_GEAR_FIRST + 3 * GEAR_WIDE_BAND && undefined < 0; i++)
+        if (!wide_gear(i))
+            undefined = i;
+    for (i = 0; i < ROSTER_MAX && stranger < 0; i++)
+        if (!new_characters[i].defined)
+            stranger = NEW_CHARACTER_FIRST_ID + i;
+    /* the copy wears `number` in BOTH accessory rows (one lent slot); two carried ACC2 entries: one of a record not in this game, one
+       of the copy with a number nothing defines */
+    slot = gear_slot_lend(2, number);
+    bad += slot < 0;
+    copy[SAVE_RECORD_ACCESSORY] = copy[GEAR_GT_ACC2] = (BYTE)slot;
+    gear_worn[0][2] = gear_worn[0][GEAR_ACC2_COL] = (WORD)number;
+    if (stranger >= 0) {
+        BYTE *k = gear_kept[gear_kept_count++];
+
+        k[0] = (BYTE)stranger, k[1] = GEAR_ACC2_COL, put16(k + 2, (unsigned)number), k[4] = 0xff, k[5] = k[6] = k[7] = 0;
+    }
+    if (undefined >= 0) {
+        BYTE *k = gear_kept[gear_kept_count++];
+
+        k[0] = 0, k[1] = GEAR_ACC2_COL, put16(k + 2, (unsigned)undefined), k[4] = 0xff, k[5] = k[6] = k[7] = 0;
+    }
+    entries = 1 + (stranger >= 0) + (undefined >= 0);
+    bad += gear_worn_count() != 1 || gear_acc2_count() != entries || !gear_acc2_writes();
+    /* a save: both bytes become ff, the two sections are written from the ledger and the kept list */
+    gear_worn_save_begin();
+    bad += copy[SAVE_RECORD_ACCESSORY] != 0xff || copy[GEAR_GT_ACC2] != 0xff || gear_standin_count != 2;
+    length = (DWORD)(gear_worn_section_write(worn_s) - worn_s);
+    bad += length != gear_worn_section_size() || gear_worn_fault(worn_s) != NULL || get16(worn_s + SXC3_SECTION_HEAD) != 1 || worn_s[SXC3_SECTION_HEAD + 4 + 1] != 2;
+    length = (DWORD)(gear_acc2_section_write(acc2_s) - acc2_s);
+    bad += length != gear_acc2_section_size() || length > SXC3_ACC2_ROOM || gear_acc2_fault(acc2_s) != NULL || (int)get16(acc2_s + SXC3_SECTION_HEAD) != entries || !sxc3_tag_is(acc2_s, gear_acc2_tag);
+    e = acc2_s + SXC3_SECTION_HEAD + 4;
+    bad += e[0] != 0 || e[1] != GEAR_ACC2_COL || (int)get16(e + 2) != number || e[4] != 0xff;
+    gear_worn_save_end(-1);
+    bad += gear_standins_on || copy[SAVE_RECORD_ACCESSORY] != slot || copy[GEAR_GT_ACC2] != slot;
+    /* a load, ACC2 FIRST and then WORN (both readers append): the two rows are worn again, the two carried entries stay carried */
+    gear_worn[0][2] = gear_worn[0][GEAR_ACC2_COL] = 0;
+    gear_slot_release(2, slot);
+    copy[SAVE_RECORD_ACCESSORY] = copy[GEAR_GT_ACC2] = 0xff;
+    gear_kept_count = 0;
+    heads[0] = acc2_s, heads[1] = worn_s;
+    gear_worn_prescan(heads, 2);
+    gear_acc2_prescan(heads, 2);
+    bad += gear_worn_refused_why != NULL || gear_acc2_refused_why != NULL || !gear_acc2_live();
+    bad += !gear_acc2_section_met(acc2_s) || !gear_worn_section_met(worn_s) || gear_kept_count != entries + 1;
+    sxc2_load_own = 1;
+    gear_worn_after_load();
+    slot = gear_slot_of(2, number);
+    bad += gear_worn[0][2] != number || gear_worn[0][GEAR_ACC2_COL] != number || slot < 0 || copy[SAVE_RECORD_ACCESSORY] != slot || copy[GEAR_GT_ACC2] != slot || box_held(number) != 0;
+    bad += gear_kept_count != entries - 1;
+    for (i = 0; i < gear_kept_count; i++)
+        bad += gear_kept[i][1] != GEAR_ACC2_COL;
+    /* the next save writes the same: the run's own piece first, then the carried ones; WORN holds no entry of the second row */
+    gear_acc2_section_write(bad_s);
+    length = SXC3_SECTION_HEAD + get32(acc2_s + 8);
+    bad += (int)get16(bad_s + SXC3_SECTION_HEAD) != entries || bytes_differ(bad_s, acc2_s, (int)length, &i) || gear_worn_build(built_s) != 1 || built_s[1] != 2;
+    /* a second-row piece that goes to KEPT is a label of its KIND (2): a WORN entry, never e[1] = 3 */
+    n = gear_kept_count;
+    h = gear_kept_new(number, 0, gear_col_kind(GEAR_ACC2_COL), -1);
+    bad += h < 0 || gear_kept_count != n + 1 || gear_kept[n][1] != 2 || gear_worn_count() != 2 || gear_acc2_count() != entries;
+    gear_worn_section_write(worn_s);
+    bad += gear_worn_fault(worn_s) != NULL || get16(worn_s + SXC3_SECTION_HEAD) != 2;
+    if (h >= 0)
+        gear_kept_drop(n);
+    /* Gameplay Tweaks' take-off in the second row (it writes ff first, then adds): the piece to the box once, the first row's stays;
+       chosen again, it is taken from the box */
+    *(int *)ADDR_EQUIP_KIND = 3;
+    copy[GEAR_GT_ACC2] = 0xff;
+    bad += !gear_wide_came_off((DWORD)(slot + ITEM_ID_ACCESSORY_BASE) | 0x200, BOX_RETURN_EQUIP_OFF, BOX_FROM_GAME, NULL);
+    bad += gear_worn[0][GEAR_ACC2_COL] != 0 || gear_worn[0][2] != number || box_held(number) != 1 || gear_slot_of(2, number) != slot;
+    copy[GEAR_GT_ACC2] = (BYTE)slot;
+    bad += !gear_wide_taken((DWORD)(slot + ITEM_ID_ACCESSORY_BASE) | 0x200, BOX_RETURN_EQUIP_TAKE, &answer);
+    bad += gear_worn[0][GEAR_ACC2_COL] != number || box_held(number) != 0 || answer != ((DWORD)number | 1u << 16);
+    *(int *)ADDR_EQUIP_KIND = kind_was;
+    gear_worn_check("the self-test (the second accessory row)");
+    bad += gear_worn[0][2] != number || gear_worn[0][GEAR_ACC2_COL] != number || copy[GEAR_GT_ACC2] != slot || box_held(number) != 0;
+    /* structural faults refuse the section; what an entry holds does not */
+    for (i = 0; i < 9; i++) {
+        BYTE *f = bad_s + SXC3_SECTION_HEAD + 4;
+
+        copy_bytes(bad_s, acc2_s, (int)length);
+        if (i == 0)
+            put16(bad_s + 6, 2);                    /* a version this build does not know */
+        else if (i == 1)
+            put32(bad_s + 8, get32(bad_s + 8) + 8); /* a length that does not agree */
+        else if (i == 2)
+            put16(bad_s + SXC3_SECTION_HEAD + 2, 9);    /* entries not of eight bytes */
+        else if (i == 3)
+            f[0] = 9;                               /* a record no game has */
+        else if (i == 4)
+            f[0] = GEAR_WORN_STASH_CODE;            /* the stash */
+        else if (i == 5)
+            f[1] = 2;                               /* not the second row's code */
+        else if (i == 6)
+            f[4] = 0;                               /* a stand-in that is not ff */
+        else if (i == 7)
+            f[6] = 1;                               /* a spare byte */
+        else if (entries > 1)
+            f[8] = f[0], put16(f + 10, get16(f + 2));  /* one record's piece twice */
+        else
+            put16(bad_s + 6, 3);
+        bad += gear_acc2_fault(bad_s) == NULL;
+    }
+    /* two ACC2 sections in one file: none read, column 3 OFF, no ACC2 of this game's own (the prescan alone: nothing carried here) */
+    heads[0] = heads[1] = acc2_s;
+    gear_acc2_prescan(heads, 2);
+    bad += gear_acc2_refused_why == NULL || gear_acc2_live() || gear_acc2_writes() || gear_ledger_cols() != 3;
+    gear_acc2_refused_why = NULL;
+    bad += !gear_acc2_live();
+    /* the room: the reserve holds the longest section */
+    bad += SXC3_ACC2_ROOM != SXC3_SECTION_HEAD + 4 + GEAR_ACC2_MAX * 8 || gear_acc2_section_size() > SXC3_ACC2_ROOM;
+    sxc3_kept_size = kept_size_was, sxc3_kept_count = kept_count_was;
+    sxc2_load_own = own_was;
+    box_rules_override = rules_was;
+    wsprintfA(say, "wide gear, Gameplay Tweaks' SECOND accessory row (ACC2): wide accessory %d in both accessory rows of the copy (one slot, %d) and %d carried entr%s (%s%s): a save writes ff in both bytes, WORN 1 entry, ACC2 %d (sizes as written); read ACC2 first, then WORN: both rows worn again, the carried ones written back the same; a KEPT second-row piece is a kind-2 WORN label; GT's take-off of the second row boxes it once and it is taken back; 9 damaged sections and two ACC2 in one file are refused",
+              number, slot, entries - 1, entries == 2 ? "y" : "ies", stranger >= 0 ? "a record not in this game" : "no free record", undefined >= 0 ? ", a number nothing defines" : ", no free number", entries);
+    return bad;
 }
 /* ==== THE BOX (stage B5), wide gear: the worn pieces, the stand-ins, the WORN section: end ==== */
 
@@ -42113,6 +43571,7 @@ static void sxc3_take_sections(const BYTE *file, DWORD size, const BYTE *words, 
     }
     items = 0;
     gear_worn_prescan(heads, count);                /* (the box, stage B5) is the file's WORN section one this build reads? nothing unless wide gear is at work */
+    gear_acc2_prescan(heads, count);                /* (wide_gear_gt stage 3) and its ACC2 section (the second accessory row)? nothing unless wide gear is at work beside Gameplay Tweaks */
     if (count <= 0)
         wide_list_unknown = 1;      /* (fix pass, finding 5) a file of the new format without any section is one whose sections were REFUSED (cut off, see the *** line above): no build writes one */
     for (n = 0; n < count; n++) {
@@ -42126,6 +43585,8 @@ static void sxc3_take_sections(const BYTE *file, DWORD size, const BYTE *words, 
             if (box_section_met(head, boxes))       /* (the box) a box section with the box at work: read, or REFUSED and kept; with the box off: only noted */
                 continue;
             if (gear_worn_section_met(head))        /* (the box, stage B5) the WORN section with wide gear at work: read, or REFUSED and kept; otherwise carried as any section this build does not know */
+                continue;
+            if (gear_acc2_section_met(head))        /* (wide_gear_gt stage 3) the ACC2 section: read beside Gameplay Tweaks; otherwise, or REFUSED, carried as it is with its own line */
                 continue;
             if (sxc3_keep_section(head) && !unknown++)
                 first_unknown = head;
@@ -42193,9 +43654,9 @@ static void sxc3_take_sections(const BYTE *file, DWORD size, const BYTE *words, 
 static BOOL sxc3_room_with(DWORD cmdl, DWORD fldx)
 {
     BOOL item = (wide_shadow_on() || wide_carried_count) && !sxc3_item_carried;
-    BOOL box = box_writes_own(), worn = gear_worn_writes();
-    DWORD sum = (item ? SXC3_SECTION_HEAD + SXC3_ITEM_BYTES_MAX : 0) + (box ? box_section_size() : 0) + (worn ? gear_worn_section_size() : 0) + sxc3_kept_size + cmdl + fldx;     /* (stage 4: the longest item list this build writes) */
-    int sections = (item != 0) + (box != 0) + (worn != 0) + (cmdl != 0) + sxc3_kept_count + (fldx != 0);
+    BOOL box = box_writes_own(), worn = gear_worn_writes(), acc2 = gear_acc2_writes();
+    DWORD sum = (item ? SXC3_SECTION_HEAD + SXC3_ITEM_BYTES_MAX : 0) + (box ? box_section_size() : 0) + (worn ? gear_worn_section_size() : 0) + (acc2 ? gear_acc2_section_size() : 0) + sxc3_kept_size + cmdl + fldx;     /* (stage 4: the longest item list this build writes) (wide_gear_gt stage 3: ACC2) */
+    int sections = (item != 0) + (box != 0) + (worn != 0) + (acc2 != 0) + (cmdl != 0) + sxc3_kept_count + (fldx != 0);
 
     return sum <= SXC3_SECTIONS_ROOM && sections <= SXC3_SECTIONS_MAX;
 }
@@ -42227,6 +43688,7 @@ static DWORD sxc3_add_sections(BYTE *data, DWORD size, const BYTE *slot)
     BOOL item = (wide_shadow_on() || wide_carried_count) && !sxc3_item_carried;
     BOOL box = box_writes_own();    /* (the box) FALSE with the box off, LOCKED, or never used */
     BOOL worn = gear_worn_writes(); /* (the box, stage B5) FALSE unless wide gear is at work and a piece is worn or kept */
+    BOOL acc2 = gear_acc2_writes(); /* (wide_gear_gt stage 3) FALSE unless column 3 is at work and a piece is worn or carried there */
     DWORD fldx = fields_fldx_bytes();   /* (field capacity, stage 2) the real place of a save made in a registered field; 0 none */
     DWORD cmdl = command_cmdl_bytes();  /* (new commands, stage 9b) the learned list entries; 0 none */
     DWORD item_bytes = SXC3_ITEM_BYTES; /* (stage 4) the item list's contents: 2044 bytes (versions 1 and 2), 8 + 4 x count (version 3) */
@@ -42288,8 +43750,8 @@ static DWORD sxc3_add_sections(BYTE *data, DWORD size, const BYTE *slot)
     {
         /* (the box, C8) the file's room, asserted: with the cap at arrival this cannot fail; if it does NO file is written.
            (Stage 4) at every save, box or not, with the item list's own length */
-        DWORD sum = (item ? SXC3_SECTION_HEAD + item_bytes : 0) + (box ? box_section_size() : 0) + (worn ? gear_worn_section_size() : 0) + sxc3_kept_size + fldx + cmdl;   /* (stage 9b: cmdl) */
-        int sections = (item != 0) + (box != 0) + (worn != 0) + sxc3_kept_count + (fldx != 0) + (cmdl != 0);
+        DWORD sum = (item ? SXC3_SECTION_HEAD + item_bytes : 0) + (box ? box_section_size() : 0) + (worn ? gear_worn_section_size() : 0) + (acc2 ? gear_acc2_section_size() : 0) + sxc3_kept_size + fldx + cmdl;   /* (stage 9b: cmdl) (wide_gear_gt stage 3: acc2) */
+        int sections = (item != 0) + (box != 0) + (worn != 0) + (acc2 != 0) + sxc3_kept_count + (fldx != 0) + (cmdl != 0);
 
         if (sum > SXC3_SECTIONS_ROOM || sections > SXC3_SECTIONS_MAX) {
             log_line("save: *** the companion file's sections do NOT FIT: %lu bytes in %d sections (the item list %d, the box %lu with %d kinds, carried %lu); a file holds %d bytes in %d sections. NO companion file is built ***",
@@ -42299,7 +43761,7 @@ static DWORD sxc3_add_sections(BYTE *data, DWORD size, const BYTE *slot)
             return 0;
         }
     }
-    if (!item && !sxc3_kept_size && !box && !worn && !fldx && !cmdl)     /* (stage 9b: cmdl) */
+    if (!item && !sxc3_kept_size && !box && !worn && !acc2 && !fldx && !cmdl)     /* (stage 9b: cmdl) */
         return size;
     data[3] = '3';
     put32(data + size, crc32_of(data, size, 0));
@@ -42328,6 +43790,8 @@ static DWORD sxc3_add_sections(BYTE *data, DWORD size, const BYTE *slot)
     }
     if (worn)
         p = gear_worn_section_write(p);     /* (the box, stage B5, A11) after the box, before everything carried: from the LEDGER (A13), never from the records, which hold stand-ins now */
+    if (acc2)
+        p = gear_acc2_section_write(p);     /* (wide_gear_gt stage 3) right after WORN, before everything carried: from the ledger's column 3 and the carried ACC2 entries */
     if (fldx)
         p = fields_fldx_write(p);           /* (field capacity, stage 2) after the worn pieces, before everything carried */
     if (cmdl)
@@ -42423,6 +43887,11 @@ static BOOL sxc3_file_holds_number(const BYTE *new_file, DWORD new_size, const B
         for (n = get16(head + SXC3_SECTION_HEAD), i = 0; i < n; i++)
             if (get16(head + SXC3_SECTION_HEAD + 4 + i * 8 + 2) == number)
                 return TRUE;
+    head = new_file ? sxc3_find_section(new_file, new_size, (const BYTE *)gear_acc2_tag) : NULL;      /* (wide_gear_gt stage 3) and its ACC2 section (a piece moved from the first accessory row to the second) */
+    if (head && !gear_acc2_fault(head))
+        for (n = get16(head + SXC3_SECTION_HEAD), i = 0; i < n; i++)
+            if (get16(head + SXC3_SECTION_HEAD + 4 + i * 8 + 2) == number)
+                return TRUE;
     return FALSE;
 }
 
@@ -42447,6 +43916,10 @@ static void sxc3_file_numbers(const BYTE *new_file, DWORD new_size, const BYTE *
             number = get16(head + SXC3_SECTION_HEAD + 8 + i * 4), held[number >> 3] |= (BYTE)(1 << (number & 7));
     head = new_file ? sxc3_find_section(new_file, new_size, (const BYTE *)gear_worn_tag) : NULL;
     if (head && get16(head + 6) == GEAR_WORN_VERSION && !gear_worn_fault(head))
+        for (n = get16(head + SXC3_SECTION_HEAD), i = 0; i < n; i++)
+            number = get16(head + SXC3_SECTION_HEAD + 4 + i * 8 + 2), held[number >> 3] |= (BYTE)(1 << (number & 7));
+    head = new_file ? sxc3_find_section(new_file, new_size, (const BYTE *)gear_acc2_tag) : NULL;      /* (wide_gear_gt stage 3) the same four tests: and its ACC2 section */
+    if (head && !gear_acc2_fault(head))
         for (n = get16(head + SXC3_SECTION_HEAD), i = 0; i < n; i++)
             number = get16(head + SXC3_SECTION_HEAD + 4 + i * 8 + 2), held[number >> 3] |= (BYTE)(1 << (number & 7));
 }
@@ -42507,6 +43980,22 @@ static int sxc3_sections_lost(const BYTE *old, DWORD old_size, const BYTE *new_f
             /* (the box, stage B5) a WORN section this build reads is never "lost" by its bytes (it changes with every piece put on).
                (Wide gear in the item list) Nor by lineage, which needs a box that acts: it is lost (the old file KEPT) unless every
                number it names is held somewhere in the new file (its item list, its box, its list of worn pieces) */
+            const BYTE *new_item = sxc3_find_section(new_file, new_size, item_tag);
+            int e, entries = (int)get16(heads[n] + SXC3_SECTION_HEAD), gone = 0;
+
+            if (new_item && (!sxc3_item_readable(new_item) || sxc3_item_fault(new_item)))
+                new_item = NULL;
+            for (e = 0; e < entries; e++)
+                gone += !sxc3_file_holds_number(new_file, new_size, new_item, get16(heads[n] + SXC3_SECTION_HEAD + 4 + e * 8 + 2));
+            if (!gone)
+                continue;
+            if (!lost++)
+                lstrcpyA(tag, sxc3_tag_text(heads[n]));
+            continue;
+        }
+        if (gear_acc2_live() && sxc3_tag_is(heads[n], gear_acc2_tag) && !gear_acc2_fault(heads[n])) {
+            /* (wide_gear_gt stage 3) an ACC2 section this run reads is judged as WORN is: lost (the old file KEPT) unless every number it
+               names is held somewhere in the new file. A carried one (no Gameplay Tweaks, or refused) is matched by its bytes below */
             const BYTE *new_item = sxc3_find_section(new_file, new_size, item_tag);
             int e, entries = (int)get16(heads[n] + SXC3_SECTION_HEAD), gone = 0;
 
@@ -43192,6 +44681,9 @@ static int sxc2_fallback_search(const BYTE *slot, BYTE *out, DWORD *out_size, ch
 
                                     if (worn_head && get16(worn_head + 6) == GEAR_WORN_VERSION && !gear_worn_fault(worn_head))
                                         sxc2_near_worn = (int)get16(worn_head + SXC3_SECTION_HEAD);     /* (wide gear in the item list) apart from the box: worn pieces no longer keep a box awake */
+                                    worn_head = gear_gt_live ? sxc3_find_section(sxc2_back, got, (const BYTE *)gear_acc2_tag) : NULL;
+                                    if (worn_head && !gear_acc2_fault(worn_head))
+                                        sxc2_near_worn += (int)get16(worn_head + SXC3_SECTION_HEAD);    /* (wide_gear_gt stage 3) and those of its second accessory row */
                                 }
                             }
                             sxc2_near_wide = 0;
@@ -45151,7 +46643,7 @@ static void box_selftest_run(void)
             }
             bad += box_kinds != 1 || box_pieces != 5 || box_unknown_said != said_was[2] + 1 || box_arrived_box != arrived_was[0] + 5;
             bad += box_arrival_caller(BOX_RETURN_STITM) == NULL || box_arrival_caller(BOX_RETURN_FLITM) == NULL || box_arrival_caller(BOX_RETURN_SHOP_BUY) == NULL ||
-                   box_arrival_caller(0x0070746eu + 5) != NULL || box_arrival_caller(0x00717fbau + 5) != NULL || box_arrival_caller(0) != NULL;
+                   box_arrival_caller(0x0070746eu + 5) != NULL || box_arrival_caller(strip_add_site + 5) != NULL || box_arrival_caller(0) != NULL;
             wsprintfA(say, "arrivals (R1-R3), each as STITM (back at 0061e676), FLITM (0061e9a5), the shop's buy (0071ddf2), a caller that is none of them and the DLL's own add: %s x 1 went to the BOX each time and the item list did not change; item %d x 1%s went to the item list and the box did not change; the unknown caller was said once more",
                       box_number_text(gear), item, thrown >= 0 ? " and a throwable weapon x 1" : " (no throwable weapon tried: none fits, or box_throwables = box)");
             box_st_check(!bad, say);
@@ -45656,12 +47148,12 @@ static void box_selftest_run(void)
         box_st.skipped++;
         box_st_line("SKIP  wide gear (stage B5): not at work in this run (no gear file defined a wide piece when the game started, or it was refused: see the \"box: wide gear\" line of the main log)");
     } else {
-        static BYTE record_copy[SAVE_RECORD_SIZE], kept_was[GEAR_WORN_MAX][8], section5[SXC3_SECTION_HEAD + 4 + GEAR_WORN_MAX * 8 + 16], hostile[SXC3_SECTION_HEAD + 4 + GEAR_WORN_MAX * 8 + 16];
-        static WORD worn_was[GEAR_HOLDERS][3], lent_was[3][256];
+        static BYTE record_copy[SAVE_RECORD_SIZE], kept_was[GEAR_KEPT_ROOM][8], section5[SXC3_SECTION_HEAD + 4 + GEAR_WORN_MAX * 8 + 16], hostile[SXC3_SECTION_HEAD + 4 + GEAR_WORN_MAX * 8 + 16];
+        static WORD worn_was[GEAR_HOLDERS][GEAR_COLS], lent_was[3][256];
         static BYTE listed_was[3][256];
-        int kept_count_was = gear_kept_count, pending_was[3], said5_was[4], kind_was = *(const int *)ADDR_EQUIP_KIND, went_was = box_equip_went;
+        int kept_count_was = gear_kept_count, pending_was[GEAR_COLS], said5_was[4], kind_was = *(const int *)ADDR_EQUIP_KIND, went_was = box_equip_went;
         long counters_was[4], moved_was[4];
-        const char *refused_was = gear_worn_refused_why;
+        const char *refused_was = gear_worn_refused_why, *acc2_refused_was = gear_acc2_refused_why;      /* (wide_gear_gt stage 3) */
         int kind, slot, k, bad5, n5, number5[3], slot5[3], stand5[3], other, other_slot;
         DWORD answer5 = 0;
         char say5[700];
@@ -45671,16 +47163,17 @@ static void box_selftest_run(void)
         copy_bytes((BYTE *)worn_was, (const BYTE *)gear_worn, sizeof worn_was);
         copy_bytes((BYTE *)lent_was, (const BYTE *)gear_lent, sizeof lent_was);
         copy_bytes((BYTE *)listed_was, (const BYTE *)gear_listed, sizeof listed_was);
-        pending_was[0] = gear_off_pending[0], pending_was[1] = gear_off_pending[1], pending_was[2] = gear_off_pending[2];
+        pending_was[0] = gear_off_pending[0], pending_was[1] = gear_off_pending[1], pending_was[2] = gear_off_pending[2], pending_was[GEAR_ACC2_COL] = gear_off_pending[GEAR_ACC2_COL];
         counters_was[0] = gear_lends, counters_was[1] = gear_releases, counters_was[2] = gear_worn_boxed, counters_was[3] = gear_worn_swept;
         moved_was[0] = box_equip_returned[0], moved_was[1] = box_equip_returned[1], moved_was[2] = box_equip_taken[0], moved_was[3] = box_equip_taken[1];
         said5_was[0] = gear_worn_said, said5_was[1] = box_equip_said, said5_was[2] = box_equip_odd_said, said5_was[3] = box_equip_cut_said;
 #define B5_CLEAN() do { int h_, k_, s_; gear_kept_count = 0; gear_kept_said_count = 0; gear_worn_refused_why = NULL; gear_standins_on = gear_standin_count = 0; \
         copy_bytes((BYTE *)wide_list, (const BYTE *)box_st.list, sizeof box_st.list); wide_wrote("the box's self-test (wide gear)", 0); wide_paint(); \
-        for (h_ = 0; h_ < GEAR_HOLDERS; h_++) gear_worn[h_][0] = gear_worn[h_][1] = gear_worn[h_][2] = 0; \
+        for (h_ = 0; h_ < GEAR_HOLDERS; h_++) gear_worn[h_][0] = gear_worn[h_][1] = gear_worn[h_][2] = gear_worn[h_][GEAR_ACC2_COL] = 0; \
         for (k_ = 0; k_ < 3; k_++) { gear_off_pending[k_] = 0; for (s_ = GEAR_LENT_FIRST(k_); s_ < GEAR_LENT_FIRST(k_) + GEAR_LENT_COUNT(k_); s_++) gear_slot_release(k_, s_); } \
+        gear_off_pending[GEAR_ACC2_COL] = 0; gear_acc2_refused_why = NULL; \
         box_empty(); box_state = BOX_KNOWN; box_mark = 0; copy_bytes(record_copy, (const BYTE *)ADDR_SAVE_RECORDS, SAVE_RECORD_SIZE); \
-        record_copy[SAVE_RECORD_WEAPON] = 0; record_copy[SAVE_RECORD_ARMOUR] = 0; record_copy[SAVE_RECORD_ACCESSORY] = 0xff; } while (0)
+        record_copy[SAVE_RECORD_WEAPON] = 0; record_copy[SAVE_RECORD_ARMOUR] = 0; record_copy[SAVE_RECORD_ACCESSORY] = 0xff; if (gear_gt_live) record_copy[GEAR_GT_ACC2] = 0xff; } while (0)
         log_line("box self-test: the lines about wide gear that follow (\"WORN:\", \"worn pieces\", \"a piece comes off\", \"the Equip menu takes\", \"give_on_load (wide gear)\") are the SELF-TEST's own, on a COPY of record 0, up to its last line: no character and no store of the loaded game is changed by them");
         B5_CLEAN();
         gear_holder_override = record_copy;
@@ -45881,11 +47374,11 @@ static void box_selftest_run(void)
         bad5 += gear_record_wears(record_copy, 0, number5[0]) != 1 || gear_record_wears(record_copy, 0, ITEM_ID_ARMOUR_BASE + 1) != 1 || gear_record_wears(record_copy, 0, slot + ITEM_ID_WEAPON_BASE) != 0;
         *(int *)ADDR_EQUIP_KIND = 0;
         record_copy[SAVE_RECORD_WEAPON] = (BYTE)other_slot;                    /* the game writes the new byte first (007073c1) ... */
-        bad5 += !gear_wide_came_off((DWORD)(slot + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_WEAPON, BOX_FROM_GAME);    /* ... returns the old piece (0070746e) ... */
+        bad5 += !gear_wide_came_off((DWORD)(slot + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_WEAPON, BOX_FROM_GAME, NULL);    /* ... returns the old piece (0070746e) ... */
         bad5 += box_held(number5[0]) != 1 || gear_worn[0][0] != 0;
         bad5 += !gear_wide_taken((DWORD)(other_slot + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_TAKE, &answer5);          /* ... and takes the new one (007075c7) */
         bad5 += box_held(other) != 0 || gear_worn[0][0] != other || answer5 != ((DWORD)other | 1u << 16) || box_pieces != 1;
-        bad5 += gear_wide_came_off((DWORD)(5 + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_WEAPON, BOX_FROM_GAME) || gear_wide_taken((DWORD)(5 + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_TAKE, &answer5);
+        bad5 += gear_wide_came_off((DWORD)(5 + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_WEAPON, BOX_FROM_GAME, NULL) || gear_wide_taken((DWORD)(5 + ITEM_ID_WEAPON_BASE) | 0x200, BOX_RETURN_EQUIP_TAKE, &answer5);
         *(int *)ADDR_EQUIP_KIND = kind_was;
         gear_worn_check("the self-test");
         bad5 += gear_slot_of(0, number5[0]) >= 0 || gear_worn[0][0] != other || record_copy[SAVE_RECORD_WEAPON] != other_slot;
@@ -45918,7 +47411,7 @@ static void box_selftest_run(void)
                 gear_worn[0][k43] = (WORD)w43;
                 *(int *)ADDR_EQUIP_KIND = k43;
                 record_copy[SAVE_RECORD_WEAPON + k43] = 0;                      /* the game writes the new byte first (a piece of the game's own) ... */
-                bad5 = s43 < 0 || !gear_wide_came_off((DWORD)(s43 + gear_base[k43]) | 0x200, back43[k43], BOX_FROM_GAME);       /* ... and returns the old piece */
+                bad5 = s43 < 0 || !gear_wide_came_off((DWORD)(s43 + gear_base[k43]) | 0x200, back43[k43], BOX_FROM_GAME, NULL);       /* ... and returns the old piece */
                 r43 = wide_find((DWORD)w43, 0, "find (the box's self-test)");
                 after43 = r43 == WIDE_EMPTY ? 0 : (int)(r43 >> 16);
                 bad5 += after43 != have43 + 1 || box_held(w43) || box_state != BOX_DORMANT || gear_worn[0][k43] || gear_kept_count;
@@ -45964,7 +47457,7 @@ static void box_selftest_run(void)
                     gear_worn[0][k44] = (WORD)a44;
                     *(int *)ADDR_EQUIP_KIND = k44;
                     record_copy[SAVE_RECORD_WEAPON + k44] = (BYTE)sb44;          /* the byte of the chosen piece first ... */
-                    bad5 = sa44 < 0 || sb44 < 0 || !gear_wide_came_off((DWORD)(sa44 + gear_base[k44]) | 0x200, back43[k44], BOX_FROM_GAME);      /* ... the old piece: no row, the box asleep: KEPT ... */
+                    bad5 = sa44 < 0 || sb44 < 0 || !gear_wide_came_off((DWORD)(sa44 + gear_base[k44]) | 0x200, back43[k44], BOX_FROM_GAME, NULL);      /* ... the old piece: no row, the box asleep: KEPT ... */
                     bad5 += gear_kept_number(a44) < 0 || box_state != BOX_DORMANT || box_held(a44);
                     bad5 += !gear_wide_taken((DWORD)(sb44 + gear_base[k44]) | 0x200, BOX_RETURN_EQUIP_TAKE, &answer5);       /* ... the chosen piece leaves its row, and the KEPT one goes into it */
                     bad5 += gear_kept_count || wide_find((DWORD)a44, 0, "find (the box's self-test)") == WIDE_EMPTY || wide_find((DWORD)b44, 0, "find (the box's self-test)") != WIDE_EMPTY ||
@@ -45979,6 +47472,21 @@ static void box_selftest_run(void)
             box_rules_override = -1;
             box_unseen = st_unseen_was, box_seen_now = st_seen_now_was, box_woke = st_woke_was;
             lstrcpyA(box_woke_text, st_woke_text_was);
+        }
+
+        /* 45. (wide_gear_gt stage 3) Gameplay Tweaks' SECOND accessory row: only beside it (without it nothing here, and no line) */
+        if (gear_gt_live) {
+            const struct wide_gear *g45 = wide_gear(number5[2]);
+
+            B5_CLEAN();
+            if (!g45 || g45->kind != 2 || !gear_acc2_live()) {
+                box_st.skipped++;
+                box_st_line("SKIP  wide gear, Gameplay Tweaks' second accessory row: %s", !g45 || g45->kind != 2 ? "no gear file defines a wide accessory" : "column 3 is off (the loaded file's ACC2 section was refused)");
+            } else {
+                bad5 = gear_acc2_selftest(record_copy, number5[2], say5);
+                box_st_check(!bad5, say5);
+            }
+            B5_CLEAN();
         }
 
         /* ---- stage B6: the window (tier 1). A made-up list as long as the game's list has room for, on the game's own list
@@ -46082,11 +47590,12 @@ static void box_selftest_run(void)
         copy_bytes((BYTE *)gear_lent, (const BYTE *)lent_was, sizeof lent_was);
         copy_bytes((BYTE *)gear_listed, (const BYTE *)listed_was, sizeof listed_was);
         gear_slots_refill();
-        gear_off_pending[0] = pending_was[0], gear_off_pending[1] = pending_was[1], gear_off_pending[2] = pending_was[2];
+        gear_off_pending[0] = pending_was[0], gear_off_pending[1] = pending_was[1], gear_off_pending[2] = pending_was[2], gear_off_pending[GEAR_ACC2_COL] = pending_was[GEAR_ACC2_COL];
         gear_lends = counters_was[0], gear_releases = counters_was[1], gear_worn_boxed = counters_was[2], gear_worn_swept = counters_was[3];
         box_equip_returned[0] = moved_was[0], box_equip_returned[1] = moved_was[1], box_equip_taken[0] = moved_was[2], box_equip_taken[1] = moved_was[3];
         gear_worn_said = said5_was[0], box_equip_said = said5_was[1], box_equip_odd_said = said5_was[2], box_equip_cut_said = said5_was[3];
         gear_worn_refused_why = refused_was;
+        gear_acc2_refused_why = acc2_refused_was;
         box_equip_went = went_was;
         bad5 = *(const int *)ADDR_EQUIP_KIND != kind_was || bytes_differ((const BYTE *)gear_worn, (const BYTE *)worn_was, sizeof worn_was, &k) || bytes_differ((const BYTE *)gear_lent, (const BYTE *)lent_was, sizeof lent_was, &k) ||
                gear_kept_count != kept_count_was || gear_standins_on;
@@ -47126,6 +48635,172 @@ static int followed_level(const struct new_character *c)
 static void learn_all_limits(int id);
 static void learn_limits(const struct new_character *c, BYTE *record);
 
+/* ---- THE NAME PAD (Gameplay Tweaks' second accessory at record +0x1b) ----
+
+   A record's name is 12 bytes at +0x10..+0x1b: the text, an ff, and whatever follows. The game never
+   draws past the ff. Gameplay Tweaks 1.78 "Two Accessories" keeps its second accessory at +0x1b, the
+   name's last byte, and reads any byte there that is not ff as an accessory: 00 is the Power Wrist.
+   The character file's names left 00 after the ff, so with that option every character made from the
+   file wore a Power Wrist in its second accessory row that nobody put there.
+   - A new record (build_character_record) has ff in every byte after the name's ff through +0x1b,
+     with Gameplay Tweaks or without it (invisible without it: nothing draws those bytes).
+   - With "Two Accessories" recognised (gameplay_tweaks_compat = yes), at a load, a record of a seat
+     12-15 or of the roster (never one of the nine) whose name ends at +0x19 or earlier and has 00 at
+     +0x1a and +0x1b is the old pad. (Only those two bytes are tested: the bytes between the ff and
+     +0x1a may hold what the file's "New" seed, or a copy_of character's longer name, left there.)
+     One Power Wrist is put in the items (if a real one was there, nothing is lost) and, only if it
+     really arrived, every byte from the ff through +0x1b becomes ff; if it could not be put in the
+     items, the record is left as it is for the next load. Afterwards +0x1a is ff, so the same record
+     never matches again, whatever is worn there later: at most one gift a record.
+   - A name of 10 characters ends at +0x1a: +0x1b is its only pad byte, and a Power Wrist worn there
+     looks the same as the pad. Such a record is not repaired; the log says so.
+   - With the option, a name in the character file is cut to 10 characters (an 11th would be +0x1b).
+   Without Gameplay Tweaks' option, or with gameplay_tweaks_compat = no, only the first point applies. */
+#define NAME_PAD_ITEM           (ITEM_ID_ACCESSORY_BASE + 0)    /* accessory 0, what a 00 there reads as */
+enum { NAME_PAD_NONE, NAME_PAD_REPAIRED, NAME_PAD_TEN };
+
+/* The pad of a new record: ff from the name's ff through +0x1b. */
+static void name_pad_fill(BYTE *record)
+{
+    int i;
+
+    for (i = RECORD_NAME; i <= NAME_PAD_LAST && record[i] != 0xff; i++)
+        ;
+    for (i++; i <= NAME_PAD_LAST; i++)
+        record[i] = 0xff;
+}
+
+/* The judge (no item is given here): NAME_PAD_REPAIRED (the old 00 pad, now ff), NAME_PAD_TEN (a 10-character
+   name with 00 at +0x1b: left as it is), or NAME_PAD_NONE (nothing to do: the bytes are not touched).
+   name_pad_one runs it on a copy and writes the repair back only once the Power Wrist has arrived. */
+static int name_pad_judge(BYTE *record)
+{
+    int t, i;
+
+    for (t = RECORD_NAME; t <= NAME_PAD_LAST && record[t] != 0xff; t++)
+        ;
+    if (t >= NAME_PAD_LAST)
+        return NAME_PAD_NONE;                   /* 11 characters (its ff is +0x1b), or no ff at all */
+    if (t == NAME_PAD_LAST - 1)
+        return record[NAME_PAD_LAST] == 0 ? NAME_PAD_TEN : NAME_PAD_NONE;
+    if (record[NAME_PAD_LAST - 1] != 0 || record[NAME_PAD_LAST] != 0)
+        return NAME_PAD_NONE;                   /* +0x1a is ff once repaired (or the name screen's ff pad) */
+    for (i = t + 1; i <= NAME_PAD_LAST; i++)
+        record[i] = 0xff;
+    return NAME_PAD_REPAIRED;
+}
+
+/* How many of the item are held: the item list's rows, and the box's while it is at work. */
+static int name_pad_held(void)
+{
+    int i, number, quantity, held = box_live ? box_held(NAME_PAD_ITEM) : 0;
+
+    for (i = 0; i < stock_rows(); i++)
+        if (stock_row(i, &number, &quantity) && number == NAME_PAD_ITEM)
+            held += quantity;
+    return held;
+}
+
+static void name_pad_one(BYTE *record, int file_id, const char *where)
+{
+    BYTE judged[NAME_PAD_LAST + 1];
+    int r;
+
+    copy_bytes(judged, record, sizeof judged);
+    r = name_pad_judge(judged);                 /* on the copy: the record changes only with the gift */
+    if (r == NAME_PAD_REPAIRED) {
+        int before = name_pad_held();
+
+        stock_add(NAME_PAD_ITEM, 1);
+        if (name_pad_held() > before) {
+            copy_bytes(record + RECORD_NAME, judged + RECORD_NAME, NAME_PAD_LAST + 1 - RECORD_NAME);
+            log_line("name pad: character %d (%s): Gameplay Tweaks' second accessory byte (+0x1b) held the 00 after its name, read as a Power Wrist: its name's pad is ff now (the second accessory row is empty), and one Power Wrist is put in the items",
+                     file_id, where);
+        } else
+            log_line("*** name pad: character %d (%s): Gameplay Tweaks' second accessory byte (+0x1b) holds the 00 after its name, read as a Power Wrist, but a Power Wrist could NOT be put in the items (the list is full, or holds 99): the record is left as it is (the Power Wrist stays worn) and is tried again at the next load ***",
+                     file_id, where);
+    } else if (r == NAME_PAD_TEN) {
+        log_line("name pad: character %d (%s): its name has 10 characters, so +0x1b, Gameplay Tweaks' second accessory byte, is its name's only pad byte and holds 00: a Power Wrist shows in its second accessory row. Not repaired (a real Power Wrist there looks the same): if nobody put it there, take it off once",
+                 file_id, where);
+    }
+}
+
+/* At a load (after the companion's records are in place), with "Two Accessories" recognised only: every seat's
+   record and every roster record kept in a sheet. */
+static int name_pad_test_failed;
+static void name_pad_after_load(void)
+{
+    int seat, i;
+
+    if (!new_characters_live || !name_pad_gt() || name_pad_test_failed)
+        return;
+    for (seat = 0; seat < seat_count; seat++) {
+        int id = NEW_CHARACTER_FIRST_ID + seat;
+        BYTE *record = new_character_record(id);
+        const struct new_character *c = new_character(id);
+
+        if (record[0] == (BYTE)id)
+            name_pad_one(record, c ? character_file_id(c) : id, "its seat's record");
+    }
+    for (i = 0; i < ROSTER_MAX; i++) {
+        struct new_character *c = &new_characters[i];
+
+        if (c->defined && !c->seated && c->has_record)
+            name_pad_one(c->record, character_file_id(c), "its record kept while it has no seat");
+    }
+}
+
+/* Once, at start-up, with "Two Accessories" recognised: the pad and the judge on records made here. */
+static void name_pad_self_test(void)
+{
+    static const char *const names[3] = { "Abcd", "Abcdefghij", "Abcdefghijk" };
+    BYTE record[SAVE_RECORD_SIZE];
+    int failed = 0, k, i;
+
+    if (!name_pad_gt())
+        return;
+    for (k = 0; k < 3; k++) {
+        int length = lstrlenA(names[k]);
+
+        for (i = 0; i < SAVE_RECORD_SIZE; i++)
+            record[i] = 0;
+        encode_text_range(record + RECORD_NAME, 12, names[k], names[k] + length);
+        if (k == 0) {
+            failed |= (name_pad_judge(record) != NAME_PAD_REPAIRED) << 0;           /* 1: the old pad, repaired */
+            for (i = RECORD_NAME + length + 1; i <= NAME_PAD_LAST; i++)
+                failed |= (record[i] != 0xff) << 1;
+            failed |= (name_pad_judge(record) != NAME_PAD_NONE) << 2;               /* 2: again: nothing */
+            record[NAME_PAD_LAST] = 0;                                              /* 3: a Power Wrist put back */
+            failed |= (name_pad_judge(record) != NAME_PAD_NONE || record[NAME_PAD_LAST] != 0) << 3;
+        } else if (k == 1) {
+            failed |= (name_pad_judge(record) != NAME_PAD_TEN || record[NAME_PAD_LAST] != 0) << 4;     /* 4: 10 characters */
+        } else {
+            failed |= (name_pad_judge(record) != NAME_PAD_NONE || record[NAME_PAD_LAST] != 0xff) << 5;  /* 5: 11 characters */
+        }
+        for (i = 0; i < SAVE_RECORD_SIZE; i++)
+            record[i] = 0;
+        encode_text_range(record + RECORD_NAME, 12, names[k], names[k] + length);
+        name_pad_fill(record);                                                      /* 6: a new record's pad */
+        for (i = RECORD_NAME + length + 1; i <= NAME_PAD_LAST; i++)
+            failed |= (record[i] != 0xff) << 6;
+        failed |= (name_pad_judge(record) != NAME_PAD_NONE) << 6;
+    }
+    for (i = 0; i < SAVE_RECORD_SIZE; i++)                                          /* 7: "Al" over the file's "New" seed */
+        record[i] = 0;
+    encode_text_range(record + RECORD_NAME, 12, "New", "New" + 3);
+    encode_text_range(record + RECORD_NAME, 12, "Al", "Al" + 2);
+    failed |= (name_pad_judge(record) != NAME_PAD_REPAIRED) << 7;
+    for (i = RECORD_NAME + 3; i <= NAME_PAD_LAST; i++)
+        failed |= (record[i] != 0xff) << 7;
+    failed |= (name_pad_judge(record) != NAME_PAD_NONE) << 7;
+    if (failed)
+        log_line("*** name pad: self-test FAILED (mask %02x): the name pad is NOT judged at a load in this run ***", failed);
+    else
+        log_line("name pad: Gameplay Tweaks' \"Two Accessories\" recognised: a character made from the character file has ff after its name through +0x1b, its second accessory byte; a record with the old 00 pad is repaired once at a load; names are cut to %d characters (self-test passed)",
+                 NAME_PAD_GT_MOST);
+    name_pad_test_failed = failed != 0;
+}
+
 /* A character's first record, from its sheet, in `record`; byte 0 (the ID) is `id_byte`. */
 static void build_character_record(struct new_character *c, BYTE *record, int id)
 {
@@ -47180,6 +48855,7 @@ static void build_character_record(struct new_character *c, BYTE *record, int id
     }
     record[0] = (BYTE)id;
     copy_bytes(record + RECORD_NAME, c->name, sizeof c->name);
+    name_pad_fill(record);          /* (the name pad) ff after the name through +0x1b: Gameplay Tweaks' second accessory byte */
     for (i = 0; i < 16; i++)
         *(DWORD *)(record + RECORD_MATERIA + i * 4) = c->start_materia[i];
     for (i = 0, materia_given_count = 0; i < 16; i++)
@@ -47273,7 +48949,7 @@ static void new_characters_joining(void)
         create_new_character(id, "joined");
         for (slot = 0; slot < 3; slot++)
             if (party[slot] == id) {
-                ((void (__cdecl *)(int))FN_COPY_WEAPON)(slot);     /* its weapon data was copied too early */
+                game_call_keep_regs(FN_COPY_WEAPON, (DWORD)slot);     /* its weapon data was copied too early */
                 /* ... and so were its three limits (FUN_00703517 copies them into the slot's battle data
                    when the main menu sees 00dc1124, or the game 00cc0888; a battle that starts before
                    either gets them from battle_start_party_hook) */
@@ -56194,6 +57870,87 @@ static BOOL command_hp_cost_ready(const struct new_command *c)
     return FALSE;
 }
 
+/* (other mods' code) Gameplay Tweaks' own command numbers: In-Battle PHS gives every party member 1d (005cb3d1), Limit
+   Command Rework 1e (005cb3fe). The option (OMC_O_*) whose number it is, at either tier, or -1. */
+static int omc_command_owner(int n)
+{
+    if (!omc_detected)
+        return -1;
+    if (n == 0x1d && omc_opt_tier[OMC_O_BATTLEPHS] != OMC_NONE)
+        return OMC_O_BATTLEPHS;
+    if (n == 0x1e && omc_opt_tier[OMC_O_LIMITOVERHAUL] != OMC_NONE)
+        return OMC_O_LIMITOVERHAUL;
+    return -1;
+}
+
+/* From the thunk at 006d9535: is command n a live new command of this DLL's? */
+int __cdecl omc_command_is_live(int n)
+{
+    return n >= COMMAND_FIRST && n <= COMMAND_LAST && new_commands[n - COMMAND_FIRST].live;
+}
+
+/* In-Battle PHS and Limit Command Rework rewrite the battle menu's command input (39 bytes at 006d9528): every command
+   from 1d up gets GT's cursor action, (command - 1d) * 3 + 1, or Limit Command Rework's gauge test, in place of the one
+   its list entry holds. The 5 bytes `cmp cl,1d / jl 006d954a` at 006d9535 become a jump here: GT's own test, then a
+   live SpellExt command takes the game's way (al already holds the entry's byte: the store at 006d954a), anything else
+   GT's way (006d953a), exactly as before. eax, ecx, edx kept; the flags at either exit are not read (006d954f and on). */
+__attribute__((naked)) void omc_command_thunk(void)
+{
+    __asm__(
+        "cmpb $0x1d, %cl\n"
+        "jl 1f\n"
+        "pushl %eax\n"
+        "pushl %ecx\n"
+        "pushl %edx\n"
+        "movzbl %cl, %ecx\n"
+        "pushl %ecx\n"
+        "call _omc_command_is_live\n"
+        "addl $4, %esp\n"
+        "testl %eax, %eax\n"
+        "popl %edx\n"
+        "popl %ecx\n"
+        "popl %eax\n"
+        "jnz 1f\n"
+        "pushl $0x006d953a\n"      /* OMC_GT_CMD_GT_PATH */
+        "ret\n"
+        "1:\n"
+        "pushl $0x006d954a\n"      /* OMC_GT_CMD_GAME_PATH */
+        "ret\n"
+    );
+}
+
+static void omc_apply_commands(void)
+{
+    static LONG done;
+    BYTE *site = (BYTE *)OMC_GT_CMD_TEST;
+    const BYTE *at = omc_read_memory(OMC_GT_CMD_AT, 39);
+    DWORD old_protect;
+    int form, i, live_high = 0, option;
+
+    for (i = 0x1d - COMMAND_FIRST; i < COMMAND_COUNT; i++)
+        live_high += new_commands[i].live;
+    option = omc_opt_tier[OMC_O_BATTLEPHS] != OMC_NONE ? OMC_O_BATTLEPHS : OMC_O_LIMITOVERHAUL;
+    if (omc_opt_tier[option] == OMC_NONE || InterlockedExchange(&done, 1))
+        return;
+    form = at ? omc_command_form(at) : 0;
+    if (!omc_known(option) || !form) {
+        if (live_high)
+            log_line("*** new commands 1d and up: Gameplay Tweaks' \"%s\" (%s) changes what every command from 1d up opens in battle (006d9528): %d of SpellExt's commands from 1d up may open the wrong list: turn that option off, or use command 1c only ***",
+                     omc_option_name(option), omc_compat ? "a version this DLL does not know" : "gameplay_tweaks_compat = no", live_high);
+        return;
+    }
+    if (!VirtualProtect(site, 5, PAGE_EXECUTE_READWRITE, &old_protect)) {
+        log_line("new commands: Gameplay Tweaks' command input at %08lx could not be written (VirtualProtect error %lu): SpellExt's commands from 1d up may open the wrong list", OMC_GT_CMD_TEST, GetLastError());
+        return;
+    }
+    site[0] = 0xe9;
+    *(DWORD *)(site + 1) = (DWORD)omc_command_thunk - (OMC_GT_CMD_TEST + 5);
+    VirtualProtect(site, 5, old_protect, &old_protect);
+    FlushInstructionCache(GetCurrentProcess(), site, 5);
+    log_line("new commands: Gameplay Tweaks' \"%s\" (%s) sends every command from 1d up through its own menu code (%08lx): SpellExt's live commands go the game's way (a jump at %08lx into this DLL), its own command stays its own",
+             form == 1 ? "In-Battle PHS" : "Limit Command Rework", OMC_GT_VERSION, OMC_GT_CMD_AT, OMC_GT_CMD_TEST);
+}
+
 static void load_commands(const char *when)
 {
     static const BYTE status_fields[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x08, 0x8b, 0x45, 0x08, 0xc1, 0xe8, 0x06 };
@@ -56251,9 +58008,21 @@ static void load_commands(const char *when)
     }
     for (i = 0; i < COMMAND_COUNT; i++) {
         struct new_command *c = &new_commands[i];
+        int owner = omc_command_owner(COMMAND_FIRST + i);
 
         if (!c->usable)
             continue;
+        if (owner >= 0 && omc_compat) {
+            /* (other mods' code) Gameplay Tweaks gives every party member this number for its own command */
+            log_line("new command %02x (%s): NOT used: Gameplay Tweaks' \"%s\" gives every party member command %02x; give this command another free number (1c, %s26-3f)",
+                     COMMAND_FIRST + i, c->label, omc_option_name(owner), COMMAND_FIRST + i,
+                     owner == OMC_O_BATTLEPHS ? (omc_opt_tier[OMC_O_LIMITOVERHAUL] != OMC_NONE ? "1f, " : "1e, 1f, ") : (omc_opt_tier[OMC_O_BATTLEPHS] != OMC_NONE ? "1f, " : "1d, 1f, "));
+            c->usable = 0;
+            continue;
+        }
+        if (owner >= 0)
+            log_line("*** new command %02x (%s): Gameplay Tweaks' \"%s\" also gives every party member command %02x (gameplay_tweaks_compat = no: used all the same; the two will clash) ***",
+                     COMMAND_FIRST + i, c->label, omc_option_name(owner), COMMAND_FIRST + i);
         if ((c->kind == COMMAND_KIND_SPELL || c->kind == COMMAND_KIND_LIST) && *(const DWORD *)ADDR_ACTION_SETUP_ENTRY != (DWORD)action_setup_hook) {
             if (spell_ok)
                 log_line("new commands: spell and list commands OFF: handler 0x0c's entry %08lx is %08lx, not this DLL's set-up: their records are not written",
@@ -56867,8 +58636,19 @@ static int text_fit_percent(const BYTE *text)
     return percent < TEXT_FIT_MINIMUM ? TEXT_FIT_MINIMUM : percent;
 }
 
-static void draw_string(int x, int y, const BYTE *text, DWORD colour, DWORD z, DWORD glyph_fn, int variant)
+/* The caller's five arguments (x, y, text, colour, depth) are read from its stack and left as the
+   game's routines leave them: y, colour and depth untouched, x the x after the last character and
+   text the address of the ff that ended the string (or of the character after the last one drawn).
+   Other mods' code relies on that: Gameplay Tweaks 1.78's Two Accessories draws the Equip screen's
+   Arm. name with the colour and depth the Wpn. name's call left on the stack (00706344 add esp, 0xc),
+   and a second "Acc." label on its Status and PHS screens from the first one's y and the end of its
+   text minus 4 (0070475b, 007001ca). The entries are therefore thunks (below): a C function may write
+   its own argument slots (the tail call of the earlier entries made the colour 0, grey). */
+void __cdecl draw_string_args(DWORD *args, DWORD glyph_fn, int variant)
 {
+    int x = (int)args[0], y = (int)args[1];
+    const BYTE *text = (const BYTE *)args[2];
+    DWORD colour = args[3] & 0xff, z = args[4];
     int percent, n, limit = *(const short *)ADDR_STRING_LIMIT, have_left = 0;
     float left = 0.0f, scale;
 
@@ -56910,16 +58690,36 @@ static void draw_string(int x, int y, const BYTE *text, DWORD colour, DWORD z, D
                 quad[v * 8] = left + (quad[v * 8] - left) * scale;
         }
     }
+    args[0] = (DWORD)x;
+    args[2] = (DWORD)text;
 }
 
-static void __cdecl draw_string_a(int x, int y, const BYTE *text, DWORD colour, DWORD z)
+/* Entered by the jump at FUN_006f5b03 / FUN_006fab2f: the caller's return address at [esp], its
+   arguments above it; eax, ecx and edx are free (cdecl), the C routine keeps the rest. */
+__attribute__((naked)) void draw_string_a(void)
 {
-    draw_string(x, y, text, colour & 0xff, z, FN_DRAW_GLYPH_A, 0);
+    __asm__(
+        "leal 4(%esp), %eax\n"
+        "pushl $0\n"
+        "pushl $0x006f564e\n"          /* FN_DRAW_GLYPH_A */
+        "pushl %eax\n"
+        "call _draw_string_args\n"
+        "addl $12, %esp\n"
+        "ret\n"
+    );
 }
 
-static void __cdecl draw_string_b(int x, int y, const BYTE *text, DWORD colour, DWORD z)
+__attribute__((naked)) void draw_string_b(void)
 {
-    draw_string(x, y, text, colour & 0xff, z, FN_DRAW_GLYPH_B, 1);
+    __asm__(
+        "leal 4(%esp), %eax\n"
+        "pushl $1\n"
+        "pushl $0x006fa706\n"          /* FN_DRAW_GLYPH_B */
+        "pushl %eax\n"
+        "call _draw_string_args\n"
+        "addl $12, %esp\n"
+        "ret\n"
+    );
 }
 
 static LONG text_fit_installed;
@@ -57205,6 +59005,7 @@ static BOOL set_limit_operand(DWORD site, BYTE third, DWORD value)
    the game's words (miss and so on); an amount whose low 16 bits are one of those, or that is
    too big for 16 bits, is recognised by the note hit_target_hook left for its target. */
 #define SITE_DAMAGE_POPUP       0x005bb724u
+#define SITE_DAMAGE_VALUE_DETOUR 0x005bb6fdu /* 66 8b 48 0e 51 (mov cx,[eax+0x0e] / push ecx): the pop-up's value; a mod that widens it jumps from here */
 #define FN_DAMAGE_POPUP         0x005bb756u
 #define FN_POPUP_SPRITE         0x005bb048u  /* (list, x, y, u, v, width, height, flags) */
 #define ADDR_POPUP_SCALE        0x009ad1a8u
@@ -57241,6 +59042,72 @@ static void __cdecl damage_popup_hook(DWORD a, DWORD b, DWORD value_arg, DWORD d
         n /= 10;
         x -= scale * 9;
     }
+}
+
+/* The damage limit and the pop-up's hook, after each reading of the game file (damage_limit_plan decides, in
+   omc.inc). Never a return that skips the rest of the reading: a refused limit is skipped alone. */
+static void damage_limit_apply(DWORD hp_limit, DWORD mp_limit, int problems, BOOL file_read)
+{
+    static LONG popup_hooked;
+    static DWORD last_written;      /* SpellExt's own last write at 005daa95: a Re-init does not take it for another mod's */
+    struct damage_plan plan;
+    char other[64];
+
+    damage_limit_plan((const BYTE *)ADDR_ENEMY_HP_LIMIT, (const BYTE *)ADDR_ENEMY_MP_LIMIT, (const BYTE *)SITE_DAMAGE_VALUE_DETOUR,
+                      omc_known(OMC_O_BDL), omc_compat, hp_limit, &plan);
+    other[0] = 0;
+    if (plan.write_hp && plan.found_hp != 9999 && plan.found_hp != last_written && plan.found_hp != hp_limit)
+        wsprintfA(other, " (replaced another mod's limit %lu)", plan.found_hp);
+    if (plan.write_hp && !set_limit_operand(ADDR_ENEMY_HP_LIMIT, 0xfc, hp_limit))
+        plan.write_hp = 0, plan.write_mp = 0, plan.hook_popup = 0, plan.reason = DAMAGE_REFUSED, plan.enemy_hp_limit = 9999;
+    if (plan.write_hp)
+        last_written = hp_limit;
+    if (plan.write_mp && !set_limit_operand(ADDR_ENEMY_MP_LIMIT, 0xf0, mp_limit)) {
+        plan.write_mp = 0;
+        if (plan.write_hp) {
+            /* all or nothing: the HP limit goes back to what it held */
+            set_limit_operand(ADDR_ENEMY_HP_LIMIT, 0xfc, plan.found_hp);
+            plan.write_hp = plan.hook_popup = 0, plan.reason = DAMAGE_REFUSED, plan.enemy_hp_limit = 9999;
+        }
+    }
+    if (plan.hook_popup && !InterlockedExchange(&popup_hooked, 1))
+        log_line("damage pop-up: up to seven digits %s", patch_call(SITE_DAMAGE_POPUP, FN_DAMAGE_POPUP, damage_popup_hook)
+                 ? "on" : "NOT on (the game's code is not as expected)");
+    enemy_hp_limit = plan.enemy_hp_limit;
+    if (plan.reason == DAMAGE_GT) {
+        const struct omc_folder *f = &omc_gt_folders[omc_opt_folder[OMC_O_BDL]];
+        char stands[64];
+
+        if (plan.found_hp)
+            wsprintfA(stands, "%lu", plan.found_hp);
+        else
+            lstrcpyA(stands, "9999, or 99999 once a level-4 limit is learned");
+        log_line("damage limit: Gameplay Tweaks' \"%s\" (value %d) owns the enemy damage limit and its pop-up: enemy_damage_limit = %lu is not applied (that mod's limit stands: %s); MP limit %lu %s; to have SpellExt's limit and seven-digit pop-up, turn that option off",
+                 f->option, omc_opt_value[OMC_O_BDL], hp_limit, stands, mp_limit, plan.write_mp ? "applied" : "NOT applied (the game's code at 005daa99 is not as expected)");
+    } else if (plan.reason == DAMAGE_OTHER_JUMP) {
+        log_line("damage limit: another mod's code at %08lx (a jump to %08lx): left to it; enemy_damage_limit = %lu is not applied; MP limit %lu %s; the pop-up's seven digits %s; the rest of the game file is applied",
+                 ADDR_ENEMY_HP_LIMIT, ADDR_ENEMY_HP_LIMIT + 5 + *(const DWORD *)(ADDR_ENEMY_HP_LIMIT + 1), hp_limit, mp_limit,
+                 plan.write_mp ? "applied" : "NOT applied (the game's code at 005daa99 is not as expected)",
+                 plan.hook_popup ? "kept" : "left to that mod (005bb6fd is not the game's)");
+        omc_say_owner(ADDR_ENEMY_HP_LIMIT, "damage limit");
+    } else if (plan.reason == DAMAGE_REFUSED) {
+        log_line("damage limit: the game's code is not as expected (005daa92 %02x %02x %02x, 005daa99 %02x %02x %02x); left alone, neither limit written; the rest of the game file is applied",
+                 *(const BYTE *)ADDR_ENEMY_HP_LIMIT, *(const BYTE *)(ADDR_ENEMY_HP_LIMIT + 1), *(const BYTE *)(ADDR_ENEMY_HP_LIMIT + 2),
+                 *(const BYTE *)ADDR_ENEMY_MP_LIMIT, *(const BYTE *)(ADDR_ENEMY_MP_LIMIT + 1), *(const BYTE *)(ADDR_ENEMY_MP_LIMIT + 2));
+        omc_say_owner(ADDR_ENEMY_HP_LIMIT, "damage limit");
+    } else {
+        static LONG popup_left_said;
+
+        if (!plan.hook_popup && !popup_hooked && !InterlockedExchange(&popup_left_said, 1)) {
+            log_line("damage pop-up: seven digits NOT on: the pop-up's value is fed by another mod's code at %08lx (not the game's): left to it",
+                     SITE_DAMAGE_VALUE_DETOUR);
+            omc_say_owner(SITE_DAMAGE_VALUE_DETOUR, "damage pop-up");
+        }
+        log_line("damage limit against enemies: %lu HP, %lu MP%s%s (%d line(s) with problems)", hp_limit, mp_limit, other,
+                 file_read ? "" : " (no " GAME_FILE_NAME ", the game's own)", problems);
+        return;
+    }
+    log_line("game file: %d line(s) with problems%s", problems, file_read ? "" : " (no " GAME_FILE_NAME ")");
 }
 
 /* `debug = true` in the game file: the main menu gets its SpellExt entry (the debug screens). Off
@@ -57326,7 +59193,7 @@ static void __cdecl shop_open_hook(int number)
 {
     if (shop_table_live && number >= 0 && number < SHOP_COUNT) {
         BYTE *slot = shop_table + SHOP_SHOWN_AS * SHOP_SIZE;
-        const BYTE *own = shops_original + number * SHOP_SIZE;
+        const BYTE *own = (const BYTE *)ADDR_SHOPS + number * SHOP_SIZE;     /* the LIVE old table: never written by this DLL once the table is moved, so the game's stock, or what another mod (Gameplay Tweaks' Item Randomizer) wrote there just before the shop opens */
         int count = *(const WORD *)(own + 2), n, k, refused = 0, withheld = 0, first_withheld = 0;
 
         if (count > SHOP_ENTRIES_MAX)
@@ -57654,6 +59521,12 @@ static void __cdecl bl_draw_body_hook(int pack, int animation, int frame, BYTE *
 #define BS_FN_WALK              0x006840dau  /* 55 8b ec 81 ec 34 02 00 00: the walk; FFNx puts an e9 here with external meshes on */
 #define BS_ADDR_MODEL_MODE      0x0090f964u  /* the renderer's mode; bit 0x8000: the walk stores the bone table */
 #define BS_ADDR_STAGE           0x009a8af8u  /* a dword: the battle's stage; 0 at start and end (0041b5b3, 0041b8e6), +1 at each scene (0041c105) */
+#define BS_ADDR_ACTOR_MODEL     0x00be1d20u  /* per actor (0-9, BS_ACTOR_STRIDE apart): the model 0042f3e8 draws (its local_34), 0 = none */
+#define BS_ACTOR_STRIDE         0x1aecu
+#define BS_ACTORS               10
+#define BS_ADDR_MODEL_SLOTS     0x00bfb2b8u  /* the loaded battle models: 0-2 party, 3-5 enemies (00bfb2c4, 0042a17d), 6 the frog (005bd5e9);
+                                                00428f59 frees these 7 at a battle's end */
+#define BS_MODEL_SLOTS          7
 #define BS_MODE_TABLE           0x8000u
 #define BS_FLAG_TABLE           0x4000u      /* skeleton+0xc: the walk stores this skeleton's bone table */
 #define BS_MODELS               16           /* models with a skin record in one battle */
@@ -57693,6 +59566,8 @@ struct bs_skin {
     int suspect;                    /* kept across a battle's turn: not yet seen again in this battle */
     int counted;                    /* in this battle's count of files in use: a file read again is not a second file */
     int noted;                      /* its line saying why it has no skin was written in this battle */
+    int capped;                     /* BS_NONE because its parts changed more than BS_RELOADS_MOST times (bs_reload_cap) */
+    int stale;                      /* held a model at Gameplay Tweaks' last In-Battle PHS swap, not drawn since (bs_party_models_reloaded) */
     char name[8];
     struct bs_host *hosts;
     struct bs_entry *entries;
@@ -57706,7 +59581,7 @@ struct bs_line {
 
 static LONG bs_on, bs_asked, bs_settled, bs_logged;
 static LONG bs_battle = -1;
-static int bs_said, bs_seen, bs_used;
+static int bs_said, bs_seen, bs_used, bs_cap_said, bs_full_said;
 static DWORD bs_draws, bs_vertices, bs_skipped;
 static double bs_largest;
 static struct bs_skin bs_skins[BS_MODELS];
@@ -58298,6 +60173,63 @@ static BOOL bs_intact(const struct bs_skin *skin, const BYTE *skeleton)
     return TRUE;
 }
 
+/* A record whose model's parts changed more than BS_RELOADS_MOST times in this battle: no skin for it until the battle
+   ends (or Gameplay Tweaks' In-Battle PHS loads the party's models again: bs_party_models_reloaded). Said once a battle.
+   Returns the record's new state. */
+static int bs_reload_cap(struct bs_skin *skin)
+{
+    skin->capped = 1;
+    if (!bs_cap_said) {
+        bs_cap_said = 1;
+        log_line("model_skinning: a model's parts changed under its skin more than %d times in this battle (skin file %s%s): its skin is off until the battle ends; said once a battle",
+                 BS_RELOADS_MOST, skin->name[0] ? skin->name : "?", BS_FILE_END);
+    }
+    return BS_NONE;
+}
+
+/* (other mods' code) Gameplay Tweaks' In-Battle PHS loads all three party models again at each swap (after
+   gt_phs_rebuild_hook): an expected reload, not a model whose parts keep changing. So every record's count of reloads
+   starts again, and a record that the count had switched off is read again at its next draw.
+   GT loads them into new memory, so the old models' records would never be drawn again and the table would fill (16
+   records: four or five swaps). So every record that holds a model is marked stale here; a draw of its model clears the
+   mark (bs_after_draw), and a record still stale whose model is no longer loaded (bs_model_live) is taken for a new model
+   when no record is free. */
+static void bs_party_models_reloaded(void)
+{
+    int k;
+
+    if (!bs_on)
+        return;
+    for (k = 0; k < BS_MODELS; k++) {
+        struct bs_skin *skin = &bs_skins[k];
+
+        skin->reloads = 0;
+        skin->stale = skin->model != NULL;
+        if (skin->capped && skin->state == BS_NONE) {
+            bs_free(skin);
+            skin->state = BS_EMPTY;
+        }
+        skin->capped = 0;
+    }
+}
+
+/* Is `model` one the battle still has: an actor's model (what 0042f3e8 draws) or one of the loaded models (a frog's own
+   model too)? Only the game's two tables are read; `model` itself is never followed. A record whose model is live keeps
+   it even when the model is not drawn for a while: its vertices are where this block left them, so its file read again
+   would be refused (bs_read_file: not at rx ry rz). */
+static BOOL bs_model_live(const BYTE *model)
+{
+    DWORD k;
+
+    for (k = 0; k < BS_ACTORS; k++)
+        if (*(const DWORD *)(BS_ADDR_ACTOR_MODEL + k * BS_ACTOR_STRIDE) == (DWORD)model)
+            return TRUE;
+    for (k = 0; k < BS_MODEL_SLOTS; k++)
+        if (*(const DWORD *)(BS_ADDR_MODEL_SLOTS + k * 4) == (DWORD)model)
+            return TRUE;
+    return FALSE;
+}
+
 /* This draw's places. `table`: the bone table this draw filled. */
 static void bs_rewrite(struct bs_skin *skin, const BYTE *skeleton, const float *table, int table_entries)
 {
@@ -58305,7 +60237,7 @@ static void bs_rewrite(struct bs_skin *skin, const BYTE *skeleton, const float *
     int k, last_host = -1, last_bone = -1;
 
     if (!bs_intact(skin, skeleton)) {   /* the model was loaded again under this record */
-        skin->state = ++skin->reloads > BS_RELOADS_MOST ? BS_NONE : BS_EMPTY;
+        skin->state = ++skin->reloads > BS_RELOADS_MOST ? bs_reload_cap(skin) : BS_EMPTY;
         bs_free(skin);
         return;
     }
@@ -58387,6 +60319,8 @@ static void bs_battle_turn(void)
         skin->reloads = 0;
         skin->counted = 0;
         skin->noted = 0;
+        skin->capped = 0;
+        skin->stale = 0;
         if (skin->state == BS_READY && !skin->suspect) {
             skin->suspect = 1;
             continue;
@@ -58397,7 +60331,7 @@ static void bs_battle_turn(void)
         skin->suspect = 0;
     }
     bs_battle = battles_logged;
-    bs_said = bs_seen = bs_used = 0;
+    bs_said = bs_seen = bs_used = bs_cap_said = bs_full_said = 0;
     bs_draws = bs_vertices = bs_skipped = 0;
     bs_largest = 0.0;
 }
@@ -58428,8 +60362,10 @@ static void bs_after_draw(int pack, int animation, int frame, BYTE *model, const
         return;                         /* not the battle's way: parts drawn in the walk, or no table */
     bs_seen++;
     for (k = 0; k < BS_MODELS && !skin; k++)
-        if (bs_skins[k].model == model)
+        if (bs_skins[k].model == model) {
             skin = &bs_skins[k];
+            skin->stale = 0;            /* drawn since the swap: still this battle's */
+        }
     for (k = 0; k < BS_MODELS && !skin; k++)
         if (!bs_skins[k].model) {
             skin = &bs_skins[k];
@@ -58444,13 +60380,28 @@ static void bs_after_draw(int pack, int animation, int frame, BYTE *model, const
             skin->state = BS_EMPTY;
             skin->suspect = 0;
         }
-    if (!skin)
+    for (k = 0; k < BS_MODELS && !skin; k++)
+        if (bs_skins[k].stale && !bs_model_live(bs_skins[k].model)) {     /* full: a model GT's swap unloaded */
+            skin = &bs_skins[k];
+            bs_free(skin);
+            skin->model = model;
+            skin->state = BS_EMPTY;
+            skin->stale = skin->suspect = 0;
+            skin->reloads = skin->counted = skin->noted = skin->capped = 0;
+        }
+    if (!skin) {
+        if (!bs_full_said) {
+            bs_full_said = 1;
+            log_line("model_skinning: all %d skin records of this battle are taken: a model drawn now has no skin until a record is free (the next battle, or an In-Battle PHS swap that unloads a model); said once a battle",
+                     BS_MODELS);
+        }
         return;
+    }
     if (skin->state != BS_EMPTY && skin->skeleton != skeleton) {        /* whatever the record said, it said of another skeleton */
         if (++skin->reloads > BS_RELOADS_MOST) {
             bs_free(skin);
             skin->skeleton = skeleton;
-            skin->state = BS_NONE;
+            skin->state = bs_reload_cap(skin);
             return;
         }
         skin->state = BS_EMPTY;
@@ -65533,6 +67484,7 @@ static void load_game_settings(void)
     battle_menu_keys_begin();       /* (battle menu) battle_menu and its test mode's keys: their defaults */
     warp_menu_keys_begin();         /* (warp menu) warp_menu: on unless the file says off; the table is read again at the page's next opening */
     sfx_pan_keys_begin();           /* (sfx pan) sfx_pan_fix: on unless the file says off; taken at the first reading only */
+    omc_compat_asked = 1;           /* (other mods' code) gameplay_tweaks_compat: yes unless the file says no; taken at the first reading only */
     text = read_whole_file(GAME_FILE_NAME, &size);
     if (text) {
         file_end = text + size;
@@ -65748,6 +67700,11 @@ static void load_game_settings(void)
                     log_line("game file line %d: %s", line_number, box_fault);
                     problems++;
                 }
+            } else if ((box_answer = omc_key_line(start, key_end, value, stop, &box_fault)) != 0) {     /* (other mods' code) gameplay_tweaks_compat */
+                if (box_answer < 0) {
+                    log_line("game file line %d: %s", line_number, box_fault);
+                    problems++;
+                }
             } else if (word_is(start, key_end, "debug")) {
                 if (word_is(value, stop, "true") || word_is(value, stop, "yes"))
                     debug_menu = TRUE;
@@ -65775,6 +67732,7 @@ static void load_game_settings(void)
         }
         VirtualFree(text, 0, MEM_RELEASE);
     }
+    omc_detect();                   /* (other mods' code) once, at the first reading, before any settle below writes code and before the kernel load moves a table */
     wide_items_settle();
     box_keys_settle();              /* (the box) */
     fields_keys_settle();           /* (field capacity) built once at start-up: a later change is said, not taken */
@@ -65801,20 +67759,7 @@ static void load_game_settings(void)
             log_line("TESTING AID: test_party_damage = %lu is NOT on: the hit's call at %08lx is not the expected one (see the line above)",
                      test_party_damage, SITE_HIT_IMMUNE_CHECK);
     }
-    if (!set_limit_operand(ADDR_ENEMY_HP_LIMIT, 0xfc, hp_limit) || !set_limit_operand(ADDR_ENEMY_MP_LIMIT, 0xf0, mp_limit)) {
-        log_line("damage limit: the game's code is not as expected; left alone");
-        return;
-    }
-    {
-        static LONG popup_hooked;
-
-        if (!InterlockedExchange(&popup_hooked, 1))
-            log_line("damage pop-up: up to seven digits %s", patch_call(SITE_DAMAGE_POPUP, FN_DAMAGE_POPUP, damage_popup_hook)
-                     ? "on" : "NOT on (the game's code is not as expected)");
-    }
-    enemy_hp_limit = hp_limit;
-    log_line("damage limit against enemies: %lu HP, %lu MP%s (%d line(s) with problems)", hp_limit, mp_limit,
-             text ? "" : " (no " GAME_FILE_NAME ", the game's own)", problems);
+    damage_limit_apply(hp_limit, mp_limit, problems, text != NULL);     /* never returns early: a refused limit is skipped alone, the shop file and the rest below always run */
     log_line("debug = %s: the main menu %s its SpellExt entry", debug_menu ? "true" : "false", debug_menu ? "has" : "does not have");
     if (atb_follows_dex)
         log_line("atb_follows_dexterity = yes: a party member's dexterity changed in battle (a battle script's store to 40a0) reaches its time gauge at the next action's set-up");
@@ -71730,7 +73675,7 @@ static const char *menu_reinit(void)
     reload_config();
     /* the party afresh, as the PHS does when it closes: figures, lists and portraits, and (when the
        main menu is next drawn) the limits copied into each member's battle data */
-    ((void (__cdecl *)(void))0x006cc2fbu)();
+    game_call_keep_regs(0x006cc2fbu, 0);    /* (FUN_006cc2fb, FN_PARTY_REFRESH below) */
     *(DWORD *)0x00dc1124u = 1;
     log_line("---- config files read again ----");
     wide_dump("Re-init .ini files");
@@ -72417,7 +74362,7 @@ static int character_party_slot(const struct new_character *c)
 /* After the party's bytes are changed from this screen: what the PHS does when it closes. */
 static void party_changed(void)
 {
-    ((void (__cdecl *)(void))FN_PARTY_REFRESH)();
+    game_call_keep_regs(FN_PARTY_REFRESH, 0);
     *(DWORD *)ADDR_PARTY_CHANGED = 1;
     *(BYTE *)0x00cc0888u = 1;       /* the game's own "the party has changed": it rebuilds once more at the next battle or menu */
 }
@@ -72443,7 +74388,7 @@ static const char *character_to_party(struct new_character *c, int slot)
         seat_given_up = NULL;
         id = seat_for(c, slot);
         if (id < 0)
-            return "No seat is free: the character of every seat is in the party";
+            return "No free seat: each seat's character is in the party, kept or locked";
         if (*new_character_record(id) != (BYTE)id)
             create_new_character(id, "put in the party");
         ((WORD *)ADDR_PHS_MASKS)[0] &= (WORD)~(1 << id);      /* as a newly made character: not locked in the party, */
@@ -72574,7 +74519,7 @@ static const char *character_seat(struct new_character *c)
     seat_given_up = NULL;
     id = seat_for(c, -1);
     if (id < 0)
-        return "No seat is free: the character of every seat is in the party";
+        return "No free seat: each seat's character is in the party, kept or locked";
     if (*new_character_record(id) != (BYTE)id)
         create_new_character(id, "seated");
     ((WORD *)ADDR_PHS_MASKS)[0] &= (WORD)~(1 << id);
@@ -73385,7 +75330,7 @@ static const BYTE *shop_entry_name(int materia, int id)
    `own` gets how many are the game's. */
 static int shop_view_entries(int shop, BYTE *materia, WORD *ids, int room, int *own)
 {
-    const BYTE *record = (shops_kept ? shops_original : (const BYTE *)ADDR_SHOPS) + shop * SHOP_SIZE;
+    const BYTE *record = (shop_table_live || !shops_kept ? (const BYTE *)ADDR_SHOPS : shops_original) + shop * SHOP_SIZE;     /* as shop_open_hook takes it: the live old table once the table is moved */
     int count = *(const WORD *)(record + 2), n, k;
 
     if (count > SHOP_ENTRIES_MAX)
@@ -74346,7 +76291,7 @@ static void __cdecl own_menu_handler(DWORD frame)
                 ((void (__cdecl *)(void))FN_MENU_HEADER)();
             return;
         }
-        ((void (__cdecl *)(int))FN_NAME_SCREEN_OUTER)(id);
+        game_call_keep_regs(FN_NAME_SCREEN_OUTER, (DWORD)id);
         if (*(const DWORD *)ADDR_NAME_OPEN == 0) {
             *(DWORD *)ADDR_MENU_FINISHED = 0;
             naming_forced = NULL;
@@ -74610,11 +76555,11 @@ static void install_own_menu(void)
    later patch by something else is said with *** (correction 2.3); in the fed form also the five
    bytes at 006cbe5f, which must still be the jump the switch saw. */
 enum { WIDE_T_NONE, WIDE_T_REMOVE, WIDE_T_FIND, WIDE_T_ADD, WIDE_T_REMOVE_ONE, WIDE_T_ADD_OLD, WIDE_T_REMOVE_OLD, WIDE_T_LATER, WIDE_T_REMOVE_FED };
-static const struct wide_site {
+static struct wide_site {
     DWORD address;
     const char *old_bytes, *new_bytes;
     BYTE target;
-} wide_sites[] = {
+} wide_sites[] = {     /* not const: (other mods' code) omc_apply_wide may move the strip's row, once, before the switch reads it */
     /* 00430dd0 write-back */
     { 0x0043143au, "66 c7 04 4d 34 02 dc 00 ff ff", "83 0c 8d NN NN NN NN ff 66 90", WIDE_T_NONE },
     { 0x0043145bu, "81 e2 ff 01 00 00", "81 e2 ff ff 00 00", WIDE_T_NONE },
@@ -75649,6 +77594,7 @@ static void wide3_hold(const char *moment)
    Enhanced Stock UI has no byte there. (Read from the code.) */
 #define WIDE_SITE_BATTLE_END    0x00431834u     /* e8 77 f4 ff ff: call 00430cb0 */
 #define WIDE_FN_BATTLE_END_NEXT 0x00430cb0u
+static DWORD wide_battle_end_site = WIDE_SITE_BATTLE_END;  /* (other mods' code) Double Bosses moves the call into its own code: 00917096 */
 static void wide_throw_battle_end(void);        /* (wide throw) defined with its hooks, below */
 static void __cdecl wide_battle_end_hook(void)
 {
@@ -75667,7 +77613,7 @@ static void box_routing_sites(void)
 {
     static const struct { DWORD site, target; } calls[4] = { { 0x0061e671u, WIDE_FN_ADD }, { 0x0061e9a0u, WIDE_FN_ADD }, { 0x0071ddedu, WIDE_FN_ADD }, { 0x0071a821u, WIDE_FN_FIND } };
     static LONG done;
-    const BYTE *end = (const BYTE *)WIDE_SITE_BATTLE_END;
+    const BYTE *end = (const BYTE *)wide_battle_end_site;
     int i, ok[4], battle_end;
 
     if (!box_live || InterlockedExchange(&done, 1))
@@ -75677,7 +77623,7 @@ static void box_routing_sites(void)
 
         ok[i] = p[0] == 0xe8 && calls[i].site + 5 + *(const DWORD *)(p + 1) == calls[i].target;
     }
-    battle_end = end[0] == 0xe8 && WIDE_SITE_BATTLE_END + 5 + *(const DWORD *)(end + 1) == (DWORD)wide_battle_end_hook;
+    battle_end = end[0] == 0xe8 && wide_battle_end_site + 5 + *(const DWORD *)(end + 1) == (DWORD)wide_battle_end_hook;
     log_line("box: routing (stage B3): arriving gear goes to the BOX (armour, accessories, %s); throwable weapons and consumables go to the item list, or to the box when the list has no row. The game's calls: STITM 0061e671 %s, FLITM 0061e9a0 %s, shop buy 0071dded %s, shop \"owned\" 0071a821 %s (a call that is not the game's still arrives by the same rules; \"owned\" then counts the item list only). Battles: the spoils hook %s, the look at a battle's end %s",
              box_wanted[BOX_KEY_THROWABLES] ? "EVERY weapon: box_throwables = box" : "weapons that cannot be thrown: box_throwables = list", ok[0] ? "the game's" : "NOT the game's",
              ok[1] ? "the game's" : "NOT the game's", ok[2] ? "the game's" : "NOT the game's", ok[3] ? "the game's" : "NOT the game's",
@@ -75695,7 +77641,7 @@ static BOOL box_equip_take_ours(void)
    thunks (the switch's own re-pointed calls), and is the DLL's hook on the builder of the Equip menu's list in? Reads only; one line. */
 static void box_equip_sites(void)
 {
-    static const DWORD adds[5] = { 0x0070746eu, 0x0070755eu, 0x007075acu, 0x007072e7u, 0x00717fbau };
+    const DWORD adds[5] = { 0x0070746eu, 0x0070755eu, 0x007075acu, 0x007072e7u, strip_add_site };
     static LONG done;
     int i, in = 0;
     BOOL take, list;
@@ -75706,8 +77652,8 @@ static void box_equip_sites(void)
         in += wide_call_goes_to(adds[i], wide_game_add_old);
     take = box_equip_take_ours();
     list = wide_call_goes_to(SITE_EQUIP_LIST, equip_list_hook);
-    log_line("box: the Equip menu (stage B4): a piece that comes off a character goes where arriving gear goes (R4: the box; a weapon that can be thrown to the item list); the list of what can be worn holds the pieces of the item list AND of the box, and the chosen piece is taken from the store that holds it (R5). The game's calls: %d of 5 that return a worn piece (0070746e, 0070755e, 007075ac, 007072e7, 00717fba) are the DLL's%s; the one that takes the chosen piece (007075c7) %s; the builder of the list (0070718d) %s",
-             in, in == 5 ? "" : " (a call that is NOT returns its piece to the item list, as before the box)",
+    log_line("box: the Equip menu (stage B4): a piece that comes off a character goes where arriving gear goes (R4: the box; a weapon that can be thrown to the item list); the list of what can be worn holds the pieces of the item list AND of the box, and the chosen piece is taken from the store that holds it (R5). The game's calls: %d of 5 that return a worn piece (0070746e, 0070755e, 007075ac, 007072e7, %08lx) are the DLL's%s; the one that takes the chosen piece (007075c7) %s; the builder of the list (0070718d) %s",
+             in, strip_add_site, in == 5 ? "" : " (a call that is NOT returns its piece to the item list, as before the box)",
              take ? "is the DLL's" : "is NOT the DLL's (a piece the box alone holds would not leave the box when chosen: the list is then built as before the box, from the item list's pieces only)",
              list ? "is the DLL's (boxed pieces are offered)" : "is NOT the DLL's (the game's own list: the item list's pieces only; boxed pieces must be taken out first)");
 }
@@ -75737,6 +77683,81 @@ static const struct { DWORD site; BYTE description, kind; } gear_text_sites[36] 
 static const char *gear_wide_refusal;       /* why wide gear is not at work though the box is and a file defines some (NULL: not refused) */
 static LONG gear_wide_gate_tried;
 
+/* (other mods' code, wide_gear_gt stage 2) GAMEPLAY TWEAKS' "TWO ACCESSORIES" (1.78) moves four of the 36 calls into code of
+   its own: the PHS panel's loop over the two accessory bytes (00700159 -> 0070014b) and the Equip menu's worn panel
+   (00706330 -> 0070632f, 00706367 -> 0070636a, 007063b7 -> 007063a8; the old addresses are inside its instructions). Each
+   is a plain `e8` call to the game's name routine 006c6b1b, of the same kind as the call it replaces (the kind-2 hook
+   serves both accessory bytes: it maps by the byte's value). With GT recognised (gear_gt_refusal NULL) the gate takes
+   ALL FOUR at GT's addresses, compared like the other 32 (`e8 cb 69 fc ff`, `e8 e7 07 fc ff`, `e8 ac 07 fc ff`,
+   `e8 6e 07 fc ff`); otherwise none: the table is never written, gear_text_site reads it through the swap. */
+static const struct { DWORD game, gt; } gear_text_gt_moves[4] = {
+    { 0x00700159u, 0x0070014bu }, { 0x00706330u, 0x0070632fu }, { 0x00706367u, 0x0070636au }, { 0x007063b7u, 0x007063a8u },
+};
+static int gear_text_gt;            /* 1: the four are at GT's addresses (set by the gate, all four at once, never cleared) */
+
+static DWORD gear_text_site(int i)
+{
+    int m;
+
+    for (m = 0; gear_text_gt && m < 4; m++)
+        if (gear_text_sites[i].site == gear_text_gt_moves[m].game)
+            return gear_text_gt_moves[m].gt;
+    return gear_text_sites[i].site;
+}
+
+/* (wide_gear_gt stage 2) GT's bytes the ledger's rules rest on, compared in memory (its hext is laid over the exe before
+   the first kernel load): the strip pushes the byte's address and the word and calls (00717fa7 `50 52` and the `e8`
+   at 00717fa9, whose target the switch made the DLL's), then pops the address and writes ff through it (00717fae);
+   the take-off picks +0x1e or +0x1b by 00dca5c4 and writes ff BEFORE its add (007072bf..007072e6, the add at 007072e7);
+   the Equip confirm picks the byte by the kind (00707571). Value 1 and value 2 (ESUICompat writes x positions only,
+   none of these bytes) are the same here. */
+static const struct { DWORD at; BYTE n; BYTE bytes[40]; } gear_gt_bytes[4] = {
+    { 0x00717fa7u, 3, { 0x50, 0x52, 0xe8 } },
+    { 0x00717faeu, 5, { 0x5a, 0x58, 0xc6, 0x00, 0xff } },
+    { 0x007072bfu, 40, { 0x8d, 0x44, 0x08, 0x1e, 0x90, 0x90, 0x90, 0x83, 0x3d, 0xc4, 0xa5, 0xdc, 0x00, 0x02, 0x74, 0x03, 0x83, 0xe8, 0x03, 0x80,
+                         0x38, 0xff, 0x74, 0x18, 0x31, 0xd2, 0x8a, 0x10, 0xc6, 0x00, 0xff, 0x66, 0x81, 0xc2, 0x20, 0x01, 0x80, 0xce, 0x02, 0x52 } },
+    { 0x00707571u, 8, { 0x83, 0xf8, 0x02, 0x74, 0x03, 0x83, 0xea, 0x03 } },
+};
+
+/* (wide_gear_gt stage 2) THE GATE'S QUESTION about Gameplay Tweaks, asked only when its "Two Accessories" is there at any
+   tier (or adapted): NULL = wide gear may work beside it (rows 0-2): recognised whole as 1.78 with gameplay_tweaks_compat =
+   yes and the strip's call checked (omc_equip_kind3, set by omc_apply_wide), the bytes above as 1.78 has them, and the four
+   moved name calls in place. Otherwise today's refusal, with the reason. Reads only. */
+static const char *gear_gt_refusal(void)
+{
+    static char text[480];
+    static const char head[] = "Gameplay Tweaks' \"Two Accessories\" keeps a second accessory at record +0x1b, which the worn-piece ledger does not know (and its take-off writes the byte before the add); the wide item list, the box and wide throw are on";
+    int i, k;
+
+    if (!omc_compat) {
+        wsprintfA(text, "%s (gameplay_tweaks_compat = no: wide gear works beside it only with yes)", head);
+        return text;
+    }
+    if (!omc_equip_kind3) {
+        wsprintfA(text, "%s (it is not recognised as 1.78, whole: see the \"Gameplay Tweaks\" and \"wide item list\" lines above)", head);
+        return text;
+    }
+    for (i = 0; i < 4; i++) {
+        const BYTE *p = omc_read_memory(gear_gt_bytes[i].at, gear_gt_bytes[i].n);
+
+        for (k = 0; p && k < gear_gt_bytes[i].n && p[k] == gear_gt_bytes[i].bytes[k]; k++)
+            ;
+        if (!p || k < gear_gt_bytes[i].n) {
+            wsprintfA(text, "%s (recognised as 1.78, but its code at %08lx is not 1.78's (byte %d of %d differs): another mod wrote there)", head, gear_gt_bytes[i].at + (DWORD)k, k + 1, gear_gt_bytes[i].n);
+            return text;
+        }
+    }
+    for (i = 0; i < 4; i++)
+        if (!wide_call_goes_to(gear_text_gt_moves[i].gt, (void *)FN_GEAR_NAME)) {
+            const BYTE *p = omc_read_memory(gear_text_gt_moves[i].gt, 5);
+
+            wsprintfA(text, "%s (recognised as 1.78, but its name call at %08lx (in place of %08lx) does not go to the game's routine 006c6b1b (its bytes: %02x %02x %02x %02x %02x): another mod wrote there)",
+                      head, gear_text_gt_moves[i].gt, gear_text_gt_moves[i].game, p ? p[0] : 0, p ? p[1] : 0, p ? p[2] : 0, p ? p[3] : 0, p ? p[4] : 0);
+            return text;
+        }
+    return NULL;
+}
+
 static void *gear_text_site_hook(int i)
 {
     static void *const names[4] = { gear_name_hook_weapon, gear_name_hook_armour, gear_name_hook_accessory, gear_name_hook_row };
@@ -75756,7 +77777,7 @@ static int gear_text_sites_in(void)
     int i, in = 0;
 
     for (i = 0; i < 36; i++)
-        in += wide_call_goes_to(gear_text_sites[i].site, gear_text_site_hook(i));
+        in += wide_call_goes_to(gear_text_site(i), gear_text_site_hook(i));
     return in;
 }
 
@@ -75865,42 +77886,48 @@ static void gear_window_gate(void)
 static void gear_wide_gate(void)
 {
     const char *why = NULL;
-    int i, written = 0;
+    int i, written = 0, gt = omc_opt_tier[OMC_O_TWOACCS] != OMC_NONE || omc_equip_kind3;
 
     if (!box_live || InterlockedExchange(&gear_wide_gate_tried, 1))
         return;
     if (!wide_gear_count)
         return;
-    if (!weapon_table_live || !armour_table_live || !accessory_table_live)
+    if (gt)
+        why = gear_gt_refusal();    /* (wide_gear_gt stage 2) today's refusal, with its reason, unless GT "Two Accessories" 1.78 is recognised whole */
+    if (gt && !why)
+        gear_text_gt = 1;           /* (wide_gear_gt stage 2) its four moved name calls, all four at once; the rest of the gate as without it */
+    if (why)
+        (void)0;                    /* (said below) */
+    else if (!weapon_table_live || !armour_table_live || !accessory_table_live)
         why = "the weapon, armour and accessory tables are not all the DLL's own (see the lines about the tables above): a lent slot would have no record";
     else if (!gear_tables_ours())
         why = "FFNx tables NOT ours: the two operands a driver takes the weapon and armour tables from (006c51a4, 006c51cc) did not hold this DLL's tables before the driver started: a lent slot read as a signed byte would land before the game's own table";
     else if (!box_equip_take_ours() || !wide_call_goes_to(SITE_EQUIP_LIST, equip_list_hook))
         why = "the Equip menu's call that takes the chosen piece (007075c7) or its list builder's (0070718d) is not the DLL's (see the \"box: the Equip menu\" line below)";
     else if (!wide_call_goes_to(0x0070746eu, wide_game_add_old) || !wide_call_goes_to(0x0070755eu, wide_game_add_old) || !wide_call_goes_to(0x007075acu, wide_game_add_old) ||
-             !wide_call_goes_to(0x007072e7u, wide_game_add_old) || !wide_call_goes_to(0x00717fbau, wide_game_add_old))
-        why = "one of the five calls that return a worn piece (0070746e, 0070755e, 007075ac, 007072e7, 00717fba) is not the DLL's: a lent slot that came off there would be read as another thing's number";
+             !wide_call_goes_to(0x007072e7u, wide_game_add_old) || !wide_call_goes_to(strip_add_site, wide_game_add_old))
+        why = "one of the five calls that return a worn piece (0070746e, 0070755e, 007075ac, 007072e7, and the strip's) is not the DLL's: a lent slot that came off there would be read as another thing's number";
     else if (!save_work_on())
         why = "the save work is not on: a lent slot could not be kept out of a save";
     for (i = 0; !why && i < 36; i++)
-        if (!wide_call_goes_to(gear_text_sites[i].site, (void *)gear_text_site_game(i))) {
+        if (!wide_call_goes_to(gear_text_site(i), (void *)gear_text_site_game(i))) {
             static char text[200];
-            const BYTE *p = (const BYTE *)gear_text_sites[i].site;
+            const BYTE *p = (const BYTE *)gear_text_site(i);
 
             wsprintfA(text, "the name call at %08lx does not go to the game's routine %08lx (its bytes: %02x %02x %02x %02x %02x): another mod wrote there",
-                      gear_text_sites[i].site, gear_text_site_game(i), p[0], p[1], p[2], p[3], p[4]);
+                      gear_text_site(i), gear_text_site_game(i), p[0], p[1], p[2], p[3], p[4]);
             why = text;
         }
     if (!why && !wide_items_admit("a gear file defines wide gear"))
         why = "wide things are NOT ADMITTED in this run (see the \"wide items:\" line above): a number from 10000 up could not be named";
     for (i = 0; !why && i < 36; i++) {
-        if (patch_call(gear_text_sites[i].site, gear_text_site_game(i), gear_text_site_hook(i))) {
+        if (patch_call(gear_text_site(i), gear_text_site_game(i), gear_text_site_hook(i))) {
             written++;
             continue;
         }
         why = "one of the 36 name calls could not be written (see the \"patch\" line above); those already written are put back";
         while (--i >= 0)
-            patch_call(gear_text_sites[i].site, (DWORD)gear_text_site_hook(i), (void *)gear_text_site_game(i));
+            patch_call(gear_text_site(i), (DWORD)gear_text_site_hook(i), (void *)gear_text_site_game(i));
         break;
     }
     if (why) {
@@ -75910,8 +77937,12 @@ static void gear_wide_gate(void)
         return;
     }
     gear_wide_live = 1;
+    gear_gt_live = gt;      /* (wide_gear_gt stage 2) with gear_wide_live, never alone */
     log_line("box: wide gear: %d of 36 sites written (the name and description calls of the PHS, Status, Equip and Materia screens, each compared first: 24 of 006c6b1b, 12 of 0041963c); wide gear: FFNx tables ours (006c51a4 -> %08lx, 006c51cc -> %08lx%s); %d wide piece(s) defined. A wide piece lives in the ITEM LIST (a row of number and quantity, like a wide item: greyed in the Item menu, dimmed in a battle, sold in a shop only with sell = yes; a wide weapon with throw = yes is thrown while the \"wide throw:\" line below says ON), in the box (box = on; box = auto when the item list has no row for it) or on a character; worn, it holds a lent slot: weapons 128-191, armour 32-127, accessories 32-127. A save holds a stand-in in its place and the companion file's WORN section holds the piece",
              written, *(const DWORD *)ADDR_WEAPON_POWER_OPERAND, *(const DWORD *)ADDR_ARMOUR_DEFENCE_OPERAND, (driver_reads_files_itself() || GetModuleHandleA("FFNx.dll")) ? "; written before the driver started" : "; no FFNx in this process", wide_gear_count);
+    if (gear_gt_live)
+        log_line("box: wide gear: Gameplay Tweaks' \"Two Accessories\" (%s) recognised (gameplay_tweaks_compat = yes, its strip, take-off and confirm compared): 4 of the 36 sites are its moved calls (0070014b, 0070632f, 0070636a, 007063a8 in place of 00700159, 00706330, 00706367, 007063b7). Wide pieces are worn in the weapon, armour and BOTH accessory rows; a piece in the SECOND accessory row (+0x1b) is saved in the companion file's ACC2 section, which a run without Gameplay Tweaks (or with gameplay_tweaks_compat = no, or an older build) carries unread",
+                 OMC_GT_VERSION);
     gear_window_gate();             /* (the box, stage B6) the window's one site: only here, once wide gear is at work */
 }
 
@@ -76306,6 +78337,37 @@ static int wide_entry_look(DWORD *target, char *module, char *why)
     return info.AllocationBase && (HMODULE)info.AllocationBase == GetModuleHandleA("AF3DN.P") ? 1 : 2;
 }
 
+/* (other mods' code) Once, before the switch: Gameplay Tweaks' "Two Accessories" (1.78) recognised moves the strip's
+   add call from 00717fba to 00717fa9 (its loop over the two accessory bytes; the same cdecl argument, eax kept on its own
+   stack, its counter in ebx): the switch's row, the box's return address and the self-checks take the new site; its
+   second accessory row (the Equip menu's kind 3) is read as the accessory row. Nothing unless recognised. */
+static void omc_apply_wide(void)
+{
+    static LONG done;
+    const BYTE *p = omc_read_memory(OMC_GT_STRIP_ADD, 5);
+    int s;
+
+    if (InterlockedExchange(&done, 1) || !omc_known_folder(OMC_F_TWOACCESSORIES_CODE))
+        return;
+    if (!p || p[0] != 0xe8 || OMC_GT_STRIP_ADD + 5 + omc_dword(p + 1) != WIDE_FN_ADD) {
+        log_line("wide item list: Gameplay Tweaks' \"Two Accessories\" recognised, but its call at %08lx is not the add's (%02x): nothing adapted", OMC_GT_STRIP_ADD, p ? p[0] : 0);
+        return;
+    }
+    for (s = 0; s < WIDE_SITE_COUNT && wide_sites[s].address != 0x00717fbau; s++)
+        ;
+    if (s == WIDE_SITE_COUNT) {
+        log_line("wide item list: Gameplay Tweaks' \"Two Accessories\" recognised, but the switch's table has no row for the strip (a fault of this build): nothing adapted");
+        return;
+    }
+    wide_sites[s].address = OMC_GT_STRIP_ADD;
+    wide_sites[s].old_bytes = OMC_GT_STRIP_ADD_BYTES;
+    strip_add_site = OMC_GT_STRIP_ADD;
+    box_return_strip = OMC_GT_STRIP_RETURN;
+    omc_equip_kind3 = 1;
+    log_line("wide item list: Gameplay Tweaks' \"Two Accessories\" (%s) recognised: the strip's add is at %08lx (was 00717fba), returning to %08lx; its second accessory row (Equip kind 3) is read as the accessory row",
+             OMC_GT_VERSION, OMC_GT_STRIP_ADD, OMC_GT_STRIP_RETURN);
+}
+
 static void wide_switch_refused(const char *why, DWORD address, const BYTE *found, const BYTE *expected, int count)
 {
     char bytes[2][WIDE_SITE_BYTES * 3 + 4];
@@ -76325,6 +78387,8 @@ static void wide_switch_refused(const char *why, DWORD address, const BYTE *foun
                  expected ? "expected " : "", bytes[1]);
     else
         log_line("*** wide item list: THE SWITCH IS REFUSED: %s ***", why);
+    if (address)
+        omc_say_owner(address, "wide item list");   /* (other mods' code) the Gameplay Tweaks option that writes there, when one does */
     log_line("wide item list: REFUSED means TODAY: nothing of the wide list is written into the game's code; the item list is the game's own 320 words and its own three routines, as with wide_items = off. No wide number can exist in this build, so nothing of any save is lost, hidden or waiting. The companion file and the watch go on as with shadow");
 }
 
@@ -76559,6 +78623,7 @@ static void wide_switch_install(void)
         for (s = 0; s < WIDE_ROWS_MAX + WIDE_GUARD_ROWS; s++, entry += 6)
             entry[0] = entry[1] = 0xff, entry[2] = entry[3] = 0, entry[4] = 0x0b, entry[5] = 0;
         wide_battle_at = wide_battle;
+        omc_apply_extras(OMC_T_BATTLE_ITEMS, ADDR_BATTLE_INVENTORY, (DWORD)wide_battle, "wide item list (the battle's copy)");    /* (other mods' code) Fix W-Item Glitch */
         wide_bound = wide3_rows;
         if (wide4_go) {
             wide4_live = 1;
@@ -76590,8 +78655,12 @@ static void wide_switch_install(void)
     if (later_differs)
         log_line("wide item list: the text bounds word at 007b7492 is not the game's ffff (%04x): the switch writes nothing there; wide items (stage 2) write it when they are admitted, and will be REFUSED while it is not ffff",
                  *(const WORD *)0x007b7492u);
-    log_line("wide item list: the look after a battle's end (the call at %08lx): %s", WIDE_SITE_BATTLE_END,
-             patch_call(WIDE_SITE_BATTLE_END, WIDE_FN_BATTLE_END_NEXT, wide_battle_end_hook)
+    if (omc_known(OMC_O_DOUBLEBOSSES) && *(const BYTE *)WIDE_SITE_BATTLE_END == 0xe9 &&
+        WIDE_SITE_BATTLE_END + 5 + *(const DWORD *)(WIDE_SITE_BATTLE_END + 1) == OMC_GT_DOUBLEBOSSES_CALL - 10)
+        wide_battle_end_site = OMC_GT_DOUBLEBOSSES_CALL;     /* (other mods' code) the game's call now sits in Double Bosses' code, after its own test */
+    log_line("wide item list: the look after a battle's end (the call at %08lx%s): %s", wide_battle_end_site,
+             wide_battle_end_site != WIDE_SITE_BATTLE_END ? ", inside Gameplay Tweaks' \"Double Bosses\"" : "",
+             patch_call(wide_battle_end_site, WIDE_FN_BATTLE_END_NEXT, wide_battle_end_hook)
                  ? "in" : "NOT in (see the line above): after a battle the game's 320 words are the picture of the list only from the next look on");
     wide_refill("the switch");
     wide_dump("the switch");
@@ -76867,6 +78936,7 @@ static int __cdecl kernel_loader_hook(void)
     install_limit_safety();     /* (limits work, step 0) three tables moved, the spoils and battle gain calls followed: once */
     enable_new_characters();
     load_commands("a kernel load");    /* (new commands) after the spell and materia files and the new characters (the battle-start call is shared) */
+    omc_apply_commands();       /* (other mods' code) In-Battle PHS / Limit Command Rework: SpellExt's live commands from 1d up take the game's way at 006d9535; once */
     if (limit_item_hook_state == 0 && wide_items_mode == WIDE_ON)
         install_limit_item();   /* (C0b) with no new character defined the Item menu's use step was never hooked, and a wide item is admitted only with it: the hook serves new items alone then (no limit item can exist) */
     commands_learn_settle("a kernel load");    /* (new commands, stage 9b) the learned list entries, after the commands and items files and the characters */
@@ -76878,6 +78948,7 @@ static int __cdecl kernel_loader_hook(void)
     move_growth_curves();
     refresh_growth_curves();
     install_own_menu();
+    omc_apply_wide();               /* (other mods' code) Two Accessories: the strip's row of the switch's table, the box's return address, kind 3; before the switch reads them */
     wide_switch_install();          /* (the wide list, stage 1) wide_items = on: ALL sites or NONE, once, now that every hook of the DLL is in */
     wide_items_report();            /* (stage 2) wide items of the items file: admitted, or why not; nothing with none defined */
     box_gate();                     /* (the box) box = on: decided once, now that the hooks, the switch and the menu are settled */
