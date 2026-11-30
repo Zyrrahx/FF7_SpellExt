@@ -1,0 +1,44 @@
+# plan.txt - the Self-test's plan over OUR samples ($S/ = this folder): the same calls the native build made at build time
+limits
+sounds $S/effects.ini
+effects $S/effects.ini
+plain $S/S_ALL.txt
+for 0 $S/S_ALL.txt
+pages 0 14
+pages 2 4
+pages 3 6
+frames 16 0
+frames 112 0
+frames 1008 0
+plain $S/S_LOOP.txt
+for 1 $S/S_LOOP.txt
+pages 0 10
+frames 112 0
+for -1 $S/S_LOOP.txt
+plain $S/S_BAD1.txt
+for 4 $S/S_BAD1.txt
+plain $S/S_BAD2.txt
+for 5 $S/S_BAD2.txt
+plain $S/S_BAD3.txt
+for 6 $S/S_BAD3.txt
+rsd SXS1.RSD $S/SXS1.RSD
+effects $S/bad.ini
+camreset
+camera $S/cam_a.txt
+camera $S/cam_b.txt
+# (ABI 2, S1) the editor's exports: one section's text, the script read with its keys, every problem, frames to the
+# loop's end with the grown record, the loop walk
+section $S/sec_S_LOOP.ini
+all
+ed $S/S_LOOP.txt
+all
+pages 0 10
+framesx 112 0
+walk 60
+for 0 $S/S_ALL.txt
+pages 0 14
+pages 2 4
+pages 3 6
+framesx 1008 0
+plain $S/S_BAD2.txt
+all

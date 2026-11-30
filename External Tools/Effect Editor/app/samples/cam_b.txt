@@ -1,0 +1,21 @@
+; cam_a.txt - the Self-test's camera (ours): a lock, a glide, the end
+camera = 6a0
+
+[variant 0 1 2 position]
+dc
+f0 10 400 -400 1200
+f5 15
+f4
+e2 24
+f5 24
+f4
+ff
+
+[variant 0 1 2 focus]
+f9 10 0 -100 0
+f5 15
+f4
+e2 24
+f5 24
+f4
+ff

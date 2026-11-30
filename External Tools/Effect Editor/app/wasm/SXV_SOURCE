@@ -1,0 +1,6 @@
+libvorbis-1.3.7.tar.xz sha256 b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b
+libogg-1.3.6.tar.xz sha256 5c8253428e181840cd20d41f3ca16557a9cc04bad4a3d04cce84808677fa1061
+shim.c md5 49715154ba5657852b486e967f3f49d0
+glue.c md5 af127eb52d628a402c2fe036339aacac
+sxv.wasm sha256 720427c2af068e5fdec7c186f73933426b24211dd3ebfb4289807b64c66bb51e
+licences: LICENSES/libvorbis-COPYING.txt, LICENSES/libogg-COPYING.txt (BSD-3-Clause, Xiph.Org Foundation)

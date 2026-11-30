@@ -1,0 +1,280 @@
+{
+ "png": {
+  "t0_d1_i0.png": {
+   "w": 1,
+   "h": 1,
+   "rgba_sha256": "ad95131bc0b799c0b1af477fb14fcf26a6a9f76079e48bf090acb7e8367bfd0e"
+  },
+  "t0_d16_i1.png": {
+   "w": 33,
+   "h": 17,
+   "rgba_sha256": "39e6974a2c253c05096d03db6c491d0ed69665fa5bbce189eda1e476475fdf97"
+  },
+  "t2_d8_i1_trns.png": {
+   "w": 64,
+   "h": 64,
+   "rgba_sha256": "e220edd85415a44adfb305cc25ca0235f605f30c512dcc125a07d068cc8dc601"
+  },
+  "t3_d4_i0_trns.png": {
+   "w": 64,
+   "h": 64,
+   "rgba_sha256": "7db3d66a2b8f52ea0c2373987fb86be12f226aeac4592a4f0e53f23f88186c48"
+  },
+  "t4_d16_i0.png": {
+   "w": 7,
+   "h": 5,
+   "rgba_sha256": "d9cf8567e69f29e0fb67d7650f6e062a0f70cf2c8c1f66315e81c4c1fae116c6"
+  },
+  "t6_d8_i1.png": {
+   "w": 1,
+   "h": 1,
+   "rgba_sha256": "5f36450df7a2f62c9ac2461e1da25a4d49938f58b54d47bc30d04729894e454e"
+  },
+  "t6_gama.png": {
+   "w": 16,
+   "h": 16,
+   "rgba_sha256": "dd884236dafad0b8544c447c2f0fe23926aead1d98fa20fcdaaf6b77d2b2ce22"
+  }
+ },
+ "frames": [
+  "f00.png",
+  "f01.png",
+  "f02.png",
+  "f03.png",
+  "f04.png",
+  "f05.png",
+  "f06.png",
+  "f07.png",
+  "f08.png",
+  "f09.png",
+  "f10.png",
+  "f11.png",
+  "f12.png",
+  "f13.png",
+  "f14.png",
+  "f15.png"
+ ],
+ "sheet": {
+  "asset": {
+   "id": "burst",
+   "kind": "sheet",
+   "stem": "XSTS0",
+   "sources": [
+    {
+     "file": "f00.png",
+     "sha256": "b107977b02fdd900d194eb01fbacb991b89a553cb057c13f4ec7add98f7af2ad"
+    },
+    {
+     "file": "f01.png",
+     "sha256": "cbd6a986d635dd9db619eee2e7b9c2600b9040583d60bfe84d5d6a846df98c9f"
+    },
+    {
+     "file": "f02.png",
+     "sha256": "b7f2956d9185d5280ca67858c6811d9e01922aeee4bde0fbd224437b8d0d6375"
+    },
+    {
+     "file": "f03.png",
+     "sha256": "992ecfdcd875882f94a2a2dcf0f11d6114d2e54eee5dca0f572b43072d38d732"
+    },
+    {
+     "file": "f04.png",
+     "sha256": "337fbf190f7be3021a2b74707e28858f97a4a64cbb3edfbba10053ee302b5709"
+    },
+    {
+     "file": "f05.png",
+     "sha256": "aa2c1b4c897acdf21c27a1356021654d8098bf2b492d8305e6a385d61170c341"
+    },
+    {
+     "file": "f06.png",
+     "sha256": "c536d33bbd9099d538a8bbf7ccc9ef0d2bd9cd7d77e43a348730b8ae3ea8332b"
+    },
+    {
+     "file": "f07.png",
+     "sha256": "f0946e2af84b46b42355ef15c26838144567dfecaca28acc262de27dd2dad968"
+    },
+    {
+     "file": "f08.png",
+     "sha256": "a8dfd66907582314f658dbf8e0cb493f39cb8bb90505cb6d2a5813b1f088762e"
+    },
+    {
+     "file": "f09.png",
+     "sha256": "2ad96fa74aa142b8e606240d7745dfba2796083deb57ca5143d188c4de7dcf22"
+    },
+    {
+     "file": "f10.png",
+     "sha256": "0916337be722b3d800119a34ee42fdd948ac753f07557eaeb498a6a7d7dce8be"
+    },
+    {
+     "file": "f11.png",
+     "sha256": "dce8b267483f66cfaa29b91d928b993d59f0382b81710498b23aef6347e47bcd"
+    },
+    {
+     "file": "f12.png",
+     "sha256": "4da2b27e2f0f037de757d7d845f8932cb48a2c982fec2080d5a20aedd30ff20e"
+    },
+    {
+     "file": "f13.png",
+     "sha256": "a6cbc44ed7cb9c4ebbac2db9d0143a8302af11e345b63102692a8b4d012dc338"
+    },
+    {
+     "file": "f14.png",
+     "sha256": "ead11943b6a68b06e40c31a8b889567e9c703a22bb4ccfa6fe584dc12fde2499"
+    },
+    {
+     "file": "f15.png",
+     "sha256": "254b4fa9c63d86b795dbc7a77ff2688443bc1b81cba3427ca9cbc29b3743db51"
+    }
+   ],
+   "sheet": {
+    "from": "frames",
+    "blend": "add",
+    "pivot": [
+     0.5,
+     0.5
+    ],
+    "trim": true,
+    "scale": 100,
+    "alpha_cut": 32,
+    "premultiply": true,
+    "black_clear": false,
+    "rows": {
+     "mode": "shared",
+     "recolour": [
+      {
+       "hue": 180
+      }
+     ]
+    }
+   }
+  },
+  "files": {
+   "XSTS00.S": "eff8456b00273a065cbda1cafb31d499e17f6a261393a9cc81b4b39fe2cdd27b",
+   "XSTS00.TEX": "a320287d1b5d6d704e748b1bc5ecc9da99abdfcd73fc651913315f5bdd472a25"
+  }
+ },
+ "model": {
+  "asset": {
+   "id": "cube",
+   "kind": "model",
+   "stem": "XSTM0",
+   "sources": [
+    {
+     "file": "cube.obj",
+     "sha256": "a82983b2f1d4999fc31e201a93d0bc3535c370a3492702ba8d7c4ba13ec4c2b5"
+    },
+    {
+     "file": "cube.mtl",
+     "sha256": "2a759f676043b6a1b680608a9d4e50a4df8d3c646d7347199485050a2a4f705a"
+    },
+    {
+     "file": "cube.png",
+     "sha256": "31b4c55ee73dfdb5a20d7fbce43f2b46f416dd5639f4a33c05bb3c5b4d2f8ee2"
+    }
+   ],
+   "model": {
+    "blend": "add",
+    "axes": "y-up",
+    "fit": 600,
+    "units": 1,
+    "cull": false,
+    "clamp": false
+   }
+  },
+  "files": {
+   "XSTM0.P": "735a14157a7730658e0b997d6befcf9755ed56d1e23fe40dcbe819991dd38710",
+   "XSTM0.RSD": "a16e8e8d408ba197af029888af811bc57b7bf36358e78a95eefd4de6954cbc51",
+   "XSTM0T0.TEX": "c82f39ba8b9605c5f2a456717a94e3021d1574da9dda55cb56b61244a7c92126"
+  }
+ },
+ "ring": {
+  "asset": {
+   "id": "ring",
+   "kind": "morph",
+   "stem": "XSTM1",
+   "sources": [],
+   "gen": {
+    "type": "ring",
+    "segments": 24,
+    "inner": "100>900",
+    "outer": "180>1100",
+    "height": "0>40",
+    "sets": 12
+   },
+   "model": {
+    "blend": "add"
+   }
+  },
+  "files": {
+   "XSTM1.P": "7c658473f97795574f168e544d11ac5dba1d991f9e55339f5b5355d832b5053a",
+   "XSTM1.RSD": "aed49f46cf097b1020f9417b958e8eb22513031d4653407b31bcf3fea2e780c8",
+   "XSTM1.MRF": "780b076b471959d1f86dcc9cade99a6fe759f7b25ea4203ce74e05b39297e311"
+  }
+ },
+ "bake": {
+  "asset": {
+   "id": "sparks",
+   "kind": "particles",
+   "sources": [],
+   "bake": {
+    "file": 0,
+    "count": 20,
+    "seed": 7,
+    "length": 20,
+    "birth": [
+     0,
+     4
+    ],
+    "life": [
+     6,
+     10
+    ],
+    "at": "target",
+    "bone": 1,
+    "shape": "disc",
+    "radius": 60,
+    "dir": [
+     0,
+     -1,
+     0
+    ],
+    "speed": [
+     20,
+     40
+    ],
+    "spread": 40,
+    "gravity": 3,
+    "drag": 0.05,
+    "scale": [
+     80,
+     20
+    ],
+    "scale_rand": 10,
+    "rot": [
+     0,
+     90
+    ],
+    "colour": [
+     [
+      255,
+      220,
+      120
+     ],
+     [
+      0,
+      0,
+      0
+     ]
+    ],
+    "page": {
+     "mode": "life",
+     "a": 0,
+     "b": 15
+    },
+    "segments": 2
+   }
+  },
+  "sha256": "06fa20031674bc22d3b859f8b786fcdc6d9a744779df726284b1c16cb92ce0df",
+  "lines": 42,
+  "fnv": "4afd2a7d"
+ }
+}

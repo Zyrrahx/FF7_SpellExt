@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'">
+<title>SpellExt Effect Editor</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <b>SpellExt Effect Editor</b> <span class="ver" id="ver"></span>
+  <span id="folder" class="folder">no folder open</span>
+  <button id="pick">Open folder...</button>
+  <span id="recent"></span>
+  <span class="proj" id="projname">no project</span>
+  <button id="newproj" title="copy the open installed effect into a new project (a new name and number)">New project from this</button>
+  <button id="openproj">Open project...</button> <button id="saveproj" title="Ctrl+S">Save</button> <button id="saveas">Save as...</button>
+  <button id="export" title="to a folder you choose; nothing is installed">Export...</button>
+  <button id="install" title="into the opened SpellExtConfig: a list first, a backup, your consent; refused while FF7, 7th Heaven or Wine runs">Install...</button>
+  <button id="undo" title="Ctrl+Z">Undo</button> <button id="redo" title="Ctrl+Shift+Z / Ctrl+Y">Redo</button>
+  <span class="grow"></span>
+  <button id="tabplayer" class="tab on">Player</button>
+  <button id="tabself" class="tab">Self-test</button>
+</header>
+<main id="page-player">
+  <aside>
+    <input id="filter" placeholder="filter sections (name or 0x number)">
+    <div id="sections" class="list"></div>
+    <div class="side-h">the project's effects</div>
+    <div id="projlist"></div>
+  </aside>
+  <section class="stage">
+    <div class="banner">A sketch of what the game draws, from the same files and the DLL's own timing; not the game's renderer. Nothing is written into the game or the mod; a project is saved, and exported, to folders you choose; only Install writes into the opened SpellExtConfig, after its list, a backup and your consent.</div>
+    <div class="viewwrap"><canvas id="view" width="960" height="540"></canvas><div id="hud" class="hud"></div>
+      <div id="fpanel" class="fpanel" hidden>
+        <div class="fh">Fighters (the preview's stand-ins) <button id="fg-close" title="close (F)">x</button></div>
+        <div class="frow"><b>Show</b></div>
+        <div class="frow"><label><input type="checkbox" id="fg-caster"> Caster (slot 0)</label></div>
+        <div class="frow"><label><input type="checkbox" id="fg-party"> Other party (slots 1-2)</label></div>
+        <div class="frow"><label><input type="checkbox" id="fg-targets"> Targets</label></div>
+        <div class="frow"><label><input type="checkbox" id="fg-bystander"> Bystander (an enemy that is not a target<span id="fg-by"></span>)</label></div>
+        <div class="frow"><label><input type="checkbox" id="fg-hits"> Hit rings</label></div>
+        <div class="frow"><button id="fg-hide" title="Shift+H">Hide all</button> <button id="fg-show" title="Shift+H">Show all</button></div>
+        <div class="frow"><b>Look</b> <label><input type="radio" name="fglook" value="cloud"> Cloud model</label> <label><input type="radio" name="fglook" value="markers"> Markers</label> <label><input type="radio" name="fglook" value="none"> None</label></div>
+        <div class="frow"><b>Targets</b> <select id="fg-count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select> <span class="note">how many the spell is cast on: this one changes what the effect draws</span></div>
+        <div class="frow note" id="fg-note"></div>
+        <div class="frow"><button id="fg-default" title="the editor's settings: used when a project has no choice of its own">Make this the default</button></div>
+      </div>
+    </div>
+    <div class="transport">
+      <button id="play">Play</button>
+      <button id="back" title="one tick back">&lt;</button>
+      <button id="fwd" title="one tick on">&gt;</button>
+      <input id="scrub" type="range" min="0" max="0" value="0">
+      <span id="pos" class="pos">-</span>
+      <label>rate <select id="rate"><option value="15">15 (Original)</option><option value="30">30</option><option value="60">60</option></select></label>
+      <label>targets <select id="targets"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <label>loop passes <select id="passes"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
+      <label><input type="checkbox" id="aspect"> 16:9</label>
+      <button id="camreset" title="drag the picture to turn, wheel to zoom">camera</button>
+      <button id="fighters" title="F: the stand-in fighters (Cloud models): show, hide, or draw them as markers; Shift+H: hide all / show all">Fighters</button>
+      <select id="addline" title="a valid default line at the playhead (one undo step)"><option value="">Add line...</option></select>
+    </div>
+    <div id="verdict" class="verdict"></div>
+    <div id="status"></div>
+    <canvas id="timeline" width="960" height="300" title="drag a bar to move it, its edge to stretch it; Alt-drag copies; the ruler: seek, the length handle, the loop zones' edges; Ctrl+wheel zooms time, Shift+wheel pans; the m mark at a row's left mutes it (preview only)"></canvas>
+    <div id="routes" class="routes"></div>
+  </section>
+  <aside class="right">
+    <div id="secinfo" class="info"></div>
+    <div class="rtabs"><button id="rt-line">Line</button><button id="rt-section">Section</button><button id="rt-text">Text</button><button id="rt-info">Problems</button><button id="rt-sounds">Sounds</button><button id="rt-assets">Assets</button><button id="rt-installed">Installed</button><button id="rt-export">Export</button><button id="rt-install">Install</button></div>
+    <div id="pane-line" class="pane"><div id="lineform"></div></div>
+    <div id="pane-section" class="pane" hidden><div id="sectionform"></div></div>
+    <div id="pane-text" class="pane" hidden><div class="textwrap"><pre id="gutter"></pre><textarea id="text" spellcheck="false" wrap="off"></textarea></div></div>
+    <div id="pane-info" class="pane" hidden><div id="problems"></div></div>
+    <div id="pane-sounds" class="pane" hidden>
+      <div id="sbanners"></div>
+      <div class="frow"><button id="simport" title="WAV, OGG, FLAC, MP3 (Opus, AAC where this Chromium decodes them); at most 60 s, mono or stereo">Import...</button> <button id="sgames" title="the game's 750 sounds (audio.fmt; audio.dat by range)">Game sounds...</button> <button id="sremove">Remove</button> <label title="the preview centres when the game does (external_sfx_always_centered); tick to hear the pan anyway"><input type="checkbox" id="spanned"> hear the panned version</label></div>
+      <div id="sclips"></div>
+      <canvas id="wave" width="560" height="150" title="drag the in/out handles (green) and the fade handles (yellow); wheel zooms, Shift+wheel pans"></canvas>
+      <div id="scontrols"></div>
+      <div id="sgame" hidden></div>
+    </div>
+    <div id="pane-assets" class="pane" hidden>
+      <div class="frow"><button id="as-frames" title="PNG frames, sorted by name (numbers as numbers): a flipbook">Sheet from PNG frames...</button> <button id="as-atlas">Sheet from atlas...</button> <button id="as-obj" title="an .obj with its .mtl and texture PNGs (Kimera for anything more)">Model from OBJ...</button></div>
+      <div class="frow"><button id="as-objseq">Morph from OBJ sequence...</button> <button id="as-ring">Ring...</button> <button id="as-ribbon">Ribbon...</button> <button id="as-particles" title="ordinary sprite lines in a marked block of the script">Particles...</button></div>
+      <div id="aslist" class="list"></div>
+      <div id="asprob"></div>
+      <div class="frow"><button id="as-use" class="primary">Use in script</button> <button id="as-thin" hidden title="fewer particles until the budgets hold">Thin to fit</button> <button id="as-rebuild">Rebuild</button> <button id="as-remove">Remove asset</button></div>
+      <div id="asform"></div>
+      <div id="asrow" class="frow"></div>
+      <canvas id="ascv" width="560" height="280" title="the texture pages as the game gets them (quantized, through the chosen palette row); right: the chosen frame's quads around its pivot"></canvas>
+      <div id="asout"></div>
+    </div>
+    <div id="pane-export" class="pane" hidden><textarea id="exportrep" readonly placeholder="the export's report.txt shows here"></textarea></div>
+    <div id="pane-install" class="pane" hidden>
+      <div class="fh" id="ihead">Install the open project into the opened SpellExtConfig</div>
+      <div class="frow" id="ispellrow"><label><input type="checkbox" id="mkspell" checked> make a test spell</label> <input id="spellname" size="18" maxlength="31" placeholder="Test NAME"> <span id="spellcnt" class="cnt"></span></div>
+      <div class="frow"><button id="iplan">Make the list</button> <button id="idry" title="the same list again; nothing is written">Dry run</button> <span id="istate"></span></div>
+      <pre id="ilist" class="ilist">Press "Make the list": nothing is written until you tick the box and confirm.</pre>
+      <div class="frow"><label><input type="checkbox" id="iread" disabled> <span id="ireadtext">I have read this list: back up and write these into the opened SpellExtConfig</span></label></div>
+      <div class="frow"><button id="igo" class="primary" disabled>Install...</button></div>
+      <pre id="iafter" class="ilist"></pre>
+    </div>
+    <div id="pane-installed" class="pane" hidden><div class="fh">Installed into the opened SpellExtConfig (EffectEditor\manifest.json)</div><div id="installed"></div></div>
+  </aside>
+</main>
+<main id="page-self" hidden>
+  <div class="selfwrap">
+    <p>The Self-test checks that this copy of the editor works on this computer: the DLL's readers (compiled to WebAssembly) give the same answers as the native build made on Linux, on the editor's own sample files (no game data), the sound decoders work, WebGL2 draws, and the window's security settings hold. Then it reports what it reads of your install, if a folder is open. Send the report to whoever gave you the editor.</p>
+    <button id="selfrun" class="primary">Run the Self-test</button> <button id="selfsave">Save report...</button> <span id="selfsum"></span>
+    <table id="selftable"></table>
+    <textarea id="selftext" readonly></textarea>
+    <canvas id="selfgl" width="256" height="192"></canvas>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

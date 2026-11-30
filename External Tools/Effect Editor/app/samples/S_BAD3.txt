@@ -1,0 +1,5 @@
+; S_BAD3.txt - refused: a line naming a file that is not given, and a sound past the game's and the handles'
+file 0 = SXS0.TIM SXS0.SPT blend=add
+length = 10
+0-5    sprite 7 at=target page=0
+3      sound 60000

@@ -1,0 +1,2 @@
+<ModInfo><ConfigOption><ID>Center</ID><DefaultValue>0</DefaultValue></ConfigOption>
+<FFNxConfig><use_external_sfx>true</use_external_sfx><external_sfx_always_centered Center="1">true</external_sfx_always_centered></FFNxConfig></ModInfo>

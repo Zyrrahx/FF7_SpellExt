@@ -1,0 +1,1 @@
+SpellExt Config: app/core (copied by build/copy_shared.sh)

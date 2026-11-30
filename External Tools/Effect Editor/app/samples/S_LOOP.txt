@@ -1,0 +1,10 @@
+; S_LOOP.txt - the Self-test's loop script: the cast is frames 0-19; frames 20-29 are the loop's intro and 30-49 the loop,
+; read only with the section's loop keys (plain nfx_parse refuses them, as it refuses the installed loop scripts)
+folder = MAGIC/SXTEST
+file 0 = SXS0.TIM SXS0.SPT blend=add
+length = 20
+0-19   sprite 0 at=target bone=1 page=loop scale=100
+20-29  sprite 0 at=target bone=1 page=0>9 scale=100>160
+30-49  sprite 0 at=target bone=1 page=loop scale=160
+0      sound 9
+10     hit

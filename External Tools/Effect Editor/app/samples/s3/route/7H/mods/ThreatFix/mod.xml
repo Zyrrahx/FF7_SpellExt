@@ -1,0 +1,2 @@
+<ModInfo><ConfigOption><ID>HighSFX</ID><DefaultValue>1</DefaultValue></ConfigOption>
+<FFNxConfig><use_external_sfx HighSFX="0">false</use_external_sfx><use_external_sfx HighSFX="1">true</use_external_sfx></FFNxConfig></ModInfo>

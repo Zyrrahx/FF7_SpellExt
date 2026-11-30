@@ -1,0 +1,87 @@
+{
+ "made": "build/make_s3_samples.mjs (ffmpeg n9.1)",
+ "tone": {
+  "sha256_f32": "da1e84d7b2ece8841cb497c5a09929cb092baa72cf97d99e6bc5aa8770b9f612",
+  "ogg_sha256": "4644efa4454fbc9ca026569558a57223bd2f0e79944487a570325cecd6ddcf35",
+  "ogg_bytes": 6416,
+  "frames": 44100,
+  "decoded_frames": 43972,
+  "peak": 0.4474960267543793,
+  "quality": 0.5,
+  "serial": 54845
+ },
+ "files": {
+  "chirp_s16.wav": {
+   "bytes": 88278,
+   "sha256": "0032ad7073b254c30c4bb4ae5f2560dacf78f4ecab5d8ca7585a81b3bae092c3",
+   "channels": 2,
+   "frames": 22050,
+   "peak": 0.5,
+   "must": true
+  },
+  "chirp_s24_48k.wav": {
+   "bytes": 144102,
+   "sha256": "33d3261f7316bb51714360bb4436c7e5a751b880d9b0e5874adc16a20fb065af",
+   "channels": 2,
+   "frames": 22050,
+   "peak": 0.5000118613243103,
+   "must": true
+  },
+  "chirp_f32.wav": {
+   "bytes": 88292,
+   "sha256": "3d4f14b4448e38e9e068a9a786bcdc72146c1e5fbcd4e637e412fd6181619d9b",
+   "channels": 1,
+   "frames": 22050,
+   "peak": 0.1767766922712326,
+   "must": true
+  },
+  "chirp_adpcm.wav": {
+   "bytes": 11388,
+   "sha256": "cf5c88a89c6754867f32548a91d94870291ad759a23388a74140b08d1169bf0e",
+   "channels": 1,
+   "frames": 22396,
+   "peak": 0.128204345703125,
+   "must": true
+  },
+  "chirp.flac": {
+   "bytes": 65496,
+   "sha256": "f8614eeb697b284e88ba17755b819923e3e546f75d8106037902dda3aa9ac648",
+   "channels": 2,
+   "frames": 22050,
+   "peak": 0.5,
+   "must": false
+  },
+  "chirp.mp3": {
+   "bytes": 6941,
+   "sha256": "c4f8f2aececdab6c5809a5639634685bb36cdd48b28c32fab599ab6a84969867",
+   "channels": 2,
+   "frames": 22050,
+   "peak": 0.47525501251220703,
+   "must": false
+  },
+  "chirp.ogg": {
+   "bytes": 6284,
+   "sha256": "9486895d9aaf30a8d40f154e679160e441889db66ea353ca861655a2ced1726d",
+   "channels": 2,
+   "frames": 21922,
+   "peak": 0.5183994770050049,
+   "must": true
+  },
+  "chirp.opus": {
+   "bytes": 4907,
+   "sha256": "10965c707d26746a9526c4d48882eb257eba4246107676aac823a09c7c820dd8",
+   "channels": 2,
+   "frames": 22050,
+   "peak": 0.5114375352859497,
+   "must": false
+  },
+  "chirp.m4a": {
+   "bytes": 6972,
+   "sha256": "c69b51f5ec014426b8899a48d3dfb1255767c3b3a777910bc707ca9db914925a",
+   "channels": 2,
+   "frames": 22050,
+   "peak": 0.5163038969039917,
+   "must": false
+  }
+ }
+}

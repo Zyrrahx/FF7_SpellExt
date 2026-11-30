@@ -1,0 +1,8 @@
+{
+  "name": "spellext-effect-editor",
+  "productName": "SpellExt Effect Editor",
+  "version": "0.5.0",
+  "description": "SpellExt Effect Editor (stage S4): edits SpellExt effect scripts, their sounds and their assets (sprite sheets from PNG frames, models from OBJ, morph sets, baked particles), saved as projects, exported to a folder, installed into a SpellExtConfig and its mod's base\\sfx and base\\magic with a backup and an exact uninstall, plays them with their sounds as the game does, and tests itself",
+  "main": "main/main.js",
+  "type": "module"
+}

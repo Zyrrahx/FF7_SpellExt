@@ -1,0 +1,4 @@
+; S_BAD1.txt - refused: a frame past the length
+file 0 = SXS0.TIM SXS0.SPT blend=add
+length = 10
+12     sprite 0 at=target page=0

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Profile><Items>
+<ProfileItem><ModID>00000000-0000-0000-0000-000000000001</ModID><Settings><ProfileSetting><ID>spellextsfx</ID><Value>1</Value></ProfileSetting></Settings><Name>FF7 SpellExt</Name><IsModActive>true</IsModActive></ProfileItem>
+<ProfileItem><ModID>00000000-0000-0000-0000-000000000002</ModID><Settings><ProfileSetting><ID>Center</ID><Value>1</Value></ProfileSetting></Settings><Name>Fixture Cosmo Memory</Name><IsModActive>true</IsModActive></ProfileItem>
+<ProfileItem><ModID>00000000-0000-0000-0000-000000000003</ModID><Settings><ProfileSetting><ID>HighSFX</ID><Value>0</Value></ProfileSetting></Settings><Name>Fixture New Threat</Name><IsModActive>true</IsModActive></ProfileItem>
+</Items></Profile>

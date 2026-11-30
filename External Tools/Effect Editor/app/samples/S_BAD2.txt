@@ -1,0 +1,4 @@
+; S_BAD2.txt - refused: a key no line kind has
+file 0 = SXS0.TIM SXS0.SPT blend=add
+length = 10
+0-5    sprite 0 at=target page=0 sparkle=3

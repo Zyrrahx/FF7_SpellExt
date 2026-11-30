@@ -1,0 +1,31 @@
+; S_ALL.txt - the Self-test's synthetic script (the editor's own: no game data): every line kind S0 draws or plays,
+; each anchor, each=, ramps, and the kinds S0 shows as bars only.
+folder = MAGIC/SXTEST
+file 0 = SXS0.TIM SXS0.SPT blend=add
+file 1 = SXS1.RSD blend=average
+file 2 = SXS2.TIM SXS2.SPT blend=subtract
+file 3 = SXS3.TIM SXS3.SPT blend=quarter tex=3
+file 4 = SXS4.RSD blend=solid
+length = 40
+
+0-11   sprite 0 at=caster bone=0 page=0>13 scale=40>120 colour=255,255,255>0,0,0
+6-25   sprite 0 at=target bone=1 page=loop each=4 scale=60>140 rot=0>180 y=0>-200
+10-27  sprite 0 at=target bone=random page=13>0 each=4 scale=50 colour=120,160,255>0,0,0
+14-19  sprite 0 at=target bone=1 page=6 each=4 scale=200,60>260,20 colour=255,220,160>0,0,0
+0-30   sprite 2 at=centre bone=1 page=0>3 scale=150 depth=model
+5-20   sprite 2 at=screen x=0>100 y=-50 z=2000 scale=80 zoom=fixed
+5-20   sprite 3 at=arena x=0 y=-300 z=0>500 scale=100 palette=0>2
+2-30   model 1 at=target bone=ground x=-210 z=10 turn=0,0,0>0,-90,0 scale=78,89,78>83,89,83 fade=255>100 each=3
+3-12   model 1 at=caster bone=2 face=camera scale=100 colour=255,128,0
+4-16   model 1 at=target bone=1 face=yaw x=100 scale=120 uv=0,0>64,0 palette=1
+8-20   model 4 at=screen x=0 y=0 z=3000 scale=50
+8-20   model 4 at=arena x=0 y=-100 z=0 turn=0,0,0>0,360,0
+0      sound 9 pan=caster
+14     sound 54841 pan=targets each=4
+20     sound 54842
+14     hit each=4
+22-23  fill colour=127,127,127>63,63,63
+28     flash colour=128,128,128
+30     shake y=32
+4      actors hide who=allies
+1-9    stage dark=128

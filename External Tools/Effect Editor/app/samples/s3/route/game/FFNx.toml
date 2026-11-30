@@ -1,0 +1,4 @@
+use_external_sfx = true
+external_sfx_always_centered = false
+external_sfx_path = "sfx"
+external_sfx_ext = "ogg"

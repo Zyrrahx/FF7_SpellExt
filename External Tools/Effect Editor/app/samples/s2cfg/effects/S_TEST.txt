@@ -1,0 +1,10 @@
+; S_TEST.txt - the Self-test's install sample script (its file: the editor's own synthetic SXT0, no game data)
+folder = MAGIC/SXTEST
+file 0 = SXT0.TIM SXT0.SPT blend=add
+length = 20
+
+0-9    sprite 0 at=target bone=1 page=0 scale=100>200
+2      sound 9 pan=caster
+4      hit
+6-9    flash colour=255,255,255 in=1 out=2
+8-11   shake x=8 period=2

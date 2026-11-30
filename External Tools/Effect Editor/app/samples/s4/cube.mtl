@@ -1,0 +1,5 @@
+newmtl skin
+Kd 1 1 1
+map_Kd cube.png
+newmtl edge
+Kd 0.2 0.6 1.0
