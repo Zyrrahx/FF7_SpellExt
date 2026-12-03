@@ -13,6 +13,106 @@
  */
 #include <windows.h>
 
+/* ---- (more enemies) BATTLE TABLE BASES ----------------------------------
+   `more_enemies = moved` (BATTLE LIMITS, after the field limits; tools/work/more_enemies) gives 30 of the battle's
+   per-actor and per-action tables a place in this DLL's memory. Every address below that lies in one of them is
+   written BAT(table, the game's address): the address through that table's base, bat_base[], which is the game's own
+   base until the table is moved (the start-up half at DllMain, the rest at the first kernel load) and the DLL's
+   table after. So with more_enemies off (the default) each one is the game's address, as before. The order is the
+   generated table's (battle_limits_sites.inc, BLIM_G_*): battle_limits_dll.inc checks it when it compiles and the
+   old bases when it starts. bat_base is a global: the wide skeletons' bone count stub names it (_bat_base). */
+enum { BAT_A1, BAT_A2, BAT_A9, BAT_A4, BAT_A5, BAT_A6, BAT_A7, BAT_A8, BAT_A10, BAT_A11, BAT_A12, BAT_A13, BAT_A14,
+       BAT_A15, BAT_A16, BAT_A17, BAT_A18, BAT_A19, BAT_A20, BAT_E1, BAT_E4, BAT_H1, BAT_H2, BAT_H3, BAT_RES, BAT_DMG,
+       BAT_DREC, BAT_PRL_B70, BAT_PRL_E68, BAT_PRL_A40, BAT_TABLES };
+#define BAT_OLD_A1              0x00be1178u  /* model state, 0x1aec per actor */
+#define BAT_OLD_A2              0x00bf23c0u  /* small model state, 0x74 per actor */
+#define BAT_OLD_A9              0x00bf2df8u  /* idle script shown, 1 per actor */
+#define BAT_OLD_A4              0x009ab4ecu  /* AI script locals */
+#define BAT_OLD_A5              0x009a8b10u  /* time gauges and status timers, 0x44 per actor */
+#define BAT_OLD_A6              0x009a87f4u  /* per-actor misc, 0x10 per actor */
+#define BAT_OLD_A7              0x00be0e28u  /* weapon / attachment place */
+#define BAT_OLD_A8              0x00be10a8u  /* summon draw flags */
+#define BAT_OLD_A10             0x00bf2e20u  /* screen aim points, 8 per actor */
+#define BAT_OLD_A11             0x00bfd0a0u  /* home places, 6 per actor */
+#define BAT_OLD_A12             0x009adf10u  /* drawn-this-frame flags, 4 per actor */
+#define BAT_OLD_A13             0x009adf38u  /* draw list, 0x10 per actor */
+#define BAT_OLD_A14             0x009a9a8cu  /* held queue entry per actor */
+#define BAT_OLD_A15             0x009ae8a8u  /* status-time accumulators 1-3, rows 4-5 */
+#define BAT_OLD_A16             0x009ae8d8u
+#define BAT_OLD_A17             0x009ae900u
+#define BAT_OLD_A18             0x009ae928u
+#define BAT_OLD_A19             0x009ae978u
+#define BAT_OLD_A20             0x00aed5c0u  /* copy of each drawn actor's matrix block */
+#define BAT_OLD_E1              0x009a8794u  /* the formation's enemy rows, 0x10 per row */
+#define BAT_OLD_E4              0x009ac114u  /* enemy attack lists (Manipulate) */
+#define BAT_OLD_H1              0x00c3f340u  /* hit loop: pass copy of the next targets */
+#define BAT_OLD_H2              0x00c3f358u  /* hit loop: reflector's bounce target */
+#define BAT_OLD_H3              0x00c3f368u  /* hit loop: targets for the next pass */
+#define BAT_OLD_RES             0x009acb98u  /* the action's results, 0x0c each */
+#define BAT_OLD_DMG             0x009aba08u  /* the damage-record ring, 0x0e each */
+#define BAT_OLD_DREC            0x009aad70u  /* the action's display records, 0x0c each */
+#define BAT_OLD_PRL_B70         0x00bfcb70u  /* per-record list: target/flags, 8 each */
+#define BAT_OLD_PRL_E68         0x00c05e68u  /* per-record list: targets, 1 each */
+#define BAT_OLD_PRL_A40         0x00bf2a40u  /* per-record list: sheet, 0x0c each */
+#define BAT_OLD_LIST            BAT_OLD_A1, BAT_OLD_A2, BAT_OLD_A9, BAT_OLD_A4, BAT_OLD_A5, BAT_OLD_A6, BAT_OLD_A7, \
+                                BAT_OLD_A8, BAT_OLD_A10, BAT_OLD_A11, BAT_OLD_A12, BAT_OLD_A13, BAT_OLD_A14, BAT_OLD_A15, \
+                                BAT_OLD_A16, BAT_OLD_A17, BAT_OLD_A18, BAT_OLD_A19, BAT_OLD_A20, BAT_OLD_E1, BAT_OLD_E4, \
+                                BAT_OLD_H1, BAT_OLD_H2, BAT_OLD_H3, BAT_OLD_RES, BAT_OLD_DMG, BAT_OLD_DREC, \
+                                BAT_OLD_PRL_B70, BAT_OLD_PRL_E68, BAT_OLD_PRL_A40
+DWORD bat_base[BAT_TABLES] = { BAT_OLD_LIST };          /* each table's base now: the game's, or the DLL's once moved */
+static const DWORD bat_old[BAT_TABLES] = { BAT_OLD_LIST };  /* each table's base in the game */
+/* (more types, stage 1: battle_limits_dll.inc, the GENERATED more_types_sites.inc; tools/work/more_types) The game's eight
+   per-type tables `moved` and `on` move too, at the first kernel load: the scene's enemy IDs (T1), the type records (T2), the
+   type counts (T3), the 32 attacks' records, IDs and names (T4-T6), the battle model table (T7: 16 entries once moved, the
+   frog in slot 14) and the enemy model IDs by model slot (T8: its base is slot 0's word 00bf2038, as 0042bd23 reads it; the
+   game's list 00bf2044 is slot 3). SpellExt's own reads of them go through MT(), the game's address until they are moved;
+   mt_model_slots is the model table's entries now (7, or 16 once moved). The order is more_types_sites.inc's tables'. */
+enum { MT_T1, MT_T2, MT_T3, MT_T4, MT_T5, MT_T6, MT_T7, MT_T8, MT_TABLES };
+#define MT_OLD_T1               0x009a8748u  /* the scene's enemy IDs, 2 per type */
+#define MT_OLD_T2               0x009a8e9cu  /* the enemy type records, 0xb8 each */
+#define MT_OLD_T3               0x009aad2cu  /* the enemy type counts, 1 per type */
+#define MT_OLD_T4               0x009a90c4u  /* the scene's attack records, 0x1c each */
+#define MT_OLD_T5               0x009a9444u  /* the scene's attack IDs, 2 each */
+#define MT_OLD_T6               0x009a9484u  /* the scene's attack names, 0x20 each */
+#define MT_OLD_T7               0x00bfb2b8u  /* the battle model table, 4 per model slot */
+#define MT_OLD_T8               0x00bf2038u  /* the enemy model IDs by model slot (slot 0's word; the game's list starts at slot 3) */
+#define MT_OLD_LIST             MT_OLD_T1, MT_OLD_T2, MT_OLD_T3, MT_OLD_T4, MT_OLD_T5, MT_OLD_T6, MT_OLD_T7, MT_OLD_T8
+#define MT_MODEL_SLOTS_GAME     7            /* the game's model table: 0-2 party, 3-5 enemy types, 6 the frog */
+static DWORD mt_base[MT_TABLES] __attribute__((unused)) = { MT_OLD_LIST };    /* each table's base now */
+static const DWORD mt_old[MT_TABLES] __attribute__((unused)) = { MT_OLD_LIST };
+static int mt_model_slots __attribute__((unused)) = MT_MODEL_SLOTS_GAME;   /* the model table's entries now */
+#define MT(T, a)                (mt_base[MT_##T] + ((DWORD)(a) - MT_OLD_##T))
+#define BAT(T, a)               (bat_base[BAT_##T] + ((DWORD)(a) - BAT_OLD_##T))
+/* (more enemies, stage 2: battle_limits_dll.inc) what the battle code before it calls */
+static void battle_limits_action_note(const int *action);       /* action_setup_hook: an action of actor 10+ with no target */
+static void battle_limits_scene_load_begin(void);               /* load_scene_hook: E1 rows 6-10 0xff, the AI's "all" 0x3ff */
+static void battle_limits_next_load(DWORD from, DWORD number);  /* (stage 5e) load_scene_hook: a load through the `next` set-up */
+static int battle_limits_last_enemy(void);                      /* test_party_damage: 9, or 3 + the rows under `on` */
+static void battle_limits_spoils_extras(void (*give)(WORD *list), WORD *list);   /* spoils_hook: drops past the 4 */
+static int battle_limits_ai_inside(void);                       /* (stage 3) the crash lines: the AI's DLL copy is running */
+/* (more types, stage 2a: battle_limits_dll.inc) a DLL scene's types 4-11, attacks 33-127 and enemy AI block, from enemies_overwrite */
+static void battle_limits_scene_types(const WORD *ids, const BYTE (*records)[0xb8], int count);
+static void battle_limits_scene_attacks(const BYTE (*records)[0x1c], const WORD *ids, const BYTE (*names)[0x20], int count);
+static int battle_limits_scene_ai(const BYTE *block, DWORD bytes);
+static void battle_limits_effect_step(int actor, int (*own)(void));     /* (stage 5a) summon_effect_hook: arm the guard for the effect */
+static int own_show_running(void);                              /* (stage 5a) one of this DLL's own show features runs: no guard */
+/* (stage 6) SpellExt's own features to 15 actors: arrays are BATTLE_ACTORS long; loops, masks and the action's buffer
+   limits follow the battle (actor_end: 10, or 11-15 under `on` with 7-11 rows); index guards take the capacity (cap:
+   15 under `on`, else 10). The rules and values: battle_limits_dll.inc, "(stage 6)". */
+#define BATTLE_ACTORS           15           /* actors 0-14: the size of the DLL's per-actor arrays */
+#define ENEMY_ROWS              11           /* enemy rows at most (actors 4-14) */
+#define ENEMY_MASK              0x7ff0u      /* actors 4-14, the most an enemy mask holds */
+static int battle_limits_actor_end(void);                       /* loops: 10, or 4 + the rows under `on` with 7-11 */
+static int battle_limits_actor_cap(void);                       /* index guards: 15 under `on`, else 10 */
+static int battle_limits_big(void);                             /* actor_end > 10 */
+static unsigned battle_limits_actor_mask(void);                 /* (1 << actor_end) - 1 */
+static unsigned battle_limits_enemy_mask(void);                 /* ... less the party's bits 0-3 */
+static int battle_limits_record_most(void);                     /* a record's results followed: 0x4e, or 0xff */
+static int battle_limits_results_most(void);                    /* the result count's stop: 0x80, or 0xff */
+static int battle_limits_results_entries(void);                 /* result entries a number may name: 0x80, or 0x100 */
+static int battle_limits_display_most(void);                    /* the display records' stop: 0x40, or 0x7f */
+static int battle_limits_ring_pending(void);                    /* (6b) the display-event ring's pending events (read only) */
+
 /* ---- Addresses in ff7_en.exe (image base 00400000) ---------------------- */
 
 #define ADDR_KERNEL_LOADER      0x00401018u  /* FUN_00401018 */
@@ -26,8 +126,8 @@
 #define MATERIA_RECORD_SIZE     20
 #define MATERIA_COUNT_ORIGINAL  96
 #define MATERIA_COUNT_EXTENDED  256          /* the ID is one byte; ff means "no materia" */
-#define ADDR_BATTLE_MP          0x009a8b4eu  /* current MP (word), per actor */
-#define ADDR_SLOT_FLAGS_STALE   0x009a8b1eu  /* byte per actor; bit 1 = magic slots need their flags redone */
+#define ADDR_BATTLE_MP          BAT(A5, 0x009a8b4eu)  /* current MP (word), per actor */
+#define ADDR_SLOT_FLAGS_STALE   BAT(A5, 0x009a8b1eu)  /* byte per actor; bit 1 = magic slots need their flags redone */
 #define BATTLE_ACTOR_STRIDE     0x44u
 #define CHARACTER_STRIDE        0x440u
 #define ATTACK_RECORD_SIZE      28
@@ -776,9 +876,9 @@ static int index_reaching(const BYTE *record)
 #define FN_NEW_WATCHER_TASK     0x005bed92u  /* second task list: functions 00bfb1b0, data 00bfc3a0 */
 #define FN_SUMMON_END_WATCHER   0x005c18bcu
 #define ADDR_WATCHER_TASK_DATA  0x00bfc3a0u
-#define ADDR_ACTOR_COMMAND_TYPE 0x00be119bu  /* per actor, 0x1aec apart */
-#define ADDR_ACTOR_SHOW_FLAGS   0x00be119du  /* bit 1: not drawn */
-#define ADDR_ACTOR_FADE_FLAGS   0x00be11b6u  /* bit 1: fade out, bit 2: fade in */
+#define ADDR_ACTOR_COMMAND_TYPE BAT(A1, 0x00be119bu)  /* per actor, 0x1aec apart */
+#define ADDR_ACTOR_SHOW_FLAGS   BAT(A1, 0x00be119du)  /* bit 1: not drawn */
+#define ADDR_ACTOR_FADE_FLAGS   BAT(A1, 0x00be11b6u)  /* bit 1: fade out, bit 2: fade in */
 #define ACTOR_EFFECT_STRIDE     0x1aecu
 #define ADDR_SUMMON_ACTIVE      0x00bfb2ecu
 #define ADDR_FADE_TIMER         0x00bfd0f0u
@@ -894,7 +994,7 @@ static void __cdecl summon_intro_task(void)
    `hit_elements` gives each hit its own element: FUN_005da5da reads the action's element
    (action[0x11]) afresh for every hit, so it is set just before each one. */
 #define ADDR_MAGIC_EFFECTS      0x008fe4b0u  /* effect set-up per magic number: fn(target mask, actor) */
-#define ADDR_HIT_TARGETS        0x00c05e68u  /* byte per hit of the action: its target, ff = no more */
+#define ADDR_HIT_TARGETS        BAT(PRL_E68, 0x00c05e68u)  /* byte per hit of the action: its target, ff = no more */
 #define ADDR_EFFECT_TARGETS     0x00bfd0f8u  /* word: the target mask effects look at */
 #define ADDR_EFFECT_ACTOR       0x00be1170u
 #define FN_QUEUE_EFFECT_EVENT   0x005bfaa0u  /* FUN_005bfaa0(type): returns the event's 20 bytes */
@@ -1036,6 +1136,7 @@ static int native_hit_forced = NATIVE_HIT_NONE;
 #define VISUAL_WATCH_SLOTS      100
 #define VISUAL_WATCH_WORDS      16           /* shorts in a task's data (0x20 bytes) */
 #define VISUAL_WATCH_FLOOR      10           /* creators are looked for from this slot up (a target's number is below it) */
+#define VISUAL_WATCH_FLOOR_MOST 15           /* (more enemies, stage 6) ... from 15 in a battle of actors 10-14: the watch's floor */
 /* A `visual` step starts only when the list of 100 has LIMIT_SEQ_VISUAL_FREE free slots (the battle's other tasks, the
    hit display's) plus LIMIT_SEQ_VISUAL_PER for each of its targets and for each target of an earlier `visual` step
    whose tasks may still be growing. Bolt's, read from the decompile: the dispatcher hands out one target every 2
@@ -1050,12 +1151,16 @@ struct visual_watch {
     DWORD seen[VISUAL_WATCH_SLOTS];          /* each slot's routine at the last look, 0 free */
     BYTE mark[VISUAL_WATCH_SLOTS];           /* 1: a task of a `visual` step, or one such a task started */
     int marked;                              /* slots marked */
+    int floor;                               /* (stage 6) creators from this slot up: the battle's actors' end, 10-15 */
 };
 
-/* Nothing marked; fns (or none) taken as seen. */
-static void visual_watch_clear(struct visual_watch *w, const DWORD *fns)
+/* Nothing marked; fns (or none) taken as seen. `floor`: the slot creators are looked for from, the battle's actors'
+   end (VISUAL_WATCH_FLOOR to VISUAL_WATCH_FLOOR_MOST; a target's number is below it). */
+static void visual_watch_clear(struct visual_watch *w, const DWORD *fns, int floor)
 {
     int s;
+
+    w->floor = floor < VISUAL_WATCH_FLOOR ? VISUAL_WATCH_FLOOR : floor > VISUAL_WATCH_FLOOR_MOST ? VISUAL_WATCH_FLOOR_MOST : floor;
 
     for (s = 0; s < VISUAL_WATCH_SLOTS; s++) {
         w->mark[s] = 0;
@@ -1082,7 +1187,7 @@ static void visual_watch_note(struct visual_watch *w, int s, DWORD fn, int visua
 static int visual_watch_look(struct visual_watch *w, const DWORD *fns, const short *data, DWORD own)
 {
     BYTE was[VISUAL_WATCH_SLOTS];
-    int s, c;
+    int s, c, floor = w->floor < VISUAL_WATCH_FLOOR ? VISUAL_WATCH_FLOOR : w->floor;   /* (stage 6; never below 10) */
 
     for (s = 0; s < VISUAL_WATCH_SLOTS; s++)
         was[s] = w->mark[s];
@@ -1092,7 +1197,7 @@ static int visual_watch_look(struct visual_watch *w, const DWORD *fns, const sho
         if (!f || f == w->seen[s])
             continue;               /* free, or the task seen at the last look: its mark stands */
         c = data[s * VISUAL_WATCH_WORDS];
-        w->mark[s] = f != own && c >= VISUAL_WATCH_FLOOR && c < s && (w->mark[c] || was[c]);
+        w->mark[s] = f != own && c >= floor && c < s && (w->mark[c] || was[c]);
     }
     w->marked = 0;
     for (s = 0; s < VISUAL_WATCH_SLOTS; s++) {
@@ -1126,7 +1231,7 @@ static void __cdecl limit_seq_task(void);
 
 static void visual_watch_reset(void)
 {
-    visual_watch_clear(&visual_watch, (const DWORD *)ADDR_EFFECT_TASK_FNS);
+    visual_watch_clear(&visual_watch, (const DWORD *)ADDR_EFFECT_TASK_FNS, battle_limits_actor_end());    /* (stage 6) the floor */
     visual_watch_on = 0;
     visual_watch_serial++;
 }
@@ -1231,39 +1336,47 @@ static BOOL visual_watch_task_start(void)
    waits, one when it starts or is passed over. Without the key and without `room` nothing here changes anything. */
 /* ---- EVERY TARGET PURE begin (no game memory, no Windows: the native test beside this change, dll/test) ---- */
 #define EVERY_TARGET_RESULTS    0x4e         /* results of a record followed (00c05e68 holds 78) */
+#define EVERY_TARGET_RESULTS_MOST 0x100      /* (more enemies, stage 6) ... in a battle of actors 10-14, at most 0xff (the
+                                                moved list holds 256; the record's count is a byte): the size of shown[] */
+#define EVERY_TARGET_ACTORS     15           /* (stage 6) actors 0-14: the most a count or a fit takes */
 #define EVERY_TARGET_MAX        64           /* hits x targets of one turn at most; more: the game's own pick (one line) */
 #define LIMIT_ROOM_WAIT_MAX     300          /* frames a `room` step waits at most */
 #define LIMIT_ROOM_GO           0
 #define LIMIT_ROOM_HOLD         1
 #define LIMIT_ROOM_PASS         2
 
-/* Targets in a mask (actors 0-9). */
-static int every_target_count(unsigned mask)
+/* Targets in a mask (actors 0 .. end - 1; end: 10, or (stage 6) the battle's actors, at most EVERY_TARGET_ACTORS). */
+static int every_target_count(unsigned mask, int end)
 {
     int n = 0, t;
 
-    for (t = 0; t < 10; t++)
+    if (end > EVERY_TARGET_ACTORS)
+        end = EVERY_TARGET_ACTORS;
+    for (t = 0; t < end; t++)
         n += (int)((mask >> t) & 1u);
     return n;
 }
 
 /* Whether a turn of `hits` hits at `targets` targets is given every target: at least one target, and no more than
-   EVERY_TARGET_MAX results in all (0 or 1 hit: one). */
-static int every_target_fits(int targets, int hits)
+   EVERY_TARGET_MAX results in all (0 or 1 hit: one); `end` as every_target_count's (at most `end` targets). */
+static int every_target_fits(int targets, int hits, int end)
 {
     if (hits < 1)
         hits = 1;
-    return targets >= 1 && targets <= 10 && hits <= EVERY_TARGET_MAX && targets * hits <= EVERY_TARGET_MAX;
+    return targets >= 1 && targets <= end && hits <= EVERY_TARGET_MAX && targets * hits <= EVERY_TARGET_MAX;
 }
 
 /* The result to show on `target`: the first of the record's `results` (their targets in `targets`) on it that is not
-   yet shown; -1: none. */
-static int every_target_pick(const BYTE *targets, int results, const BYTE *shown, int target)
+   yet shown; -1: none. `most`: the results followed (EVERY_TARGET_RESULTS, or (stage 6) up to EVERY_TARGET_RESULTS_MOST - 1;
+   `targets` and `shown` hold that many). */
+static int every_target_pick(const BYTE *targets, int results, const BYTE *shown, int target, int most)
 {
     int i;
 
-    if (results > EVERY_TARGET_RESULTS)
-        results = EVERY_TARGET_RESULTS;
+    if (most > EVERY_TARGET_RESULTS_MOST - 1)
+        most = EVERY_TARGET_RESULTS_MOST - 1;
+    if (results > most)
+        results = most;
     for (i = 0; i < results; i++)
         if (!shown[i] && targets[i] == (BYTE)target)
             return i;
@@ -1501,7 +1614,7 @@ static void __cdecl limit_seq_task(void)
         WORD *mask = (WORD *)ADDR_EFFECT_TARGETS, saved = *mask;
         int k, noted = 0;
 
-        if ((flags & SEQ_NATIVE) && !all && (target == 0xff || target > 9)) {
+        if ((flags & SEQ_NATIVE) && !all && (target == 0xff || target >= battle_limits_actor_cap())) {    /* (stage 6) */
             /* (as below: the step has no target, so no result of its own to show) */
             log_line("limit spell effects: step %d has no target; native effect %04x passed over", hit, limit_seq.native[hit]);
             continue;
@@ -1521,7 +1634,7 @@ static void __cdecl limit_seq_task(void)
         }
         if (flags & SEQ_HIT) {
             /* a bare hit: hit k on its target, no effect (the call a native step makes when its effect cannot play) */
-            if (target == 0xff || target > 9)
+            if (target == 0xff || target >= battle_limits_actor_cap())     /* (stage 6) */
                 log_line("limit spell effects: step %d has no target; its bare hit passed over", hit);
             else if (!limit_hit_routine_ok())
                 log_line("limit spell effects: step %d: its bare hit passed over (the line above)", hit);
@@ -1532,7 +1645,7 @@ static void __cdecl limit_seq_task(void)
             }
             continue;
         }
-        if ((!all && (target == 0xff || target > 9)) || !fn) {
+        if ((!all && (target == 0xff || target >= battle_limits_actor_cap())) || !fn) {     /* (stage 6) */
             log_line("limit spell effects: step %d has no target or effect %02x is empty; passed over", hit,
                      limit_seq.effect[hit]);
             continue;
@@ -1543,10 +1656,10 @@ static void __cdecl limit_seq_task(void)
                unchecked) for it and for every hit shown at once in this call, and one for each of the last call's
                (its hit tasks are made, their death tasks may still be): the room does not change during the call, as
                the hit tasks are made only at the next frame's drain; never a `visual` step's */
-            unsigned shown = all ? every_target_alive((unsigned)saved) & 0x3ffu : 1u << target, t;    /* (every target) */
-            int n = 0;
+            unsigned shown = all ? every_target_alive((unsigned)saved) & battle_limits_actor_mask() : 1u << target, t;    /* (every target; stage 6) */
+            int n = 0, end = battle_limits_actor_end();
 
-            for (t = 0; t < 10; t++)
+            for (t = 0; t < (unsigned)end; t++)
                 n += (shown >> t) & 1;
             if (flags & SEQ_VISUAL)
                 n = -1;
@@ -1566,10 +1679,10 @@ static void __cdecl limit_seq_task(void)
                write through FUN_005bec50's -1 when the list is full: a show-only step starts only with the room of
                visual_step_need (a rule of thumb taken from Bolt; see LIMIT_SEQ_VISUAL_FREE), counted from limit_seq_task's
                slot up (FUN_005bec50 gives no lower one). Passed over, only its drawing is lost: it shows no result */
-            unsigned on = all ? (unsigned)saved & 0x3ffu : 1u << target, t;
-            int n = 0, need, room = limit_seq_tasks_room();
+            unsigned on = all ? (unsigned)saved & battle_limits_actor_mask() : 1u << target, t;     /* (stage 6) */
+            int n = 0, need, room = limit_seq_tasks_room(), end = battle_limits_actor_end();
 
-            for (t = 0; t < 10; t++)
+            for (t = 0; t < (unsigned)end; t++)
                 n += (on >> t) & 1;
             need = visual_step_need(n, limit_seq.frame, limit_seq.visual_started, limit_seq.visual_targets, hit);
             if (room < need) {
@@ -1582,7 +1695,7 @@ static void __cdecl limit_seq_task(void)
         }
         if (all && every_target_showing()) {
             /* (every target) a target already dying is not given to a later step's effect */
-            unsigned alive = every_target_alive((unsigned)saved) & 0x3ffu;
+            unsigned alive = every_target_alive((unsigned)saved) & battle_limits_actor_mask();    /* (stage 6) */
 
             if (!alive) {
                 log_line("limit spell effects: frame %d, step %d: every target is already dying; effect %02x passed over",
@@ -1659,8 +1772,8 @@ static void __cdecl limit_seq_task(void)
    hit is shown once (the beam shows it on its eighth frame).
    The turns of an action are all worked out before any is played (see follow_chain_step), so each
    turn's targets are noted then, and counted off here as the split effects start. */
-#define ADDR_ACTOR_NUMBER       0x00be119au  /* per actor: the action's effect number */
-#define ADDR_ACTOR_BONE         0x00be11a3u  /* per actor: the bone effects aim at */
+#define ADDR_ACTOR_NUMBER       BAT(A1, 0x00be119au)  /* per actor: the action's effect number */
+#define ADDR_ACTOR_BONE         BAT(A1, 0x00be11a3u)  /* per actor: the bone effects aim at */
 #define FN_BEAM_TASK            0x0046fd49u
 #define FN_NEW_WATCH_TASK       0x005bed92u
 #define ADDR_WATCH_TASK_FNS     0x00bfb1b0u
@@ -1690,7 +1803,7 @@ static void __cdecl limit_seq_task(void)
    hit[turn]: the targets a follow-up actually hit (a beam goes on only from an enemy it hit);
    next: the attack to queue after the turn being worked out, once one of its hits lands (-1 none) */
 static struct { int turns, played, next; WORD targets[1 + FOLLOW_CHAIN_MAX], hit[1 + FOLLOW_CHAIN_MAX], worked[1 + FOLLOW_CHAIN_MAX]; } follow_play[3];
-static struct { int count, next, waiting; BYTE target[10], source[10]; short started[10]; } split_job;
+static struct { int count, next, waiting; BYTE target[BATTLE_ACTORS], source[BATTLE_ACTORS]; short started[BATTLE_ACTORS]; } split_job;   /* (stage 6) 15 */
 
 static void __cdecl split_job_task(void)
 {
@@ -1724,7 +1837,7 @@ static void __cdecl split_job_task(void)
            gives the pan, and FUN_005bfff3 takes THREE numbers (0x20, the pan, sound 0x1a3). With two
            the sound number was whatever lay on the stack: the crash at 00745696. */
         ((void (__cdecl *)(int, int, int))0x005bfff3u)(0x20, ((int (__cdecl *)(DWORD))0x005c00c5u)(
-            0x00be12deu + source * ACTOR_EFFECT_STRIDE), 0x1a3);
+            BAT(A1, 0x00be12deu) + source * ACTOR_EFFECT_STRIDE), 0x1a3);
     }
     while (split_job.next < split_job.count && split_job.source[split_job.next] == source) {
         short slot = ((short (__cdecl *)(DWORD))FN_NEW_WATCH_TASK)(FN_BEAM_TASK);
@@ -1749,16 +1862,18 @@ static void __cdecl split_job_task(void)
 
 static int start_split_from(unsigned sources, unsigned targets)
 {
-    BYTE from[10], target[10], chosen[10];
-    int n = 0, count = 0, i, k;
+    BYTE from[BATTLE_ACTORS], target[BATTLE_ACTORS], chosen[BATTLE_ACTORS];  /* (stage 6) as the loops below */
+    int n = 0, count = 0, i, k, end = battle_limits_actor_end();   /* (stage 6) 10, or the battle's actors (at most 15) */
 
-    for (i = 0; i < 10; i++)
+    if (end > BATTLE_ACTORS)
+        end = BATTLE_ACTORS;
+    for (i = 0; i < end; i++)
         if (sources & (1u << i))
             from[n++] = (BYTE)i;
     if (!n || !targets)
         return 0;
     /* each target's source: the sources in turn, never the target itself */
-    for (i = 0; i < 10; i++) {
+    for (i = 0; i < end; i++) {
         if (!(targets & (1u << i)))
             continue;
         chosen[count] = 0xff;           /* no other source: from where the last beams started */
@@ -1792,7 +1907,7 @@ static int start_split_from(unsigned sources, unsigned targets)
 }
 
 /* `animation_all`, per actor: the two effect numbers of the extended spell last set up for it */
-static struct { BYTE set, single, all; } cast_animation[10];
+static struct { BYTE set, single, all; } cast_animation[BATTLE_ACTORS];  /* (stage 6) 15 */
 
 /* Effect copies (`animation = 0x100` and up; see "Effect copies", after the spell file code): the copy
    each actor's action wants, noted at its set-up, and the effect step that loads it */
@@ -1813,8 +1928,9 @@ static void __cdecl summon_effect_hook(int actor_arg)
 {
     int actor = (BYTE)actor_arg;
 
+    battle_limits_effect_step(actor, own_show_running);     /* (more enemies, stage 5a) the guard: nothing unless `on` with 7+ rows */
     camera_clock_effect_step(actor);    /* (only under an engine = ff8 camera with clock = action; nothing otherwise) */
-    if (actor < 10 && cast_animation[actor].set &&
+    if (actor < battle_limits_actor_cap() && cast_animation[actor].set &&    /* (stage 6) an index guard: the capacity */
         *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + actor * ACTOR_EFFECT_STRIDE) == 2) {
         /* `animation_all` was chosen at set-up from the targets asked for; the game trims them afterwards
            (FUN_005dc390 and the rest, see follow_play). The targets the cast really had are the record's
@@ -1872,28 +1988,30 @@ static void __cdecl summon_effect_hook(int actor_arg)
         limit_seq.frame = 0;
         limit_seq.hit = -1;
         if (visual_watch_on) {
-            /* (visual children) made at slot VISUAL_WATCH_FLOOR or above, so that every task of its `visual` steps is
+            /* (visual children) made at the watch's floor or above (VISUAL_WATCH_FLOOR; (stage 6) 11-15 in a battle of
+               actors 10-14, set at the limit's set-up), so that every task of its `visual` steps is
                above the floor too (FUN_005bec50 takes the first free slot at or after the running index 00bf23b8, at
                005bec7f-005bec8c): the index is put up for this call alone, and only when there is such a free slot
                (with none FUN_005bec50 calls four empty routines and gives -1) */
             short run = *(const short *)ADDR_EFFECT_TASK_INDEX;
-            int k = run < VISUAL_WATCH_FLOOR ? VISUAL_WATCH_FLOOR : run;
+            int floor = visual_watch.floor < VISUAL_WATCH_FLOOR ? VISUAL_WATCH_FLOOR : visual_watch.floor;
+            int k = run < floor ? floor : run;
 
             while (k < 100 && ((const DWORD *)ADDR_EFFECT_TASK_FNS)[k])
                 k++;
             if (k < 100) {
-                *(short *)ADDR_EFFECT_TASK_INDEX = (short)(run < VISUAL_WATCH_FLOOR ? VISUAL_WATCH_FLOOR : run);
+                *(short *)ADDR_EFFECT_TASK_INDEX = (short)(run < floor ? floor : run);
                 limit_seq.task_slot = ((short (__cdecl *)(DWORD))0x005bec50u)((DWORD)limit_seq_task);
                 *(short *)ADDR_EFFECT_TASK_INDEX = run;
             } else {
                 limit_seq.task_slot = -1;
             }
-            if (limit_seq.task_slot < VISUAL_WATCH_FLOOR || limit_seq.task_slot >= 100 ||
+            if (limit_seq.task_slot < floor || limit_seq.task_slot >= 100 ||
                 ((const DWORD *)ADDR_EFFECT_TASK_FNS)[limit_seq.task_slot] != (DWORD)limit_seq_task) {
                 /* none at 10 or above (or another module's routine gave another): made where the game puts it; the
                    tasks a `visual` step's tasks start below slot 10 are then not followed (their hits are shown) */
                 log_line("limit spell effects: no free slot from %d up in the list of 100 (slot %d): the tasks started by a `visual` step's tasks below it are not followed",
-                         VISUAL_WATCH_FLOOR, limit_seq.task_slot);
+                         floor, limit_seq.task_slot);
                 if (limit_seq.task_slot < 0 || limit_seq.task_slot >= 100 ||
                     ((const DWORD *)ADDR_EFFECT_TASK_FNS)[limit_seq.task_slot] != (DWORD)limit_seq_task)
                     limit_seq.task_slot = ((short (__cdecl *)(DWORD))0x005bec50u)((DWORD)limit_seq_task);
@@ -1938,6 +2056,7 @@ static void __cdecl action_setup_hook(void)
     const BYTE *record = ext_record(id);
     int index = record ? index_reaching(record) : 0;
 
+    battle_limits_action_note(action);  /* (more enemies, stage 2) an action of actor 10+ with no target: one line a battle */
     atb_dex_follow();           /* (an enemy's action reaches no slot_match_hook) */
     spell_bytes_put_back();     /* script_bytes: the last action's lent cast slots go back (its display is over) */
     /* the last action's display is over: an action's clock ends; this actor rests at its home spot */
@@ -1950,7 +2069,7 @@ static void __cdecl action_setup_hook(void)
        or it would wrap this actor's next spell. */
     if (summon_show_actor >= 0 && summon_show_actor == action[ACT_ACTOR])
         summon_show_actor = -1;
-    if (action[ACT_ACTOR] >= 0 && action[ACT_ACTOR] < 10)
+    if (action[ACT_ACTOR] >= 0 && action[ACT_ACTOR] < battle_limits_actor_cap())     /* (stage 6) the capacity */
         cast_animation[action[ACT_ACTOR]].set = 0;
     effect_copy_note(action, -1);       /* no effect copy, unless an extended spell's below names one */
     if (command_way < 0) {
@@ -2028,7 +2147,7 @@ static void __cdecl action_setup_hook(void)
         unsigned targets = (unsigned)action[6] & 0xffff;
 
         if (spell >= 0 && spells[spell].has_animation_all) {
-            if (action[ACT_ACTOR] >= 0 && action[ACT_ACTOR] < 10) {
+            if (action[ACT_ACTOR] >= 0 && action[ACT_ACTOR] < battle_limits_actor_cap()) {    /* (stage 6) the capacity */
                 cast_animation[action[ACT_ACTOR]].single = (BYTE)action[9];
                 cast_animation[action[ACT_ACTOR]].all = spells[spell].animation_all;
                 cast_animation[action[ACT_ACTOR]].set = 1;
@@ -2287,6 +2406,7 @@ STAR_HOOK(star_list_hook, 0x19, FALSE, FALSE)           /* the one-line bar with
 STAR_HOOK(star_detail_small_hook, 0x0d, TRUE, TRUE)
 STAR_HOOK(star_list_small_hook, 0x0d, TRUE, FALSE)
 
+static BYTE blim_code_want(DWORD at, BYTE stock);  /* (more enemies) the byte a check of the game's code expects now (battle_limits_dll.inc) */
 static BOOL patch_call(DWORD site, DWORD expected_target, void *new_target);
 static BOOL patch_call_chained(DWORD site, DWORD expected_target, void *new_target, DWORD *next);
 
@@ -5927,10 +6047,40 @@ static void spoils_entry(int id, int count)
     }
 }
 
+/* The four entries of `list` (0099e2f0) given: the box's and this mod's IDs by the DLL, the rest by the game's routine
+   (spoils_next). (More enemies, stage 2) Also the drops past the battle's 4, put into the list four at a time. */
+static void spoils_give(WORD *list)
+{
+    WORD taken[SPOILS_ENTRIES];
+    int i, ours = 0, boxed = 0;
+
+    if (box_live)
+        boxed = box_spoils_pick(list);      /* (the box, stage B3) the entries below 0x180 that go by R1-R3 (gear; a thing the list has no row for): kept from the game's routine as the entries of 0x180 and up are; 0 with the box LOCKED */
+    for (i = 0; i < SPOILS_ENTRIES; i++) {
+        /* LIMITS-TRANSLATE: a "catalogue number -> game ID" translation of list[i * 3] goes HERE, before the
+           ID is looked at (it covers what is added to the stock; the win screen has shown the list already). */
+        taken[i] = list[i * 3 + 2];
+        if (taken[i] && list[i * 3] != 0xffff && ((short)list[i * 3] >= ID_READ_AS_MATERIA || (boxed & 1 << i))) {
+            list[i * 3 + 2] = 0;        /* not for the game's routine: it skips an entry that was not taken */
+            ours |= 1 << i;
+        }
+    }
+    ((void (__cdecl *)(void))spoils_next)();
+    for (i = 0; i < SPOILS_ENTRIES; i++) {
+        if (!(ours & 1 << i))
+            continue;
+        list[i * 3 + 2] = taken[i];
+        if (boxed & 1 << i)
+            box_spoils_entry((short)list[i * 3], (short)list[i * 3 + 1]);
+        else
+        spoils_entry((short)list[i * 3], (short)list[i * 3 + 1]);
+    }
+}
+
 static void __cdecl spoils_hook(void)
 {
-    WORD *list = (WORD *)ADDR_SPOILS, taken[SPOILS_ENTRIES];
-    int i, ours = 0, lent = 0, boxed = 0;
+    WORD *list = (WORD *)ADDR_SPOILS;
+    int i, lent = 0;
 
     wide_sync("the spoils of a battle");    /* (the wide list, the switch) the guard and the picture; nothing unless the switch is on */
     if (test_drop_count && !test_drop_used) {
@@ -5958,30 +6108,11 @@ static void __cdecl spoils_hook(void)
         if (lent)
             test_drop_used = 1;         /* used up only if something found a place: otherwise it waits for the next battle won */
     }
-    if (box_live)
-        boxed = box_spoils_pick(list);      /* (the box, stage B3) the entries below 0x180 that go by R1-R3 (gear; a thing the list has no row for): kept from the game's routine as the entries of 0x180 and up are; 0 with the box LOCKED */
-    for (i = 0; i < SPOILS_ENTRIES; i++) {
-        /* LIMITS-TRANSLATE: a "catalogue number -> game ID" translation of list[i * 3] goes HERE, before the
-           ID is looked at (it covers what is added to the stock; the win screen has shown the list already). */
-        taken[i] = list[i * 3 + 2];
-        if (taken[i] && list[i * 3] != 0xffff && ((short)list[i * 3] >= ID_READ_AS_MATERIA || (boxed & 1 << i))) {
-            list[i * 3 + 2] = 0;        /* not for the game's routine: it skips an entry that was not taken */
-            ours |= 1 << i;
-        }
-    }
-    ((void (__cdecl *)(void))spoils_next)();
-    for (i = 0; i < SPOILS_ENTRIES; i++) {
-        if (!(ours & 1 << i))
-            continue;
-        list[i * 3 + 2] = taken[i];
-        if (boxed & 1 << i)
-            box_spoils_entry((short)list[i * 3], (short)list[i * 3 + 1]);
-        else
-        spoils_entry((short)list[i * 3], (short)list[i * 3 + 1]);
-    }
+    spoils_give(list);
     for (i = 0; i < SPOILS_ENTRIES; i++)
         if (lent & 1 << i)
             list[i * 3] = 0xffff, list[i * 3 + 2] = 0;      /* the testing aid's entries: given once */
+    battle_limits_spoils_extras(spoils_give, list);     /* (more enemies, stage 2) the drops past the 4: nothing unless `on` kept one */
     wide_sync("the spoils of a battle (taken)");    /* (the wide list, the switch) the game's routine added the drops to the list in place: the picture after them */
 }
 
@@ -6130,6 +6261,15 @@ static DWORD test_stitm_give(DWORD argument)
     return (DWORD)number | (DWORD)quantity << 16;
 }
 
+/* (item sort by type) the block "ITEM SORT BY TYPE" after the wide list's sites: the readers' keys, the place table, the comparer */
+static void type_sort_install(void);
+static void rebuild_type_places(const char *moment);
+static void type_anchor_clear_file(int file);
+static void type_anchor_take(int number, int anchor);
+static BOOL type_sort_key_is(const char *key, const char *key_end);
+static const char *type_sort_key(int number, BOOL game_own, int *anchor, int *which, const char *key, const char *key_end,
+                                 const char *value, const char *end);
+
 /* The tables and the two hooks, once, after the kernel's tables are the DLL's. Each call must be where
    the exe has it (the bytes after it are checked); whoever it goes to now is called from the hook. */
 static void install_limit_safety(void)
@@ -6140,6 +6280,7 @@ static void install_limit_safety(void)
     if (InterlockedExchange(&limit_safety_installed, 1))
         return;
     move_limit_safety_tables();
+    type_sort_install();        /* (item sort by type) Arrange > Type's comparer: its own compare, write and read-back, apart from the tables above */
     if (!bytes_are(SITE_SPOILS - 3, spoils_before, sizeof spoils_before) || !bytes_are(SITE_SPOILS + 5, spoils_after, sizeof spoils_after))
         log_line("spoils hook: the code around %08lx is not the game's: NOT hooked; a dropped item ID of 384 and more gives materia, as before", SITE_SPOILS);
     else if (!patch_call_chained(SITE_SPOILS, FN_SPOILS, spoils_hook, &spoils_next))
@@ -11064,7 +11205,7 @@ static const char *direct_mode_name(const char *full)
    `enemies = on` in the game file (read at start-up only; off by default). A battle model's files have
    four-letter names in the battle archive: the first two letters name the model, (model number) / 26 and
    % 26 as 'a'..'z' (FUN_005e2460: ENEMY365.DAT -> OB..), the last two the part (aa skeleton, ab, ac..
-   textures, da animations, the rest the parts). The models 365-369 (letters ob-of) are a POOL: a pool
+   textures, da animations, the rest the parts). The models 365-375 (letters ob-ol) are a POOL: a pool
    number assigned to a folder has its files served from
        SpellExtConfig\enemies\<folder>\model\<the last two letters>
    whoever asks for them: the driver (FFNx reads a battle model's files itself, by fopen, through its own
@@ -11078,7 +11219,13 @@ static const char *direct_mode_name(const char *full)
 #define ENEMIES_FILE_NAME       "FF7_SpellExt_Enemies.ini"
 #define ENEMIES_FOLDER_NAME     "enemies"
 #define ENEMIES_POOL_FIRST      365         /* ENEMY365.DAT: letters ob */
-#define ENEMIES_POOL_COUNT      5           /* 365-369: ob, oc, od, oe, of (below the game's 376-entry model tables) */
+/* (more types, stage 2a) the pool was 5 (365-369): now the eleven numbers below the game's 376-entry model tables (005e18bc,
+   005e18cf, 005e18f3 read them by number with no bound), one for each type of an 11-type battle */
+#define ENEMIES_POOL_COUNT      11          /* 365-375: ob .. ol (below the game's 376-entry model tables) */
+/* (more types, review M1) the [models] testing aid serves its numbers in EVERY battle, so it keeps 365-369: 370-375 (og-ol) are
+   also battle stages 0-5's files (005e2460 numbers STAGEnn 370 + nn), and `372 = x` would build every battle on stage 2 from x.
+   A DLL scene's battle uses 370-375 only where en_build allows it (not on the stage of the same letters) */
+#define ENEMIES_MODELS_KEY_COUNT 5          /* [models]: 365-369, ob-of */
 #define ENEMIES_NAME_MAX        31          /* a folder name: letters, digits, _ and - */
 #define ENEMIES_SERVED_LOG_MAX  200
 #define ENEMIES_MISSING_LOG_MAX 100
@@ -11216,7 +11363,7 @@ static int enemies_models_entry(const char *key, const char *key_end, const char
         for (; c < key_end && *c >= '0' && *c <= '9' && digits < 9; c++, digits++)
             number = number * 10 + (DWORD)(*c - '0');
     }
-    if (!digits || c != key_end || number < ENEMIES_POOL_FIRST || number >= ENEMIES_POOL_FIRST + ENEMIES_POOL_COUNT) {
+    if (!digits || c != key_end || number < ENEMIES_POOL_FIRST || number >= ENEMIES_POOL_FIRST + ENEMIES_MODELS_KEY_COUNT) {
         *fault = "the key must be a model number of the pool, 365 to 369";
         return -1;
     }
@@ -11875,7 +12022,8 @@ static DWORD big_hit_amount(int target, WORD shown)
 static DWORD enemy_hp_limit = 9999;     /* as set by load_game_settings */
 
 /* TESTING AID `test_party_damage = N` (game file): every hit of a party member's action (the acting
-   actor, battle slot 0-2, whoever sits there) that takes HP from an enemy (4-9) takes exactly N, held to
+   actor, battle slot 0-2, whoever sits there) that takes HP from an enemy (4-9; (more enemies, stage 2) to the
+   battle's last enemy under more_enemies = on: battle_limits_last_enemy) takes exactly N, held to
    the enemy damage limit. Put in at the same point as fixed_damage, after it, so it is after the game's
    formula, its critical, element (double, half, absorb) and clamp, and before the game's own "cannot be
    hurt" check (which still makes it 0) and the HP change, the pop-up's number and the drain. Left as
@@ -11887,10 +12035,10 @@ static DWORD enemy_hp_limit = 9999;     /* as set by load_game_settings */
 static DWORD test_party_damage;      /* 0: off; set by load_game_settings */
 
 /* The hit's amount with the testing aid applied: `amount` unchanged unless the hit is one it changes. */
-static int test_party_damage_amount(DWORD wanted, DWORD limit, int actor, int target, DWORD miss_flags,
+static int test_party_damage_amount(DWORD wanted, DWORD limit, int actor, int target, int last, DWORD miss_flags,
                                     DWORD result_flags, int amount)
 {
-    if (!wanted || actor < 0 || actor > 2 || target < 4 || target > 9 || (miss_flags & 3) || (result_flags & 5) ||
+    if (!wanted || actor < 0 || actor > 2 || target < 4 || target > last || (miss_flags & 3) || (result_flags & 5) ||
         amount < 1)
         return amount;
     if (wanted > limit)
@@ -11936,7 +12084,7 @@ static int __cdecl fixed_damage_hook(int target)
     command_potency_hit(action, target);    /* (new commands, stage 5) an item command's potency: before the testing aid */
     if (test_party_damage)
         action[0x85] = test_party_damage_amount(test_party_damage, enemy_hp_limit, action[ACT_ACTOR], target,
-                                                (DWORD)action[0x86], (DWORD)action[0x88], action[0x85]);
+                                                battle_limits_last_enemy(), (DWORD)action[0x86], (DWORD)action[0x88], action[0x85]);
     return ((int (__cdecl *)(int))FN_HIT_IMMUNE_CHECK)(target);
 }
 
@@ -11947,7 +12095,7 @@ static void state_landed_after(const DWORD *before);    /* ... and whether a sta
 static void __cdecl hit_target_hook(int attacker, int target)
 {
     const int *action;
-    DWORD before[10];
+    DWORD before[BATTLE_ACTORS];        /* (stage 6) as state_landed_before's loop (STATE_DEX_ACTORS) */
     BOOL counting = state_landed_before(before);
     int spell_results = spell_battle_mp_before();   /* (battle_mp, spells) where this hit's result will be; -1: no step */
 
@@ -11976,7 +12124,7 @@ static void __cdecl hit_target_hook(int attacker, int target)
         big_hit_next = (big_hit_next + 1) % BIG_HIT_NOTES;
     }
     if (attacker >= 0 && attacker < 3 && follow_play[attacker].turns > 0 && action[10] == 0x14 &&
-        action[0xb] < 0x80 && follow_play[attacker].turns <= 1 + FOLLOW_CHAIN_MAX && action[0x82] >= 0 && action[0x82] < 10)
+        action[0xb] < 0x80 && follow_play[attacker].turns <= 1 + FOLLOW_CHAIN_MAX && action[0x82] >= 0 && action[0x82] < battle_limits_actor_end())
         follow_play[attacker].worked[follow_play[attacker].turns - 1] |= (WORD)(1 << action[0x82]);     /* hit or missed: it has a result to show */
     if (!(action[0x86] & 1) && attacker >= 0 && attacker < 3 && follow_play[attacker].turns > 0 && action[10] == 0x14 &&
         action[0xb] < 0x80 && follow_play[attacker].turns <= 1 + FOLLOW_CHAIN_MAX) {
@@ -11984,7 +12132,7 @@ static void __cdecl hit_target_hook(int attacker, int target)
            one is asked for: additional effect 0x1a, which queues it in the action's last phase */
         int *writable = *(int **)ADDR_ACTION_PTR;
 
-        if (action[0x82] >= 0 && action[0x82] < 10)
+        if (action[0x82] >= 0 && action[0x82] < battle_limits_actor_end())     /* (stage 6) 10, or the battle's actors */
             follow_play[attacker].hit[follow_play[attacker].turns - 1] |= (WORD)(1 << action[0x82]);
         if (follow_play[attacker].next >= 0) {
             writable[0x2f] = 0x1a;
@@ -12011,9 +12159,11 @@ static void __cdecl hit_target_hook(int attacker, int target)
    crash can be traced to its enemies without the game still being open. */
 #define FN_LOAD_SCENE           0x005d1050u
 static const DWORD load_scene_sites[] = { 0x00437f0d, 0x004382be };
-#define ADDR_SCENE_ENEMY_IDS    0x009a8748u
-#define ADDR_SCENE_FORMATION    0x009a8794u
-#define ADDR_SCENE_ENEMIES      0x009a8e9cu
+static BOOL enemies_load_by_next;           /* (more enemies, stage 3) this load came through 004382be (a `next`) */
+static DWORD enemies_load_next_from;        /* ... from this battle */
+#define ADDR_SCENE_ENEMY_IDS    MT(T1, 0x009a8748u)  /* (more types, stage 1) moved with `moved` / `on` */
+#define ADDR_SCENE_FORMATION    BAT(E1, 0x009a8794u)
+#define ADDR_SCENE_ENEMIES      MT(T2, 0x009a8e9cu)  /* (more types, stage 1) */
 #define ADDR_ACTOR_STATE        0x009ab0dcu  /* 0x68 per actor: status dword; HP at +0x2c, max HP +0x30, MP word +0x28 */
 static LONG battles_logged, last_battle = -1;
 
@@ -12056,30 +12206,35 @@ static void sur_back_hit_end(const int *action, int begun, DWORD saved);
 static void describe_battle(const char *prefix)
 {
     const WORD *ids = (const WORD *)ADDR_SCENE_ENEMY_IDS;
-    char names[3][34], rows[64], scene[64], folders[3][40];
-    int i, n = 0;
+    char names[34], rows[96], scene[64], folders[40], enemies[11 * 120];   /* (stage 6) rows: 11 x " -32768" = 77 */
+    int i, n = 0, e = 0, count = battle_limits_actor_end() - 4;       /* (stage 6) the battle's rows: 6, or 7-11 */
+    int types = mt_model_slots > MT_MODEL_SLOTS_GAME ? 11 : 3;      /* (more types, stage 2a) the moved tables hold 11 types */
+    BOOL dll;
 
-    if (last_battle < 0 || IsBadReadPtr(ids, 8) || IsBadReadPtr((const void *)ADDR_SCENE_ENEMIES, 3 * 0xb8))
+    if (last_battle < 0 || IsBadReadPtr(ids, 2 * types) || IsBadReadPtr((const void *)ADDR_SCENE_ENEMIES, (UINT_PTR)types * 0xb8))
         return;
-    for (i = 0; i < 3; i++) {
-        lstrcpyA(names[i], "-");
-        if (ids[i] != 0xffff)
-            game_text(names[i], (const BYTE *)ADDR_SCENE_ENEMIES + i * 0xb8, sizeof names[i]);
-    }
     rows[0] = 0;
-    for (i = 0; i < 6; i++)
+    for (i = 0; i < count && i < ENEMY_ROWS; i++)
         n += wsprintfA(rows + n, " %d", (int)*(const short *)(ADDR_SCENE_FORMATION + i * 0x10));
-    if (enemies_live && last_battle >= 1024 && enemies_describe(last_battle, scene, 0, folders[0]) &&
-        enemies_describe(last_battle, NULL, 1, folders[1]) && enemies_describe(last_battle, NULL, 2, folders[2])) {
+    dll = enemies_live && last_battle >= 1024 && enemies_describe(last_battle, scene, 0, folders);
+    /* the first three always (as before: 65535 '-' for none); (more types, stage 2a) types 4-11 when the battle has them */
+    for (i = 0; i < types && (i < 3 || ids[i] != 0xffff); i++) {
+        lstrcpyA(names, "-");
+        if (ids[i] != 0xffff)
+            game_text(names, (const BYTE *)ADDR_SCENE_ENEMIES + i * 0xb8, sizeof names);
+        folders[0] = 0;
+        if (dll)
+            enemies_describe(last_battle, NULL, i, folders);
+        e += wsprintfA(enemies + e, "%s%u '%s'%s", i ? ", " : "", ids[i], names, folders);
+    }
+    if (dll) {
         /* (enemies) a DLL scene's battle: its scene's name and each enemy's folder */
-        log_line("%sbattle %ld (%s, formation %ld): enemies %u '%s'%s, %u '%s'%s, %u '%s'%s; rows hold%s; party %d %d %d",
-                 prefix, last_battle, scene, last_battle & 3, ids[0], names[0], folders[0], ids[1], names[1], folders[1],
-                 ids[2], names[2], folders[2], rows, ((const BYTE *)ADDR_PARTY)[0], ((const BYTE *)ADDR_PARTY)[1], ((const BYTE *)ADDR_PARTY)[2]);
+        log_line("%sbattle %ld (%s, formation %ld): enemies %s; rows hold%s; party %d %d %d",
+                 prefix, last_battle, scene, last_battle & 3, enemies, rows, ((const BYTE *)ADDR_PARTY)[0], ((const BYTE *)ADDR_PARTY)[1], ((const BYTE *)ADDR_PARTY)[2]);
         return;
     }
-    log_line("%sbattle %ld (scene %ld, formation %ld): enemies %u '%s', %u '%s', %u '%s'; rows hold%s; party %d %d %d",
-             prefix, last_battle, last_battle >> 2, last_battle & 3, ids[0], names[0], ids[1], names[1], ids[2], names[2],
-             rows, ((const BYTE *)ADDR_PARTY)[0], ((const BYTE *)ADDR_PARTY)[1], ((const BYTE *)ADDR_PARTY)[2]);
+    log_line("%sbattle %ld (scene %ld, formation %ld): enemies %s; rows hold%s; party %d %d %d",
+             prefix, last_battle, last_battle >> 2, last_battle & 3, enemies, rows, ((const BYTE *)ADDR_PARTY)[0], ((const BYTE *)ADDR_PARTY)[1], ((const BYTE *)ADDR_PARTY)[2]);
 }
 
 static void follow_esui_battle_avatars(void);
@@ -12087,15 +12242,24 @@ static void follow_esui_battle_avatars(void);
 static void __cdecl load_scene_hook(DWORD number, void *callback)
 {
     follow_esui_battle_avatars();       /* a mod's patches may arrive after the kernel was loaded */
+    if (!*(const DWORD *)0x00c069bcu && (DWORD)__builtin_return_address(0) == load_scene_sites[1] + 5)
+        battle_limits_next_load((DWORD)last_battle, number);    /* (more enemies, stage 5e) a `next`'s load (004382be): only under `on` */
+    if (!*(const DWORD *)0x00c069bcu)
+        battle_limits_scene_load_begin();   /* (more enemies, stage 2) a load begins: E1's rows 6-10 0xff (only under `on`) */
     if (!*(const DWORD *)0x00c069bcu)
         surrounded_new_load();          /* (surrounded) a load begins (the loader's state 0): nothing armed until written */
     if (!*(const DWORD *)0x00c069bcu)
         stage_release("a new battle loads");    /* (stage model) a served stage given back before any other is set up */
     if (!*(const DWORD *)0x00c069bcu && !*(const DWORD *)0x009adfd8u)
         stage_move_release("a new battle loads");   /* (stage section) not at a `next`'s load (its 3D data made): the move goes on */
-    if (enemies_live && number >= 1024 && number <= 16383)
+    if (enemies_live && number >= 1024 && number <= 16383) {
+        /* (more enemies, stage 3) which call: 004382be is the next formation's set-up (004381d5); a formation of 7-11
+           rows is refused as a `next` (enemies_env -> en_build) */
+        enemies_load_by_next = (DWORD)__builtin_return_address(0) == load_scene_sites[1] + 5;
+        enemies_load_next_from = (DWORD)last_battle;
         enemies_load_scene(number, callback);   /* (enemies) a DLL scene: its stand-in loaded, then written over */
-    else if (number >= 1020) {
+        enemies_load_by_next = FALSE;
+    } else if (number >= 1020) {
         /* (enemies) scene 255 or past 4095, or with enemies = off any scene past 254 (a field's BATTLE with a DLL
            scene's number): FUN_005d14a9 would read past scene.bin's table */
         if (!*(const DWORD *)0x00c069bcu && InterlockedIncrement(&battles_logged) <= 400)
@@ -12123,7 +12287,7 @@ static void describe_battle_state(DWORD eip)
     int a, n;
 
     describe_battle("CRASH: last ");
-    for (a = 0; a < 10; a++) {
+    for (a = 0; a < battle_limits_actor_end(); a++) {     /* (stage 6) 10, or the battle's actors (the records grow in place under `on`) */
         const BYTE *state = (const BYTE *)ADDR_ACTOR_STATE + a * 0x68;
 
         if (IsBadReadPtr(state, 0x68) || !*(const DWORD *)(state + 0x30))
@@ -12134,11 +12298,13 @@ static void describe_battle_state(DWORD eip)
     if (action && !IsBadReadPtr(action, 0x40))
         log_line("CRASH: action block at %08lx: actor %d, command %x, queued %d, attack ID %d, script %d, number %x, command type %x; +8 = %08lx",
                  (DWORD)action, action[0], action[3], action[4], action[0xb], action[8], action[9], action[10], (DWORD)action[2]);
-    /* the AI script interpreter (FUN_005d7fe4 and its helpers) uses the same block as its workspace */
-    if (eip >= 0x005d7fe4u && eip < 0x005d9600u && script && !IsBadReadPtr(script, 24)) {
+    /* the AI script interpreter (FUN_005d7fe4 and its helpers) uses the same block as its workspace; (more enemies,
+       stage 3) so does its DLL copy under more_enemies = on (running, or a game routine it called) */
+    if (((eip >= 0x005d7fe4u && eip < 0x005d9600u) || battle_limits_ai_inside()) && script && !IsBadReadPtr(script, 24)) {
         for (a = 0, n = 0; a < 24; a++)
             n += wsprintfA(line + n, " %02x", script[a]);
-        log_line("CRASH: inside the AI script interpreter; script at %08lx:%s", (DWORD)script, line);
+        log_line("CRASH: inside the AI script interpreter%s; script at %08lx:%s",
+                 battle_limits_ai_inside() ? " (this DLL's 16-wide copy, or a routine it called)" : "", (DWORD)script, line);
     }
     if (!IsBadReadPtr((const void *)eip, 12)) {
         for (a = 0, n = 0; a < 12; a++)
@@ -12247,13 +12413,15 @@ static BOOL patch_call_chained(DWORD site, DWORD expected_target, void *new_targ
     return TRUE;
 }
 
-/* Are the `count` bytes at `address` the ones given? */
+/* Are the `count` bytes at `address` the ones given? (more enemies) Where more_enemies has moved a battle table, a
+   given byte that is the exe's own in a field it rewrote counts as that field's new byte (blim_code_want): so a check
+   of the game's code still finds it the game's after the move; anything else is compared as given. */
 static BOOL bytes_are(DWORD address, const BYTE *bytes, int count)
 {
     int i;
 
     for (i = 0; i < count; i++)
-        if (((const BYTE *)address)[i] != bytes[i])
+        if (((const BYTE *)address)[i] != blim_code_want(address + (DWORD)i, bytes[i]))
             return FALSE;
     return TRUE;
 }
@@ -13575,17 +13743,27 @@ static int native_clock_step(struct native_clock *k, int paused, int group_ok, i
 #define NFX_AT_TARGET           0
 #define NFX_AT_CASTER           1
 #define NFX_AT_CENTRE           2            /* (centre anchor) one draw in the middle of the cast's targets (native_centre_place) */
-#define NFX_CENTRE_PASS         10           /* the draw loops' pass after the ten actors': an at=centre line's one draw */
+#define NFX_CENTRE_PASS         (nfx_actors_end())          /* the draw loops' pass after the actors' (10 by default; (stage 6) 11-15 in a battle of actors 10-14): an at=centre line's one draw */
 #define NFX_AT_SCREEN           3            /* (screen anchor) one draw a frame at a place in the camera's own space (x right,
                                                 y down, z away): the current matrix written directly, no bone, no camera read */
-#define NFX_SCREEN_PASS         11           /* the draw loops' pass after the centre's: an at=screen line's one draw */
+#define NFX_SCREEN_PASS         (nfx_actors_end() + 1)      /* the draw loops' pass after the centre's (11 by default): an at=screen line's one draw */
 #define NFX_SCREEN_MAX          32767        /* at=screen: x and y -32767..32767, z 1..32767 (an item's ranges are shorts) */
 #define NFX_AT_ARENA            4            /* (arena anchor) one draw a frame at a fixed place in the battle's world: x, y, z from
                                                 the world's origin, the point the formation lays the party (FUN_0042ae73, its
                                                 tables at 007c2298 / 007c23b0) and the enemies (FUN_0042b8d2, the scene's rows)
                                                 out around; the world's own axes for every cast (FF8 keeps its
                                                 shower so, whoever casts: native_arena_place); no bone, no target */
-#define NFX_ARENA_PASS          12           /* the draw loops' pass after the screen's: an at=arena line's one draw */
+#define NFX_ARENA_PASS          (nfx_actors_end() + 2)      /* the draw loops' pass after the screen's (12 by default): an at=arena line's one draw */
+/* (more enemies, stage 6) The actor passes are 0 .. nfx_actor_end - 1: 10 (the default, and every caller that never sets
+   it: the Effect Editor's, the FF8 importer's), or up to NFX_ACTORS_MOST in a battle of actors 10-14 (the DLL sets it from
+   the battle at each entry: nfx_actor_end_now). The three passes after the actors follow it: 10 / 11 / 12 by default. */
+#define NFX_ACTORS_GAME         10           /* actors 0-9 */
+#define NFX_ACTORS_MOST         15           /* actors 0-14: the most; an out[] or st[] of a caller that may set more holds this many */
+static int nfx_actor_end = NFX_ACTORS_GAME;
+static int nfx_actors_end(void)              /* nfx_actor_end, held to NFX_ACTORS_GAME .. NFX_ACTORS_MOST */
+{
+    return nfx_actor_end < NFX_ACTORS_GAME ? NFX_ACTORS_GAME : nfx_actor_end > NFX_ACTORS_MOST ? NFX_ACTORS_MOST : nfx_actor_end;
+}
 #define NFX_ARENA_MAX           32767        /* at=arena: x, y and z -32767..32767 (a sprite's place is three shorts) */
 #define NFX_G_BONE              0x01         /* an item's `given`: bone= was given (refused with at=screen) */
 #define NFX_G_Z                 0x02         /* z= was given (a sprite: only with at=screen, where it is the depth) */
@@ -15785,7 +15963,7 @@ static int nfx_pass_turn(const struct nfx_item *it, int t, int mask, int caster)
         return t == NFX_SCREEN_PASS ? 0 : -1;
     if (it->at == NFX_AT_CENTRE)
         return t == NFX_CENTRE_PASS ? 0 : -1;
-    if (t < 0 || t >= 10)
+    if (t < 0 || t >= nfx_actors_end())     /* (stage 6) the actors' passes */
         return -1;
     if (it->at == NFX_AT_CASTER)
         return t == caster ? 0 : -1;
@@ -15805,13 +15983,14 @@ static int nfx_hits_due(const struct nfx_item *items, int count, int f, int mask
 
     for (i = 0; i < count; i++)
         if (items[i].kind == NFX_HIT)
-            for (t = 0; t < 10; t++)
+            for (t = 0; t < nfx_actors_end(); t++)     /* (stage 6) */
                 if ((mask >> t & 1) && !((done | due) >> t & 1) && items[i].from + nfx_ordinal(mask, t) * items[i].each == f)
                     due |= 1 << t;
     return due;
 }
 
-/* The sounds a sound line plays at frame f: the actors each is panned on (as a mask), into out; how many. */
+/* The sounds a sound line plays at frame f: the actors each is panned on (as a mask), into out; how many ((stage 6) out
+   holds nfx_actor_end entries: NFX_ACTORS_MOST in a caller that sets it). */
 static int nfx_sound_masks(const struct nfx_item *it, int f, int mask, int caster, int *out)
 {
     int t, n = 0;
@@ -15823,7 +16002,7 @@ static int nfx_sound_masks(const struct nfx_item *it, int f, int mask, int caste
             out[n++] = it->at == NFX_AT_CASTER ? 1 << caster : mask;
         return n;
     }
-    for (t = 0; t < 10; t++)
+    for (t = 0; t < nfx_actors_end(); t++)     /* (stage 6) */
         if ((mask >> t & 1) && it->from + nfx_ordinal(mask, t) * it->each == f)
             out[n++] = 1 << t;
     return n;
@@ -15948,13 +16127,14 @@ static int nfx_back_at(const struct nfx_item *items, int count, int f, int rgb[3
     return on;
 }
 
-/* (stage fx 3) Is actor t (0-9) one of `who`, for the cast by `caster` (0-9) on the targets `mask`? The sides are the
-   party (0-2) and the enemies (4-9); actor 3 (the summons' and effects' own slot) is never anyone's. */
+/* (stage fx 3) Is actor t (0-9; (stage 6) 0 .. nfx_actor_end - 1) one of `who`, for the cast by `caster` on the targets
+   `mask`? The sides are the party (0-2) and the enemies (4 up); actor 3 (the summons' and effects' own slot) is never
+   anyone's. */
 static int nfx_who_has(int who, int caster, int mask, int t)
 {
     int side = t < 3, caster_side = caster < 3;
 
-    if (t < 0 || t > 9 || t == 3)
+    if (t < 0 || t >= nfx_actors_end() || t == 3)     /* (stage 6) */
         return 0;
     switch (who) {
     case NFX_WHO_CASTER:    return t == caster;
@@ -16001,11 +16181,12 @@ static int nfx_turn_units(struct nfx_wide v, int from, int to, int f)
     d %= 360 * span;
     return d * 512 / (45 * span);
 }
-static void nfx_actors_at(const struct nfx_item *items, int count, int f, int caster, int mask, struct nfx_actor_state st[10])
+/* (stage 6) st holds nfx_actor_end entries (10 by default; NFX_ACTORS_MOST in a caller that sets it). */
+static void nfx_actors_at(const struct nfx_item *items, int count, int f, int caster, int mask, struct nfx_actor_state *st)
 {
     int i, t;
 
-    for (t = 0; t < 10; t++) {
+    for (t = 0; t < nfx_actors_end(); t++) {     /* (stage 6) */
         st[t].hide = st[t].hide_target = st[t].look_on = st[t].amount = st[t].tint_on = st[t].r = st[t].g = st[t].b = 0;
         st[t].move = st[t].turn = st[t].move_target = 0;     /* (actor move) */
         st[t].d[0] = st[t].d[1] = st[t].d[2] = st[t].u[0] = st[t].u[1] = st[t].u[2] = 0;
@@ -16015,7 +16196,7 @@ static void nfx_actors_at(const struct nfx_item *items, int count, int f, int ca
 
         if (it->kind != NFX_ACTORS || f < it->from || f > it->to)
             continue;
-        for (t = 0; t < 10; t++) {
+        for (t = 0; t < nfx_actors_end(); t++) {     /* (stage 6) */
             if (!nfx_who_has(it->page.a, caster, mask, t))
                 continue;
             if (it->entry & NFX_ACTORS_HIDE) {
@@ -17512,11 +17693,11 @@ static int effect_natives_usable;       /* usable native effects (`play =`): not
 static int effect_limits_usable;        /* (limit effects) usable game limit effects (`limit =`): in neither count */
 static LONG effect_preload_live, effect_logs;
 static DWORD effect_preload_next = FN_EFFECT_PRELOAD;
-static struct { short single, several, now; } effect_copy_cast[10];    /* copy indexes per actor, -1 none */
+static struct { short single, several, now; } effect_copy_cast[BATTLE_ACTORS];    /* copy indexes per actor, -1 none ((stage 6) 15) */
 /* Stage 6a: an enemy's attack noted at its set-up for a native effect (enemies_attack_note), with the command type and
    the record's effect byte the note left; native_effect_step plays it at that type and byte only. Cleared at every
    set-up (effect_copy_note) and battle start. */
-static struct { BYTE on, type, number; } enemy_native[10];
+static struct { BYTE on, type, number; } enemy_native[BATTLE_ACTORS];  /* (stage 6) 15 */
 static int effect_pending_base = -1, effect_pending_set;  /* a preload still running in the game's thread with a copy's names */
 static int effect_swapped_base = -1;    /* the base whose list holds a copy's names now */
 
@@ -17711,7 +17892,7 @@ static struct effect_base *effect_for_actor(int actor, BOOL step, int *set)
     int number;
 
     *set = -1;
-    if (!effect_preload_live || !effect_copies_usable || actor >= 10 ||
+    if (!effect_preload_live || !effect_copies_usable || actor >= battle_limits_actor_cap() ||    /* (stage 6) the capacity */
         *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + actor * ACTOR_EFFECT_STRIDE) != 2)
         return NULL;
     number = *(const BYTE *)(ADDR_ACTOR_NUMBER + actor * ACTOR_EFFECT_STRIDE);
@@ -17890,7 +18071,7 @@ static void effect_copy_note(int *action, int spell)
     int actor = action[ACT_ACTOR], one = -1, several;
     unsigned targets = (unsigned)action[6] & 0xffff;
 
-    if (actor < 0 || actor >= 10)
+    if (actor < 0 || actor >= battle_limits_actor_cap())     /* (stage 6) an index guard: the capacity */
         return;
     effect_copy_cast[actor].single = effect_copy_cast[actor].several = effect_copy_cast[actor].now = -1;
     enemy_native[actor].on = 0;
@@ -17920,7 +18101,7 @@ static void effect_copies_battle_start(void)
     effect_pending_base = -1;
     for (i = 0; i < EFFECT_BASE_COUNT; i++)
         effect_bases[i].loaded_value = 0;
-    for (i = 0; i < 10; i++) {
+    for (i = 0; i < BATTLE_ACTORS; i++) {       /* (stage 6) the whole arrays */
         effect_copy_cast[i].single = effect_copy_cast[i].several = effect_copy_cast[i].now = -1;
         enemy_native[i].on = 0;
     }
@@ -18411,11 +18592,11 @@ static void effect_copies_install(void)
 #define ADDR_NATIVE_TASK_FNS    0x00bf2858u  /* the list of 100's routines, 0 = free */
 #define ADDR_NATIVE_TASK_INDEX  0x00bf23b8u  /* short: the task being run */
 #define ADDR_NATIVE_STEP_FLAG   0x00bf23bcu  /* byte: FUN_00427c22 sets it to 0 first thing (00427c3b: c6 05 bc 23 bf 00 00) */
-#define ADDR_NATIVE_MODEL       0x00be1d20u  /* per actor: its battle model, 0 = none */
-#define ADDR_NATIVE_BONES       0x00be1188u  /* per actor, short: its bones */
-#define ADDR_NATIVE_HEIGHT      0x00be118au  /* per actor, short: its model's height (Fire: -height) */
-#define ADDR_NATIVE_PLACE_X     0x00be12deu  /* per actor, short: its place x (the model's +0x24 when drawn: 0042f3e8) */
-#define ADDR_NATIVE_PLACE_Z     0x00be12e2u  /* per actor, short: its place z (the model's +0x2c); its y (00be12e0) is not
+#define ADDR_NATIVE_MODEL       BAT(A1, 0x00be1d20u)  /* per actor: its battle model, 0 = none */
+#define ADDR_NATIVE_BONES       BAT(A1, 0x00be1188u)  /* per actor, short: its bones */
+#define ADDR_NATIVE_HEIGHT      BAT(A1, 0x00be118au)  /* per actor, short: its model's height (Fire: -height) */
+#define ADDR_NATIVE_PLACE_X     BAT(A1, 0x00be12deu)  /* per actor, short: its place x (the model's +0x24 when drawn: 0042f3e8) */
+#define ADDR_NATIVE_PLACE_Z     BAT(A1, 0x00be12e2u)  /* per actor, short: its place z (the model's +0x2c); its y (00be12e0) is not
                                                 read: the floor is y 0 (the game's shadow, 0042f3e8, at y -4 or -10 always) */
 #define NATIVE_SET_GROUPS       0x10         /* a polygon set's group count (FFNx ff7_polygon_set numgroups) */
 #define NATIVE_SET_HUNDREDS     0x34         /* its p_hundred array, 100 bytes each (hundred_data; FUN_005d1aaa walks it) */
@@ -18481,7 +18662,7 @@ struct native_run {
     int limit_hit;                      /* a limit's step: its hit (NATIVE_HIT_ALL for `all`); NATIVE_HIT_NONE a magic cast */
     DWORD number;
     struct native_clock clock;
-    signed char bones[NFX_ITEMS_MAX][10];   /* bone=random: the place chosen for each target, -1 not yet */
+    signed char bones[NFX_ITEMS_MAX][BATTLE_ACTORS];   /* bone=random: the place chosen for each target, -1 not yet ((stage 6) 15) */
     struct native_loop *loop;           /* (persistent effect) the loop this context draws for; NULL: a cast (native_play) */
 };
 static struct native_run native_play;
@@ -19001,17 +19182,189 @@ static BOOL native_load(int e, int actor)
     return TRUE;
 }
 
-/* The hit for each target of the mask; `limit_hit` the limit's hit they are (show_hit_event_hook), NATIVE_HIT_NONE for
-   a magic cast's. */
-static void native_hits(int mask, int limit_hit)
+/* (more enemies, stage 6) The actors' passes of the native effects' pure code (nfx_actor_end) follow the battle now:
+   10, or 11-15 in a battle of actors 10-14. Set at every entry that reaches them (native_start, native_events, native_draw,
+   native_loop_begin, native_loop_events, stage_fx_actors_step). */
+static void nfx_actor_end_now(void)
 {
-    int t;
+    nfx_actor_end = battle_limits_actor_end();
+}
+
+/* (more enemies, stage 6; plan check M1) Pacing in a battle of actors 10-14. The display-event ring holds 16 and is
+   drained ONE event a frame (0042de61, called once at 0042da31; FUN_005bfadc takes one), and write == read reads as
+   empty: an effect's hits on up to 14 targets at once, with events already pending, would lap it and lose them all.
+   So in such a battle native_hits queues only what the ring has room for (NATIVE_PACE_RING_MOST pending at most, as the
+   guard's BLIM_GUARD_RING_MOST), and keeps the rest, in order, as (mask, hit) pairs; ONE task of this DLL in the list of
+   100 (native_pace_task: the battle waits for it, so no hit outlives its action) queues them as room comes, each pair
+   with its own native_hit_forced, and ends when none is left. With no task slot, or with no room for
+   NATIVE_PACE_STUCK calls, the rest is queued at once, as stage 5e did, with one line. Never in any other battle: there
+   native_hits is 5e's loop exactly. */
+#define NATIVE_PACE_MOST        32           /* (mask, hit) pairs kept at most */
+#define NATIVE_PACE_RING_MOST   15           /* events pending in the ring, these included, at most (16 reads as 0) */
+#define NATIVE_PACE_STUCK       600          /* calls of the task with no room before the rest is queued at once */
+#define NATIVE_PACE_LINES       8            /* its lines a battle */
+static struct {
+    int mask[NATIVE_PACE_MOST], hit[NATIVE_PACE_MOST];
+    int count, stuck, lines, peak;
+    WORD serial;
+    BYTE task;                          /* its task is in the list of 100 */
+    BYTE said;                          /* the first keep of the battle said */
+} native_pace;
+
+static int native_pace_room(void)
+{
+    int room = NATIVE_PACE_RING_MOST - battle_limits_ring_pending();
+
+    return room > 0 ? room : 0;
+}
+
+/* Shows the targets of `*mask` in order while `room` lasts (room < 0: all), each with `limit_hit` forced; the bits
+   shown are taken out of *mask. The room left. */
+static int native_hits_some(int *mask, int limit_hit, int room)
+{
+    int t, end = battle_limits_actor_end();
 
     native_hit_forced = limit_hit;
-    for (t = 0; t < 10; t++)
-        if (mask & (1 << t))
+    for (t = 0; t < end && room != 0; t++)
+        if (*mask & (1 << t)) {
             ((void (__cdecl *)(int))FN_NATIVE_SHOW_HIT)(t);
+            *mask &= ~(1 << t);
+            if (room > 0)
+                room--;
+        }
     native_hit_forced = NATIVE_HIT_NONE;
+    return room;
+}
+
+/* Queues the kept pairs, oldest first, while `room` lasts (room < 0: all of them). */
+static void native_pace_flush(int room)
+{
+    while (native_pace.count > 0 && room != 0) {
+        int k;
+
+        room = native_hits_some(&native_pace.mask[0], native_pace.hit[0], room);
+        if (native_pace.mask[0] & battle_limits_actor_mask())
+            break;                      /* (room is 0) */
+        for (k = 1; k < native_pace.count; k++) {
+            native_pace.mask[k - 1] = native_pace.mask[k];
+            native_pace.hit[k - 1] = native_pace.hit[k];
+        }
+        native_pace.count--;
+    }
+}
+
+static void native_pace_say(const char *what)
+{
+    if (native_pace.lines < NATIVE_PACE_LINES) {
+        native_pace.lines++;
+        log_line("native effects: paced hits (more enemies): %s%s", what,
+                 native_pace.lines == NATIVE_PACE_LINES ? " (no more such lines this battle)" : "");
+    }
+}
+
+/* The pacing task, in the list of 100. */
+static void __cdecl native_pace_task(void)
+{
+    short *task = (short *)(ADDR_NATIVE_TASK_DATA + *(const short *)ADDR_NATIVE_TASK_INDEX * 0x20);
+    int room;
+
+    if (!native_pace.task || (WORD)task[2] != native_pace.serial) {
+        *task = -1;                     /* an older one (a battle start) */
+        return;
+    }
+    room = native_pace_room();
+    if (!room && native_pace.count && ++native_pace.stuck >= NATIVE_PACE_STUCK) {
+        native_pace_say("the ring had no room for 600 calls: the hits kept are queued at once");
+        room = -1;
+    }
+    if (room)
+        native_pace.stuck = 0;
+    native_pace_flush(room);
+    if (!native_pace.count) {
+        native_pace.task = 0;
+        *task = -1;
+    }
+}
+
+/* The targets of `mask` past the ring's room kept for native_pace_task (a battle of actors 10-14 only). */
+static void native_pace_keep(int mask, int limit_hit)
+{
+    short slot;
+
+    if (native_pace.count == NATIVE_PACE_MOST) {
+        native_pace_say("more than 32 sets of hits kept: these are queued at once");
+        native_hits_some(&mask, limit_hit, -1);
+        return;
+    }
+    if (!native_pace.said) {
+        char what[160];
+
+        native_pace.said = 1;
+        wsprintfA(what, "targets %04x kept for the next frames (the ring had %d event(s) pending): shown as it drains, in order (said once a battle)",
+                  mask, battle_limits_ring_pending());
+        native_pace_say(what);
+    }
+    native_pace.mask[native_pace.count] = mask;
+    native_pace.hit[native_pace.count] = limit_hit;
+    native_pace.count++;
+    if (native_pace.count > native_pace.peak)
+        native_pace.peak = native_pace.count;
+    if (native_pace.task)
+        return;
+    {
+        /* (stage 7, review s6 m1) any free slot, not only those at or after the running task's: FUN_005bec50 (and
+           FFNx's replacement) takes the first free slot at or after 00bf23b8 (005bec7f-005bec8c) and writes the index
+           into the new task's word 0 (005beca3-005becaa). The index is put to 0 for this call alone and put back (both
+           runners loop on it); word 0 = 0 is below the visual watch's floor, so the pacing task is never marked. A
+           slot below the running one first runs on the next frame. */
+        short run = *(const short *)ADDR_NATIVE_TASK_INDEX;
+
+        *(short *)ADDR_NATIVE_TASK_INDEX = 0;
+        slot = ((short (__cdecl *)(DWORD))FN_NATIVE_NEW_TASK)((DWORD)native_pace_task);
+        *(short *)ADDR_NATIVE_TASK_INDEX = run;
+    }
+    if (slot < 0 || slot >= 100 || ((const DWORD *)ADDR_NATIVE_TASK_FNS)[slot] != (DWORD)native_pace_task) {
+        native_pace_say("no task slot in the list of 100: the hits kept are queued at once");
+        native_pace_flush(-1);
+        return;
+    }
+    native_pace.serial++;
+    ((short *)(ADDR_NATIVE_TASK_DATA + slot * 0x20))[1] = 0;
+    ((short *)(ADDR_NATIVE_TASK_DATA + slot * 0x20))[2] = (short)native_pace.serial;
+    native_pace.task = 1;
+    native_pace.stuck = 0;
+}
+
+/* A battle starts (native_battle_start): nothing kept is carried over (the lists were emptied). */
+static void native_pace_battle_start(void)
+{
+    if (native_pace.count || native_pace.peak)
+        log_line("native effects: paced hits: %d set(s) kept at most last battle%s", native_pace.peak,
+                 native_pace.count ? "; some still kept as a battle starts: dropped" : "");
+    native_pace.count = native_pace.stuck = native_pace.lines = native_pace.peak = 0;
+    native_pace.task = native_pace.said = 0;
+    native_pace.serial++;
+}
+
+/* The hit for each target of the mask; `limit_hit` the limit's hit they are (show_hit_event_hook), NATIVE_HIT_NONE for
+   a magic cast's. (stage 6) In a battle of actors 10-14, paced (above). */
+static void native_hits(int mask, int limit_hit)
+{
+    if (!battle_limits_big()) {
+        int t;
+
+        native_hit_forced = limit_hit;
+        for (t = 0; t < 10; t++)
+            if (mask & (1 << t))
+                ((void (__cdecl *)(int))FN_NATIVE_SHOW_HIT)(t);
+        native_hit_forced = NATIVE_HIT_NONE;
+        return;
+    }
+    mask &= (int)battle_limits_actor_mask();
+    if (!native_pace.count)             /* (kept ones first: the order stays) */
+        native_hits_some(&mask, limit_hit, native_pace_room());
+    if (mask)
+        native_pace_keep(mask, limit_hit);
 }
 
 /* The sounds and hits of frame f (an advancing call). */
@@ -19019,7 +19372,9 @@ static void native_events(int f)
 {
     const struct nfx_script *s = &nfx_scripts[native_play.effect];
     const struct nfx_item *items = nfx_pool + s->first;
-    int i, n, k, pans[10], due;
+    int i, n, k, pans[BATTLE_ACTORS], due;     /* (stage 6) nfx_sound_masks' out[] */
+
+    nfx_actor_end_now();
 
     for (i = 0; i < s->count; i++)
         for (n = nfx_sound_masks(&items[i], f, native_play.mask, native_play.actor, pans), k = 0; k < n; k++) {
@@ -19048,9 +19403,9 @@ struct native_loop {
     struct nfx_loop_clock clock;
     int hidden, fade, drawn, hidden_frames, said;
     int models;                         /* the cast's targets with a battle model at the hand-over (held: drawn as they were) */
-    short bones[10], height[10];        /* each one's bones and model height then */
-    short held[10][NFX_BONE_MAX + 1][3];    /* its bone places then (FUN_005d2e00), the first min(bones, 50) */
-    short floor[10][2];                 /* its floor place then (00be12de, 00be12e2) */
+    short bones[BATTLE_ACTORS], height[BATTLE_ACTORS];  /* each one's bones and model height then ((stage 6) 15) */
+    short held[BATTLE_ACTORS][NFX_BONE_MAX + 1][3];    /* its bone places then (FUN_005d2e00), the first min(bones, 50) */
+    short floor[BATTLE_ACTORS][2];      /* its floor place then (00be12de, 00be12e2) */
     int centre_held;                    /* 1: centre[] is the targets' centre then (FUN_005bfec9 over `models`) */
     short centre[2], centre_y[NFX_BONE_MAX + 1], centre_height;     /* its x, z; their mean y at each bone; mean height */
     short anchor[2];                    /* loop_at's place (x, z): arena + loop_x / loop_z, or the actors' middle */
@@ -19066,7 +19421,7 @@ static int native_actor_drawn(const struct nfx_item *it, int t, int *bones)
     DWORD base = (DWORD)t * ACTOR_EFFECT_STRIDE;
 
     if (native_now->loop && it->at == NFX_AT_TARGET) {
-        if (t < 0 || t >= 10 || !(native_now->loop->models >> t & 1))
+        if (t < 0 || t >= battle_limits_actor_cap() || !(native_now->loop->models >> t & 1))    /* (stage 6) an index guard */
             return 0;
         *bones = native_now->loop->bones[t];
         return 1;
@@ -19077,7 +19432,7 @@ static int native_actor_drawn(const struct nfx_item *it, int t, int *bones)
 /* (persistent effect) Actor t's model height for a sprite's depth=model (as native_actor_drawn: held for a loop's at=target). */
 static int native_actor_height(const struct nfx_item *it, int t)
 {
-    if (native_now->loop && it->at == NFX_AT_TARGET && t >= 0 && t < 10)
+    if (native_now->loop && it->at == NFX_AT_TARGET && t >= 0 && t < battle_limits_actor_cap())    /* (stage 6) an index guard */
         return native_now->loop->height[t];
     return *(const short *)(ADDR_NATIVE_HEIGHT + (DWORD)t * ACTOR_EFFECT_STRIDE);
 }
@@ -19173,7 +19528,7 @@ static BOOL native_centre_place(const struct nfx_item *it, short *place, int *he
         native_now->centre_said = 1;
         return TRUE;
     }
-    for (t = 0; t < 10; t++) {
+    for (t = 0; t < nfx_actors_end(); t++) {     /* (stage 6) the actors' passes (FUN_005bfec9 is 15 wide under `on`: 005bfefd) */
         DWORD base = (DWORD)t * ACTOR_EFFECT_STRIDE;
         int bones;
 
@@ -19418,6 +19773,8 @@ static void native_draw(DWORD group, int f)
     int pages[NFX_FILES_MAX], i, k, j, t, drawn = 0, last = -1, models = 0, model_last = -1, model_at[3] = { 0, 0, 0 };
     short place[4] = { 0, 0, 0, 0 };
     struct nfx_model_draw shown = { 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, 0, 0, 0, 0, 0, 0 };
+
+    nfx_actor_end_now();                /* (stage 6) the passes, here and in native_draw_models */
 
     for (k = 0; k < s->file_count; k++) {
         DWORD *sheet;
@@ -19691,20 +20048,21 @@ static BOOL native_start(int actor, int c, unsigned shown, int number, int limit
            00be119e (stride 0x1aec) set. (A limit's step: the limit's own effect step ran FUN_00427c22 itself.) */
         *(BYTE *)ADDR_NATIVE_STEP_FLAG = 0;
         if (number == 0x19 && !*(const BYTE *)ADDR_EFFECT_SEVERAL) {
-            *(BYTE *)0x00be119eu = 1;
-            *(BYTE *)0x00be2c8au = 1;
-            *(BYTE *)0x00be4776u = 1;
+            *(BYTE *)BAT(A1, 0x00be119eu) = 1;
+            *(BYTE *)BAT(A1, 0x00be2c8au) = 1;
+            *(BYTE *)BAT(A1, 0x00be4776u) = 1;
         }
     }
     native_loop_end_effect(c, "the effect is cast again: its loop starts afresh after this cast");    /* (persistent effect) */
     native_play.serial = ++native_serial;
+    nfx_actor_end_now();                /* (stage 6) */
     camera_roll_begin(native_play.serial);
     if (!camera_clock_keeps(effect_copies[c].number))  /* (an action's clock under the same camera keeps the player) */
-        camera_ff8_begin(native_play.serial, actor, (int)(shown & 0x3ff), 0);    /* (CAMERA_CLOCK_EFFECT) */
+        camera_ff8_begin(native_play.serial, actor, (int)(shown & battle_limits_actor_mask()), 0);    /* (CAMERA_CLOCK_EFFECT; stage 6) */
     stage_fx_begin(native_play.serial);
     native_play.actor = actor;
     native_play.limit_hit = limit_hit;
-    native_play.mask = (int)(shown & 0x3ff);
+    native_play.mask = (int)(shown & battle_limits_actor_mask());    /* (stage 6) */
     native_play.number = effect_copies[c].number;
     native_play.effect = c;
     native_play.generation = native_generation;
@@ -19717,7 +20075,7 @@ static BOOL native_start(int actor, int c, unsigned shown, int number, int limit
     native_play.morph_said = native_play.morph_bad_said = 0;    /* (fx morph) */
     native_play.clock.frame = native_play.clock.calls = native_play.clock.page = native_play.clock.hit_done = 0;
     for (i = 0; i < nfx_scripts[c].count && i < NFX_ITEMS_MAX; i++)
-        for (t = 0; t < 10; t++)
+        for (t = 0; t < BATTLE_ACTORS; t++)     /* (stage 6) the whole row */
             native_play.bones[i][t] = -1;
     native_random ^= GetTickCount() * 2654435761u + native_serial;
     native_play.running = 1;
@@ -19748,7 +20106,7 @@ static BOOL native_effect_step(int actor_arg)
     int actor = (BYTE)actor_arg, c, number;
     unsigned shown;
 
-    if (!effect_natives_usable || actor >= 10)
+    if (!effect_natives_usable || actor >= battle_limits_actor_cap())     /* (stage 6) an index guard (enemy_native, effect_copy_cast: 15) */
         return FALSE;
     if (enemy_native[actor].on) {
         /* an enemy's attack: magic (type 02) or a scene attack (type 20) whose record's effect byte the note set to a
@@ -19797,7 +20155,7 @@ static BOOL native_limit_step(DWORD number, int actor, unsigned mask, int hit)
                     : !nfx_scripts[c].usable ? "its script was refused when it was read (the log says why)"
                     : actor < 0 || actor >= 3 ? "the limit's actor is not a party member" : NULL;
 
-    mask &= 0x3ff;
+    mask &= battle_limits_actor_mask();     /* (stage 6) */
     if (!why && mask && native_start(actor, c, mask, NATIVE_FROM_LIMIT, hit))
         return TRUE;
     if (native_say())
@@ -19818,6 +20176,7 @@ static void native_battle_start(void)
         log_line("native effect %04lx: still marked running as a battle starts (frame %d): dropped", native_play.number,
                  native_play.clock.frame);
     native_play.running = 0;
+    native_pace_battle_start();     /* (more enemies, stage 6) no kept hit is carried over */
     camera_roll_battle_start();     /* camera stage 0: no roll is carried over */
     camera_ff8_battle_start();      /* camera stage 1: no play is carried over */
     stage_fx_battle_start();        /* stage fx 1: no stage write is carried over */
@@ -19869,8 +20228,8 @@ static void native_battle_start(void)
 #define ADDR_LOOP_EYE           0x00bf2158u  /* 3 shorts: the battle camera's eye (FUN_005c2350; = ADDR_CAMERA_EYE) */
 #define ADDR_LOOP_LIST60_COUNT  0x00be10e8u  /* short: tasks in the list of 60 (for the log) */
 #define ADDR_LOOP_LIST100_COUNT 0x00c05ebcu  /* short: tasks in the list of 100 (movsx word at 005c18e1) */
-#define ADDR_LOOP_SHOWN_STATUS  0x00bf23c0u  /* dword, 0x74 per actor: the statuses the display has shown (= ADDR_SHOWN_STATUS) */
-#define ADDR_LOOP_TICK_STATUS   0x009a8800u  /* dword, 0x10 per actor: their copy FUN_004326bf reads (= ADDR_TICK_STATUS) */
+#define ADDR_LOOP_SHOWN_STATUS  BAT(A2, 0x00bf23c0u)  /* dword, 0x74 per actor: the statuses the display has shown (= ADDR_SHOWN_STATUS) */
+#define ADDR_LOOP_TICK_STATUS   BAT(A6, 0x009a8800u)  /* dword, 0x10 per actor: their copy FUN_004326bf reads (= ADDR_TICK_STATUS) */
 #define FN_LOOP_GAME_SUMMON     0x005c0e4bu  /* the game's summon task (list of 100): 55 8b ec 83 ec 1c */
 static int native_loop_task_on;         /* the loops' task is in the list of 60 */
 static int native_loop_list_state;      /* FUN_005bed92's first bytes: 0 not looked at, 1 as expected, -1 not */
@@ -19988,10 +20347,11 @@ static void native_loop_begin(void)
     l->play.serial = native_play.serial;
     l->play.limit_hit = NATIVE_HIT_NONE;
     l->play.loop = l;
+    nfx_actor_end_now();                /* (stage 6) */
     for (b = 0; b < NFX_ITEMS_MAX; b++)
-        for (t = 0; t < 10; t++)
+        for (t = 0; t < BATTLE_ACTORS; t++)     /* (stage 6) the whole row */
             l->play.bones[b][t] = -1;
-    for (t = 0; t < 10; t++) {
+    for (t = 0; t < nfx_actors_end(); t++) {     /* (stage 6) the actors (l->models: their bits) */
         DWORD base = (DWORD)t * ACTOR_EFFECT_STRIDE;
         int bones;
 
@@ -20017,7 +20377,7 @@ static void native_loop_begin(void)
         else {
             int sx = 0, sz = 0;
 
-            for (t = 0; t < 10; t++)
+            for (t = 0; t < BATTLE_ACTORS; t++)     /* (stage 6) every bit l->models may hold */
                 if (l->models >> t & 1)
                     sx += l->floor[t][0], sz += l->floor[t][1];
             c[0] = (short)nfx_mean(sx, n), c[2] = (short)nfx_mean(sz, n);
@@ -20028,7 +20388,7 @@ static void native_loop_begin(void)
         for (b = 0; b <= NFX_BONE_MAX; b++) {
             int y = 0;
 
-            for (t = 0; t < 10; t++)
+            for (t = 0; t < BATTLE_ACTORS; t++)     /* (stage 6) every bit l->models may hold */
                 if (l->models >> t & 1) {
                     int held = b < l->bones[t] ? b : l->bones[t] - 1;   /* (the bone past a model's last: its last, as native_place) */
 
@@ -20102,10 +20462,11 @@ static void native_loop_events(const struct native_loop *l, int f)
 {
     const struct nfx_script *s = &nfx_scripts[l->effect];
     const struct nfx_item *items = nfx_pool + s->first;
-    int i, n, k, pans[10];
+    int i, n, k, pans[BATTLE_ACTORS];   /* (stage 6) nfx_sound_masks' out[] */
 
     if (!nfx_loop_sounds_due(&effect_copies[l->effect].loop, &l->clock, f, s->length))
         return;
+    nfx_actor_end_now();
     for (i = 0; i < s->count; i++)
         for (n = nfx_sound_masks(&items[i], f, l->play.mask, l->play.actor, pans), k = 0; k < n; k++) {
             int route = nfx_sound_route(&items[i]), pan = ((int (__cdecl *)(int))FN_NATIVE_PAN)(pans[k]);
@@ -20125,7 +20486,7 @@ static void native_loop_step(struct native_loop *l, int paused, int summon, int 
     int actor = l->play.actor, hide, glide, page, drawn = l->play.drawn;
     const char *why;
 
-    if (actor >= 0 && actor < 10)
+    if (actor >= 0 && actor < battle_limits_actor_cap())    /* (stage 6) an index guard (BAT(A2), BAT(A6): moved under `on`) */
         status = *(const DWORD *)(ADDR_LOOP_SHOWN_STATUS + (DWORD)actor * 0x74) | *(const DWORD *)(ADDR_LOOP_TICK_STATUS + (DWORD)actor * 0x10);
     why = l->generation != native_generation ? "the scripts were read again (Re-init)"
         : !group ? "its files were freed (the battle's end)"
@@ -20189,7 +20550,7 @@ static void __cdecl native_loop_task(void)
         found = fns60[i] == FN_SUMMON_END_WATCHER;
     summon = native_loop_summon_shown = nfx_loop_summon(native_loop_summon_shown, found, *(const BYTE *)ADDR_SUMMON_ACTIVE != 0);
     actor = *(const signed char *)ADDR_EFFECT_ACTOR;
-    limit = actor >= 0 && actor < 10 && *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + (DWORD)actor * ACTOR_EFFECT_STRIDE) == 0x14 &&
+    limit = actor >= 0 && actor < battle_limits_actor_cap() && *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + (DWORD)actor * ACTOR_EFFECT_STRIDE) == 0x14 &&
             *(const short *)ADDR_LOOP_LIST100_COUNT > 0;
     for (i = 0; i < NATIVE_LOOPS_MAX; i++)
         if (native_loops[i].on) {
@@ -20845,7 +21206,7 @@ static void move_materia_table(void)
 #define RECORD_NAME             0x10
 #define RECORD_MATERIA          0x40         /* 16 dwords: weapon slots, then armour slots */
 #define ADDR_PHS_MASKS          0x00dc0ddcu  /* two words: locked in the party (field MMBLK / MMBUK), is shown */
-#define ADDR_BATTLE_SLOT_ID     0x009a87f4u  /* character ID of each battle party slot, 0x10 apart */
+#define ADDR_BATTLE_SLOT_ID     BAT(A6, 0x009a87f4u)  /* character ID of each battle party slot, 0x10 apart */
 #define ADDR_GROWTH_TABLE       0x0099ce10u  /* kernel growth records of the nine, 0x38 each */
 #define GROWTH_RECORD_SIZE      0x38
 #define ADDR_BATTLE_MODELS      0x00bf2e10u  /* three pairs of words: model number, party slot */
@@ -23595,13 +23956,13 @@ static void __cdecl archive_name_hook(int patterns, void *table, const char *nam
 #define FORM_LETTERS_SIZE       200          /* open_file_006820d2 gives the callback a 200-byte buffer */
 /* (a refused form ended: form_end_refused) */
 #define ADDR_FORM_SCRIPT_ARGS   0x008fe2acu  /* pointer to the interpreter's command record: +4 the running script, +0xe the a2's operand */
-#define ADDR_FORM_SCRIPT_POS    0x00be11b4u  /* byte, FORM_MODEL_STATE_SIZE per actor: the position in the running script */
+#define ADDR_FORM_SCRIPT_POS    BAT(A1, 0x00be11b4u)  /* byte, FORM_MODEL_STATE_SIZE per actor: the position in the running script */
 #define FORM_MODEL_STATE_SIZE   0x1aec
 #define FORM_OPCODE_RELOAD      0xa2
 #define FORM_OPCODE_FINISHED    0xee
 #define FORM_END_SCRIPT         0x3b         /* FUN_0041fba4 plays the exe's 007c110c for script 0x3b: 00 ee */
 #define ADDR_FORM_END_SCRIPT    0x007c110cu
-#define ADDR_FORM_TIMER_FLAGS   0x009a8b39u  /* byte, 0x44 per actor: bit 8 transformed (FUN_005df95a; FUN_00433bd2 clears it) */
+#define ADDR_FORM_TIMER_FLAGS   BAT(A5, 0x009a8b39u)  /* byte, 0x44 per actor: bit 8 transformed (FUN_005df95a; FUN_00433bd2 clears it) */
 #define FORM_TRANSFORMED        0x08
 #define ADDR_FORM_ACTOR_FLAGS   0x009ab0e0u  /* dword, 0x68 per actor: bit 0x10 AI-controlled */
 #define FORM_AI_CONTROLLED      0x10
@@ -23887,7 +24248,7 @@ static BOOL form_routine_is(DWORD at, const BYTE *bytes, int count)
     if (*(const BYTE *)at == 0xe9)
         return TRUE;
     for (i = 0; i < count; i++)
-        if (((const BYTE *)at)[i] != bytes[i])
+        if (((const BYTE *)at)[i] != blim_code_want(at + (DWORD)i, bytes[i]))
             return FALSE;
     return TRUE;
 }
@@ -23954,7 +24315,7 @@ static void install_form_hooks(BOOL archive_hooked)
         log_line("form hooks: 0 of 2: %s: no form = key is honoured, a revert loads what the game says", off);
         return;
     }
-    for (i = 0; i < (int)sizeof expected && ((const BYTE *)ADDR_FORM_CASE)[i] == expected[i]; i++)
+    for (i = 0; i < (int)sizeof expected && ((const BYTE *)ADDR_FORM_CASE)[i] == blim_code_want(ADDR_FORM_CASE + (DWORD)i, expected[i]); i++)
         ;
     if (i < (int)sizeof expected) {
         form_hooks_state = -1;
@@ -23966,7 +24327,7 @@ static void install_form_hooks(BOOL archive_hooked)
     for (i = 0; i < (int)(sizeof end_code / sizeof end_code[0]); i++) {
         int k;
 
-        for (k = 0; k < end_code[i].count && ((const BYTE *)end_code[i].at)[k] == end_code[i].bytes[k]; k++)
+        for (k = 0; k < end_code[i].count && ((const BYTE *)end_code[i].at)[k] == blim_code_want(end_code[i].at + (DWORD)k, end_code[i].bytes[k]); k++)
             ;
         if (k < end_code[i].count) {
             form_hooks_state = -1;
@@ -25504,7 +25865,8 @@ static void quiet_seat_ai(void)
 #define AI_SECTIONS             16
 #define AI_LOGS                 24           /* lines from the two hooks in a run */
 
-static BOOL battle_start_hooked;             /* install_limit_hooks: battle_start_party_hook is in */
+static BOOL battle_start_hooked;             /* install_limit_hooks: battle_start_party_hook is in, with the new characters' branch */
+static BOOL battle_start_site_in;            /* battle_start_install: the call 00437efd is battle_start_party_hook (whoever put it in) */
 
 /* CHAR AI PURE BEGIN */
 struct char_ai_block {
@@ -29590,6 +29952,13 @@ static void flim_field_read(const char *name, int result, BOOL resumed)
 
 /* ==== FIELD LIMITS END (part 2) ==== */
 
+/* ==== BATTLE LIMITS BEGIN (Breaking Limits, `more_enemies`; tools/work/more_enemies/DESIGN.md r2, stage 1): up to 16
+   actors' tables moved into the DLL, nothing raised yet. The pure engine and the DLL's side are two files the native
+   tests compile as they are (tools/work/more_enemies/stage1/tests). ==== */
+#include "battle_limits_engine.inc"     /* BATTLE LIMITS PURE: the rows (battle_limits_sites.inc, GENERATED), check / apply / undo, the routines */
+#include "battle_limits_dll.inc"        /* the key, the two moments, the DLL's routines, Gameplay Tweaks' In-Battle PHS */
+/* ==== BATTLE LIMITS END ==== */
+
 /* ---- New characters in a shop ----
 
    A shop's BUY window ends in a row of faces: FUN_00719e90(frame) (FUN_0071a2c1 in the half-size
@@ -30598,18 +30967,18 @@ static int __cdecl limit_command_hook(int index, int n)
 #define ADDR_DRAWING_FRAME      0x0090c9f0u  /* what FUN_0066c3bf returns: 0 on a frame that is not drawn */
 #define ADDR_GAME_OBJECT        0x00db2bb8u  /* what FUN_00676578 returns */
 #define ADDR_EFFECTS_PAUSED     0x00dc0e6cu
-#define ADDR_DRAW_LIST          0x009adf38u  /* 10 actors x 16 bytes (FUN_0042952e): [0] not 0 = it is drawn, [3] in which pass */
-#define ADDR_DRAW_HELD          0x009adf10u  /* 10 ints: not 0 = FUN_004297fd has already drawn the actor this frame */
-#define ADDR_ACTOR_MODEL        0x00be1d20u  /* per actor, 0x1aec apart: its battle model, 0 = none */
-#define ADDR_ACTOR_PACK_SHOWN   0x00be2c3cu  /* int: 1 while an animation of the limit's pack is the one shown (FUN_00424b4b) */
-#define ADDR_ACTOR_ANIMATION    0x00be1d1cu  /* int: the animation shown, by its place in its list; -1 = none */
-#define ADDR_ACTOR_FRAME        0x00be1d18u  /* int: the frame of it shown this frame */
-#define ADDR_ACTOR_BONE_COUNT   0x00be1188u  /* short: the bones of its skeleton */
-#define ADDR_ACTOR_WEAPON_HAND  0x00be11a9u  /* byte: bone + 1 (the one Dynamite's stick is held at) */
-#define ADDR_ACTOR_OTHER_HAND   0x00be11aau  /* byte: bone + 1 */
-#define ADDR_ACTOR_BONE_PLACES  0x00be1d24u  /* 50 x 3 floats */
-#define ADDR_ACTOR_CAMERA       0x00be1f7cu  /* 16 floats */
-#define ADDR_ACTOR_BONE_MATRICES 0x00be1fbcu /* 50 x 16 floats */
+#define ADDR_DRAW_LIST          BAT(A13, 0x009adf38u)  /* 10 actors x 16 bytes (FUN_0042952e): [0] not 0 = it is drawn, [3] in which pass */
+#define ADDR_DRAW_HELD          BAT(A12, 0x009adf10u)  /* 10 ints: not 0 = FUN_004297fd has already drawn the actor this frame */
+#define ADDR_ACTOR_MODEL        BAT(A1, 0x00be1d20u)  /* per actor, 0x1aec apart: its battle model, 0 = none */
+#define ADDR_ACTOR_PACK_SHOWN   BAT(A1, 0x00be2c3cu)  /* int: 1 while an animation of the limit's pack is the one shown (FUN_00424b4b) */
+#define ADDR_ACTOR_ANIMATION    BAT(A1, 0x00be1d1cu)  /* int: the animation shown, by its place in its list; -1 = none */
+#define ADDR_ACTOR_FRAME        BAT(A1, 0x00be1d18u)  /* int: the frame of it shown this frame */
+#define ADDR_ACTOR_BONE_COUNT   BAT(A1, 0x00be1188u)  /* short: the bones of its skeleton */
+#define ADDR_ACTOR_WEAPON_HAND  BAT(A1, 0x00be11a9u)  /* byte: bone + 1 (the one Dynamite's stick is held at) */
+#define ADDR_ACTOR_OTHER_HAND   BAT(A1, 0x00be11aau)  /* byte: bone + 1 */
+#define ADDR_ACTOR_BONE_PLACES  BAT(A1, 0x00be1d24u)  /* 50 x 3 floats */
+#define ADDR_ACTOR_CAMERA       BAT(A1, 0x00be1f7cu)  /* 16 floats */
+#define ADDR_ACTOR_BONE_MATRICES BAT(A1, 0x00be1fbcu) /* 50 x 16 floats */
 #define PROP_SLOTS              8            /* different props in one battle */
 #define PROP_BONE_WEAPON_HAND   0xfe
 #define PROP_BONE_OTHER_HAND    0xfd
@@ -30623,7 +30992,7 @@ static int __cdecl limit_command_hook(int index, int n)
 #define FN_ROTATE_Y             0x0067be71u  /* FUN_0067be71: the same about Y */
 #define FN_ROTATE_Z             0x0067beceu  /* FUN_0067bece: the same about Z */
 #define FN_MATRIX_PRODUCT       0x0066cc3bu  /* FUN_0066cc3b(a, b, out): out = a x b, rows and translation (12 floats); out is not a or b */
-#define ADDR_ACTOR_SCRIPT       0x00be117au  /* short: the script of its model the actor is running (FUN_0042d227: the record's) */
+#define ADDR_ACTOR_SCRIPT       BAT(A1, 0x00be117au)  /* short: the script of its model the actor is running (FUN_0042d227: the record's) */
 #define PROP_ANY_ANIMATION      0xff
 #define PROP_TO_END             0xffff
 #define PROP_OFFSET_MAX         5000         /* model units either way (a character stands about 900 high) */
@@ -31459,19 +31828,19 @@ static void state_keys_text(char *out, const struct limit_state *s);   /* the ke
 #define ADDR_BATTLE_DEAD        0x009a88a2u  /* word: the dead, as of the last tick (ADDR_DEAD further down) */
 #define ADDR_ACTOR_REACH        0x009ab12au  /* byte, 0x68 per actor: above 0x0f = out of a short weapon's reach (FUN_005da278) */
 #define ADDR_PARTY_LONG_RANGE   0x00dba4bbu  /* byte, 0x440 per party slot: bit 4 = long range (FUN_005da278) */
-#define ADDR_DISPLAY_RECORDS    0x009aad70u  /* the action's display records, 0x0c each, 0x40 of them (FUN_00436c66) */
+#define ADDR_DISPLAY_RECORDS    BAT(DREC, 0x009aad70u)  /* the action's display records, 0x0c each, 0x40 of them (FUN_00436c66) */
 #define ADDR_DISPLAY_COUNT      0x009aea9cu  /* int: how many are written */
 #define ADDR_PLAYED_RECORD      0x00bf2a38u  /* byte: the display record being played (FUN_0042cbf9) */
 #define ADDR_PLAYED_RESULTS     0x00bfd088u  /* byte: how many results the record being played has (FUN_0042d3cb) */
-#define ADDR_PLAYED_FLAGS       0x00bfcb72u  /* word, 8 bytes per result of that record: its flags; 4 = the target is dead after it */
-#define ADDR_PLAYED_SHEET       0x00bf2a40u  /* 0x0c per result of that record: +0 the amount, +2 its flags, +8 the damage record
+#define ADDR_PLAYED_FLAGS       BAT(PRL_B70, 0x00bfcb72u)  /* word, 8 bytes per result of that record: its flags; 4 = the target is dead after it */
+#define ADDR_PLAYED_SHEET       BAT(PRL_A40, 0x00bf2a40u)  /* 0x0c per result of that record: +0 the amount, +2 its flags, +8 the damage record
                                                 (-1: none), +0x0a the result's number in the action (FUN_0042d3cb, FUN_0042e156) */
 #define ADDR_PLAYED_TARGET      0x00bfcde0u  /* byte: the one target of the record being played; 0x0f when it has several results */
 #define ADDR_PLAYED_FACED       0x00bfb198u  /* byte: the actor a script's fc turns to (the same; 0x0f) */
 #define ADDR_PLAYED_CAMERA      0x00bf2a34u  /* byte: the actor the camera's scripts look at (the same; 0x0f) */
 #define ADDR_PLAYED_SEVERAL     0x00bf2e1cu  /* byte: 0 = one result, 1 = several */
-#define ADDR_ACTION_RESULTS     0x009acb98u  /* the action's results, 0x0c each, 0x80 of them (FUN_00436cb5): +0 target, +1 attacker, +2 reaction */
-#define ADDR_ACTOR_REACTION     0x00be117cu  /* short, per actor (0x1aec): the script its reaction to a result plays */
+#define ADDR_ACTION_RESULTS     BAT(RES, 0x009acb98u)  /* the action's results, 0x0c each, 0x80 of them (FUN_00436cb5): +0 target, +1 attacker, +2 reaction */
+#define ADDR_ACTOR_REACTION     BAT(A1, 0x00be117cu)  /* short, per actor (0x1aec): the script its reaction to a result plays */
 #define ADDR_SHOW_NO_NUMBER     0x00bf23bcu  /* byte: 1 = the script asked for the reaction without the number */
 #define ADDR_EFFECTS_PAUSED     0x00dc0e6cu
 #define ADDR_EFFECT_TASK_DATA   0x00bfb718u  /* the list of 100: 0x20 bytes per task; word 0 = -1 ends it */
@@ -31488,7 +31857,8 @@ static DWORD state_actor_status(int k)
 /* Enemies in the battle that can be aimed at and were alive at the last tick. */
 static unsigned state_enemies_in_battle(void)
 {
-    return (unsigned)(*(const WORD *)ADDR_BATTLE_ACTORS & *(const WORD *)ADDR_BATTLE_TARGETABLE & ~*(const WORD *)ADDR_BATTLE_DEAD) & 0x3f0u;
+    return (unsigned)(*(const WORD *)ADDR_BATTLE_ACTORS & *(const WORD *)ADDR_BATTLE_TARGETABLE & ~*(const WORD *)ADDR_BATTLE_DEAD) &
+           battle_limits_enemy_mask();     /* (stage 6) 0x3f0, or the battle's enemies 4-14 */
 }
 
 static unsigned state_enemies_uncovered(void)
@@ -31534,7 +31904,7 @@ static void state_show_playing(int *actor, int *record, int *results)
     *record = *(const BYTE *)ADDR_PLAYED_RECORD;
     *results = *(const BYTE *)ADDR_PLAYED_RESULTS;
     *actor = *(const signed char *)ADDR_EFFECT_ACTOR;
-    if (*record >= 0x40)
+    if (*record >= battle_limits_display_most())     /* (stage 6) 0x40, or 0x7f in a big battle */
         return;
     r = (const BYTE *)ADDR_DISPLAY_RECORDS + *record * 0x0c;
     if (r[0] != (BYTE)*actor || r[1] != 1)
@@ -31584,7 +31954,7 @@ static short *state_show_queue(int entry, int target)
     short *event = ((short *(__cdecl *)(int))FN_QUEUE_EFFECT_EVENT)(10);
     unsigned number = *(const WORD *)(ADDR_PLAYED_SHEET + entry * 0x0c + 0x0a);
 
-    if (number < 0x80 && target >= 0 && target < 10)
+    if (number < (unsigned)battle_limits_results_entries() && target >= 0 && target < battle_limits_actor_cap())     /* (stage 6) */
         *(short *)(ADDR_ACTOR_REACTION + (DWORD)target * ACTOR_EFFECT_STRIDE) =
             (short)*(const signed char *)(ADDR_ACTION_RESULTS + number * 0x0c + 2);
 
@@ -31628,7 +31998,7 @@ static struct {
     int per_hit;                /* targets of the turn, at the pick */
     int said;                   /* lines written for this limit (EVERY_TARGET_LINES at most) */
     WORD dying;                 /* targets whose killing result has been shown */
-    BYTE shown[EVERY_TARGET_RESULTS];
+    BYTE shown[EVERY_TARGET_RESULTS_MOST];  /* (stage 6) per result of the record: 0x4e followed, 0xff in a big battle */
 } every_target;
 static short every_target_discard[16];  /* an event nobody reads: given back for a show call that shows nothing */
 static BOOL every_target_live;  /* the pick's call is hooked */
@@ -31650,7 +32020,7 @@ static void every_target_arm(int actor, int id, BOOL on)
     every_target.per_hit = 0;
     every_target.said = 0;
     every_target.dying = 0;
-    for (i = 0; i < EVERY_TARGET_RESULTS; i++)
+    for (i = 0; i < EVERY_TARGET_RESULTS_MOST; i++)     /* (stage 6) the whole array */
         every_target.shown[i] = 0;
     if (on && !every_target_live)
         log_line("hits on every target: the hit loop's pick (%08lx) is not hooked: limit %d of actor %d has its hits at random targets",
@@ -31669,9 +32039,10 @@ static int __cdecl every_target_pick_hook(int mask)
     const int *action = current_action();
 
     if (every_target_action(action)) {
-        int n = every_target_count((unsigned)mask & 0x3ffu), hits = action[0x3f];
+        unsigned actors = battle_limits_actor_mask();  /* (stage 6) 0x3ff, or the battle's actors 0-14 */
+        int end = battle_limits_actor_end(), n = every_target_count((unsigned)mask & actors, end), hits = action[0x3f];
 
-        if ((unsigned)mask == ((unsigned)mask & 0x3ffu) && every_target_fits(n, hits)) {
+        if ((unsigned)mask == ((unsigned)mask & actors) && every_target_fits(n, hits, end)) {
             if (every_target.per_hit != n && every_target_line())
                 log_line("hits on every target: limit %d of actor %d: each of its %d hit(s) at all %d target(s) (mask %03x)",
                          every_target.id, every_target.actor, hits, n, (unsigned)mask);
@@ -31712,9 +32083,9 @@ static short *every_target_show(int target)
 {
     int results = *(const BYTE *)ADDR_PLAYED_RESULTS, entry;
 
-    if (target < 0 || target > 9)
+    if (target < 0 || target >= battle_limits_actor_cap())     /* (stage 6) an index guard: the capacity */
         return ((short *(__cdecl *)(int))FN_QUEUE_EFFECT_EVENT)(4);
-    entry = every_target_pick((const BYTE *)ADDR_HIT_TARGETS, results, every_target.shown, target);
+    entry = every_target_pick((const BYTE *)ADDR_HIT_TARGETS, results, every_target.shown, target, battle_limits_record_most());
     if (entry < 0) {
         if (every_target_line())
             log_line("hits on every target: limit %d: no result left to show on target %d (of %d): nothing shown", every_target.id,
@@ -31983,16 +32354,25 @@ static struct {                         /* the "no target" exit this DLL has ask
     char name[STATE_NAME_MAX + 1];
 } state_stop;
 static struct {                         /* the showing of the hits: see SHOWING THE HITS */
-    BYTE marked[3][8];                  /* bit per display record of the actor's action: a turn of several hits */
+    BYTE marked[3][16];                 /* bit per display record of the actor's action: a turn of several hits ((stage 6) 128) */
     BYTE hits[3], gap[3];
     BYTE said[3];
     /* the record being shown */
     short actor, record;                /* -1: none yet */
-    BYTE shown[0x4e];                   /* per result of the record */
+    BYTE shown[0x100];                  /* per result of the record ((stage 6) 0x4e followed, 0xff in a big battle) */
     WORD dying;                         /* targets whose death a shown hit has started */
     short since;                        /* frames since the last hit shown */
     BYTE task;                          /* the DLL's task is in the list */
 } state_show;
+
+/* (more enemies, stage 5a) One of this DLL's own show features is at work: a limit's spell effects (limit_seq), its
+   every-target show, a forced native hit, or a state's show task. The guard for effects not yet widened stays off then
+   (they have their own target > 9 rules: more_enemies stage 6). */
+static int own_show_running(void)
+{
+    return limit_seq.count || every_target_showing() || native_hit_forced != NATIVE_HIT_NONE || state_show.task ||
+           native_pace.count;           /* (stage 6) native hits kept for the ring (a battle of actors 10-14 only) */
+}
 static BOOL state_record_live;
 static BOOL turn_hook_live, state_show_live, state_stop_live;   /* state_show_live: the f7 task's call AND the record's */
 static DWORD turn_targets_next = FN_TURN_TARGETS;   /* what the call went to before this DLL's hook */
@@ -32005,7 +32385,7 @@ static void state_show_forget(void)
     int i, k;
 
     for (i = 0; i < 3; i++) {
-        for (k = 0; k < 8; k++)
+        for (k = 0; k < (int)sizeof state_show.marked[i]; k++)     /* (stage 6) the whole row */
             state_show.marked[i][k] = 0;
         state_show.said[i] = 0;
     }
@@ -32543,7 +32923,7 @@ static unsigned state_turn_candidates(int actor, const int *action)
        another: the game's own rule in FUN_005dc390 (005dc64e), by the mask of the uncovered at 009a8898 */
     if (((unsigned)action[ACT_TARGET_FLAGS] & 0x30) == 0x20)
         mask &= state_enemies_uncovered();
-    for (k = 4; k < 10; k++)
+    for (k = 4; k < battle_limits_actor_end(); k++)     /* (stage 6) the battle's enemies */
         if ((mask & (1u << k)) && ((state_actor_status(k) & 1) || (drops && state_actor_far(k))))
             mask &= ~(1u << k);
     return mask;
@@ -32564,8 +32944,8 @@ static void state_turn_stop(int actor, int *action, struct state_action *note, i
     const BYTE *first;
     char closing[64];
 
-    if (count > 0x40)
-        count = 0x40;
+    if (count > battle_limits_display_most())       /* (stage 6) 0x40, or 0x7f */
+        count = battle_limits_display_most();
     for (i = count - 1; i >= 0 && i >= note->record && to < 0; i--) {
         BYTE *record = state_display_record(i);
 
@@ -32637,7 +33017,7 @@ static void state_turn_aim(int actor, int *action, int turn)
         }
     } else if (turn > 0 && note->retarget && targets && !(targets & 0x0f)) {
         /* every target is an enemy (one aimed at the party's side, by choice or confusion, is never moved) */
-        for (k = 4; k < 10; k++)
+        for (k = 4; k < battle_limits_actor_end(); k++)     /* (stage 6) */
             if ((targets & (1u << k)) && (state_actor_status(k) & 1))
                 dead |= 1u << k;
         if (dead && !(targets & (targets - 1))) {
@@ -32688,7 +33068,7 @@ static void state_turn_aim(int actor, int *action, int turn)
 
             if (!((unsigned)action[ACT_FLAGS] & 0x10) && (((unsigned)action[0x11] & 0x1c00) || action[ACT_COMMAND_TYPE] == 5)
                 && !state_long_range(actor))
-                for (k2 = 4; k2 < 10; k2++)
+                for (k2 = 4; k2 < battle_limits_actor_end(); k2++)     /* (stage 6) */
                     if (state_actor_far(k2))
                         pool &= ~(1u << k2);
             if (!pool)
@@ -32704,7 +33084,7 @@ static void state_turn_aim(int actor, int *action, int turn)
             note->said |= STATE_SAID_NARROW;
             targets = pick;
         }
-        if (!(targets & (targets - 1)) && count < 0x40) {
+        if (!(targets & (targets - 1)) && count < battle_limits_display_most()) {    /* (stage 6) marked[] holds 128 */
             action[ACT_TURN_HITS] = note->hits;         /* the group loop: action[0x2c] = action[0x3f] */
             state_show.marked[actor][count >> 3] |= (BYTE)(1u << (count & 7));  /* this turn's record is the next one written */
         } else {
@@ -33115,8 +33495,8 @@ static void __cdecl state_no_target_hook(int message)
     before = state_display_count();
     ((void (__cdecl *)(int))state_no_target_next)(message);
     count = state_display_count();
-    if (count > 0x40)
-        count = 0x40;
+    if (count > battle_limits_display_most())       /* (stage 6) */
+        count = battle_limits_display_most();
     for (i = before; state_stop.camera && i < count; i++) {
         BYTE *record = state_display_record(i);
 
@@ -33139,14 +33519,15 @@ static BOOL state_show_begin(void)
     int actor, record, results, i;
 
     state_show_playing(&actor, &record, &results);
-    if (actor < 0 || actor > 2 || record < 0 || record >= 0x40 || !(state_show.marked[actor][record >> 3] & (1u << (record & 7))))
+    if (actor < 0 || actor > 2 || record < 0 || record >= battle_limits_display_most() ||    /* (stage 6) 0x40, or 0x7f */
+        !(state_show.marked[actor][record >> 3] & (1u << (record & 7))))
         return FALSE;
-    if (results != state_show.hits[actor] || results > 0x4e)
+    if (results != state_show.hits[actor] || results > battle_limits_record_most())     /* (stage 6) 0x4e, or 0xff */
         return FALSE;                   /* not the record that was noted (or a hit's result could not be written) */
     if (state_show.actor != actor || state_show.record != record) {
         state_show.actor = (short)actor;
         state_show.record = (short)record;
-        for (i = 0; i < 0x4e; i++)
+        for (i = 0; i < (int)sizeof state_show.shown; i++)    /* (stage 6) the whole array */
             state_show.shown[i] = 0;
         state_show.dying = 0;
         state_show.since = 0;
@@ -33168,7 +33549,7 @@ static void __cdecl state_record_loaded_hook(void)
     for (i = 1; i < state_show.hits[state_show.actor]; i++)
         if (state_show_entry_target(i) != target)
             return;
-    if (target >= 4 && target < 10)
+    if (target >= 4 && target < battle_limits_actor_end())     /* (stage 6) an enemy of the battle */
         state_show_one_target(target);
 }
 
@@ -33192,11 +33573,11 @@ static short *state_show_do(int entry)
 
     state_show.shown[entry] = 1;
     state_show.since = 0;
-    if (target >= 0 && target < 10 && (state_show.dying & (1u << target))) {
+    if (target >= 0 && target < battle_limits_actor_cap() && (state_show.dying & (1u << target))) {    /* (stage 6) the capacity */
         state_show_number(entry, target);       /* the target is already dying: no second reaction, no second death */
         return NULL;
     }
-    if (target >= 0 && target < 10 && (state_show_entry_flags(entry) & 4))
+    if (target >= 0 && target < battle_limits_actor_cap() && (state_show_entry_flags(entry) & 4))
         state_show.dying |= (WORD)(1u << target);
     event = state_show_queue(entry, target);
     return event;
@@ -33401,15 +33782,15 @@ static short *__cdecl state_show_event_hook(int type)
 #define ADDR_WATCH_TASK_COUNT   0x00be10e8u  /* short: tasks in the list of 60 */
 #define WATCH_TASKS             60
 #define ADDR_BATTLE_MODE        0x00bfcdfcu  /* byte: FUN_0042d992's switch; 0, 1, 6: no model pass */
-#define ADDR_SHOWN_STATUS       0x00bf23c0u  /* dword, 0x74 per actor: the statuses the display has shown */
-#define ADDR_SHOWN_FLAGS        0x00bf23ccu  /* word, 0x74 per actor: 0x40 = shown by the frog's model, 0x20 = Mini */
-#define ADDR_SHOWN_MODEL        0x00bf23f2u  /* char, 0x74 per actor: the model slot that shows it (its own: the actor's number) */
-#define ADDR_TICK_STATUS        0x009a8800u  /* dword, 0x10 per actor: the copy FUN_004326bf reads (bit 0: the dead idle) */
-#define ADDR_IDLE_SHOWN         0x00bf2df8u  /* char per actor: the idle script the display uses (FUN_0042db05) */
+#define ADDR_SHOWN_STATUS       BAT(A2, 0x00bf23c0u)  /* dword, 0x74 per actor: the statuses the display has shown */
+#define ADDR_SHOWN_FLAGS        BAT(A2, 0x00bf23ccu)  /* word, 0x74 per actor: 0x40 = shown by the frog's model, 0x20 = Mini */
+#define ADDR_SHOWN_MODEL        BAT(A2, 0x00bf23f2u)  /* char, 0x74 per actor: the model slot that shows it (its own: the actor's number) */
+#define ADDR_TICK_STATUS        BAT(A6, 0x009a8800u)  /* dword, 0x10 per actor: the copy FUN_004326bf reads (bit 0: the dead idle) */
+#define ADDR_IDLE_SHOWN         BAT(A9, 0x00bf2df8u)  /* char per actor: the idle script the display uses (FUN_0042db05) */
 #define ADDR_IDLE_BASE          0x009ab0f2u  /* byte, 0x68 per actor: 0; 0x13 Defend, 0x0e victory, 0x0c escaped, 0x0d running */
-#define ADDR_ACTOR_RESTART      0x00be11b6u  /* byte, 0x1aec per actor: bit 0 = start its script afresh (FUN_004254b0) */
-#define ADDR_ACTOR_COLOUR       0x00be11a0u  /* 3 bytes, 0x1aec per actor: FUN_0066335f's three for the body */
-#define ADDR_ACTOR_FADE         0x00be118cu  /* short, 0x1aec per actor: the body's transparency */
+#define ADDR_ACTOR_RESTART      BAT(A1, 0x00be11b6u)  /* byte, 0x1aec per actor: bit 0 = start its script afresh (FUN_004254b0) */
+#define ADDR_ACTOR_COLOUR       BAT(A1, 0x00be11a0u)  /* 3 bytes, 0x1aec per actor: FUN_0066335f's three for the body */
+#define ADDR_ACTOR_FADE         BAT(A1, 0x00be118cu)  /* short, 0x1aec per actor: the body's transparency */
 #define ADDR_ARCHIVE_PATTERNS   0x008ff2f0u  /* the game's table of 0x17 model names (FUN_005e291d's) */
 #define ARCHIVE_PATTERNS        0x17
 #define ADDR_WEAPON_MODEL       0x00dba8a9u  /* byte, 0x440 per party slot (battle record + 0x411): low nibble = the weapon's model */
@@ -34379,12 +34760,15 @@ static void install_pause_log(void)
    record as it is, so where the game's step was already right it writes the same three words again
    (and nothing is logged: a line only when the step changes or the dexterity did).
    Without the key nothing is called and nothing of the game's is written. The key needs the battle-start
-   hook (battle_start_party_hook, put in by install_limit_hooks): without it the key is refused with one
-   line, at its first check (the game file is first read before that hook is put in). */
+   call (00437efd -> battle_start_party_hook): the new characters (install_limit_hooks) or the new commands
+   (load_commands) put it in when they need it; with neither, atb_dex_install puts it in when the key is yes
+   (at start-up, and at a Re-init that turns the key on), and the hook's short branch then takes the snapshot
+   too. With the key no and neither of the two, the call is not touched (as before). A call that is not the
+   game's is refused with patch_call's line; the key then says once, at its first check, that it is not at work. */
 #define FN_ATB_STEP             0x004339c2u  /* FUN_004339c2(actor): its time-gauge step from its dexterity */
 #define ADDR_ACTOR_INDEX        0x009ab0e4u  /* byte, 0x68 per actor: ff = nobody in that place */
 #define ADDR_ACTOR_DEXTERITY    0x009ab0f0u  /* byte, 0x68 per actor: the battle dexterity (AI 40a0) */
-#define ADDR_ACTOR_TIMERS       0x009a8b10u  /* 0x44 per actor: word +2 the step, word +4 the gauge */
+#define ADDR_ACTOR_TIMERS       BAT(A5, 0x009a8b10u)  /* 0x44 per actor: word +2 the step, word +4 the gauge */
 #define ATB_DEX_LINES_MAX       8            /* log lines a battle */
 static int atb_follows_dex;                  /* the key: 0 no (default), 1 yes */
 static int atb_dex_checked;                  /* this battle: 0 not yet, 1 the routine is the game's, -1 it is not */
@@ -34392,6 +34776,7 @@ static BYTE atb_dex_kept[3];                 /* each party slot's dexterity when
 static WORD atb_dex_step[3];                 /* and its step word as last seen (+2 of its timer block) */
 static int atb_dex_lines;
 static int atb_dex_refused_said;             /* the line "needs the battle-start hook", once a session */
+static BOOL battle_start_install(void);        /* ("New commands": the battle-start call, put in once for whoever needs it) */
 
 /* battle_start_party_hook, after the game's FUN_005cf650 has made the party's battle records and
    before its own FUN_004339c2 for all ten (in FUN_00437db0): the dexterity the game's steps will be made from.
@@ -34418,7 +34803,7 @@ static void atb_dex_follow(void)
 
     if (!atb_follows_dex)
         return;
-    if (!battle_start_hooked) {
+    if (!battle_start_site_in) {        /* (either branch of battle_start_party_hook takes the snapshot) */
         if (!atb_dex_refused_said) {
             atb_dex_refused_said = 1;
             log_line("atb_follows_dexterity: NOT at work: it needs the battle-start hook (%08lx), which is not in; the steps are the game's own",
@@ -34456,6 +34841,29 @@ static void atb_dex_follow(void)
     }
 }
 
+/* After the game file is read, at start-up (kernel_loader_hook) and at a Re-init (reload_config), each time after
+   load_commands: with the key yes and the battle-start call not yet this DLL's (no new character, no new command), it is
+   put in now (battle_start_install: patch_call checks the bytes e8 -> 005cf650 and refuses with a line otherwise). The
+   hook's short branch then runs the game's FUN_005cf650, commands_battle_start (nothing of the game's written with no
+   live command) and atb_dex_battle_start (this DLL's own bytes). With the key no nothing is done. A refusal is not tried
+   again in the session (one line). Re-init runs from the SpellExt menu (the main menu), never inside a battle, as the
+   new commands' own install there does. */
+static void atb_dex_install(const char *when)
+{
+    static int refused;
+
+    if (!atb_follows_dex || battle_start_site_in || refused)
+        return;
+    if (battle_start_install())
+        log_line("atb_follows_dexterity: the battle-start call %08lx put in for the key (%s; no new character or new command had put it in)",
+                 SITE_BATTLE_START_PARTY, when);
+    else {
+        refused = 1;
+        log_line("atb_follows_dexterity: the battle-start call %08lx could NOT be put in (%s; see the patch line above): the key is not at work; the steps are the game's own",
+                 SITE_BATTLE_START_PARTY, when);
+    }
+}
+
 /* ---- A state's dexterity_per_target -------------------------------------------------------------
    `dexterity_per_target = N` in a [12 state NAME] section: while the state lasts the actor's battle dexterity (byte
    009ab0f0 + actor * 0x68, AI variable 40a0: hit rate, evasion and, with atb_follows_dexterity, the time gauge) is
@@ -34478,7 +34886,8 @@ static void atb_dex_follow(void)
    own stats, the menus or a save.
    No game code is patched for this: two data reads and a byte written, around the existing call at SITE_HIT_TARGET. */
 /* ---- STATE DEXTERITY PURE begin (no game memory, no Windows: its stage's test folder) ---- */
-#define STATE_DEX_ACTORS        10           /* actors 0-9: the bits of the landed mask */
+#define STATE_DEX_ACTORS        15           /* actors 0-14: the bits of the landed mask ((more enemies, stage 6): the DLL
+                                                side notes a target only below the battle's actors, 10 in an ordinary one) */
 
 /* The landed mask's bit for one hit on `target`: the hit did not miss and the target's status gained a bit of
    the action's inflict mask that it did not have before. 0 otherwise. */
@@ -34489,7 +34898,7 @@ static WORD state_dex_landed_bit(int target, DWORD before, DWORD after, DWORD in
     return (WORD)(1u << target);
 }
 
-/* How many targets the mask holds (bits 0-9 only). */
+/* How many targets the mask holds (bits 0-14 only). */
 static int state_dex_count(WORD mask)
 {
     int k, n = 0;
@@ -34523,6 +34932,7 @@ static BYTE state_dex_restore(BYTE now, BYTE written, BYTE base, BYTE added)
     return 1;
 }
 /* ---- STATE DEXTERITY PURE end ---- */
+typedef char state_dex_before_fits[BATTLE_ACTORS >= STATE_DEX_ACTORS ? 1 : -1];  /* (stage 6) hit_target_hook's before[] */
 
 /* hit_target_hook, before the game's FUN_005da5da: for a limit of a party actor whose armed state counts landed
    statuses, the ten status dwords now. FALSE (nothing kept) for anything else. */
@@ -34536,7 +34946,7 @@ static BOOL state_landed_before(DWORD *before)
     actor = action[ACT_ACTOR];
     if (actor < 0 || actor > 2 || !state_run[actor].armed || !state_run[actor].armed_state.dex_per_target)
         return FALSE;
-    for (k = 0; k < STATE_DEX_ACTORS; k++)
+    for (k = 0; k < battle_limits_actor_end() && k < STATE_DEX_ACTORS; k++)  /* (stage 6) before[] holds STATE_DEX_ACTORS */
         before[k] = *(const DWORD *)(ADDR_ACTOR_STATE + (DWORD)k * 0x68);
     return TRUE;
 }
@@ -34549,7 +34959,7 @@ static void state_landed_after(const DWORD *before)
     int actor = action[ACT_ACTOR], target = action[0x82];
     DWORD after;
 
-    if (actor < 0 || actor > 2 || target < 0 || target >= STATE_DEX_ACTORS)
+    if (actor < 0 || actor > 2 || target < 0 || target >= STATE_DEX_ACTORS || target >= battle_limits_actor_end())   /* (stage 6) as before[] was filled */
         return;
     after = *(const DWORD *)(ADDR_ACTOR_STATE + (DWORD)target * 0x68);
     state_run[actor].landed |= state_dex_landed_bit(target, before[target], after, (DWORD)action[0x20], action[0x86] & 1);
@@ -35002,7 +35412,7 @@ static void seat_limits_set(int slot, BOOL battle_start)
     ((void (__cdecl *)(int, int, BYTE *))FN_LIMIT_SLOTS)(party[slot], *(const WORD *)(record + 0x22), battle + 0xac);
     if (*(WORD *)(limit + 8) == 0xff) {
         ((void (__cdecl *)(int))FN_LIMIT_READY)(slot);
-        *(WORD *)(0x009a8b18u + slot * 0x44) &= 0xfffe;
+        *(WORD *)(BAT(A5, 0x009a8b18u) + slot * 0x44) &= 0xfffe;
     }
 }
 
@@ -35012,10 +35422,12 @@ static void __cdecl battle_start_party_hook(void)
     int slot;
 
     if (!battle_start_hooked) {
-        /* (new commands) the call is in for them alone (install_limit_hooks never ran: no new character): the
-           game's routine and their step, nothing else of this hook */
+        /* (new commands, atb_follows_dexterity) the call is in for them alone (install_limit_hooks never ran: no new
+           character): the game's routine, the commands' step and the time gauge's dexterity snapshot (this DLL's own
+           bytes), nothing else of this hook */
         ((void (__cdecl *)(void))FN_BATTLE_START_PARTY)();
         commands_battle_start();
+        atb_dex_battle_start();
         return;
     }
     if (limits_to_copy) {
@@ -35051,7 +35463,7 @@ static void __cdecl battle_start_party_hook(void)
             *(WORD *)(battle + 0x1a) = 0xff00;
             if (!was_full) {
                 ((void (__cdecl *)(int))FN_LIMIT_READY)(slot);
-                *(WORD *)(0x009a8b18u + slot * 0x44) &= 0xfffe;
+                *(WORD *)(BAT(A5, 0x009a8b18u) + slot * 0x44) &= 0xfffe;
             }
             log_line("[test] full_gauge: character %d in slot %d starts with a full limit gauge", party[slot], slot);
         }
@@ -35368,8 +35780,8 @@ static BYTE actor_limit_pack_set[3];
    the character's limits (FUN_005c94d3), and a follow-up attack's from the
    table at 007b76a0. A limit with a script in the limits file has that slot
    of its actor's table pointed at the DLL's copy, when the limit is set up. */
-#define ADDR_ACTOR_MODEL_INDEX  0x00bf23f2u
-#define ADDR_MODEL_POINTERS     0x00bfb2b8u
+#define ADDR_ACTOR_MODEL_INDEX  BAT(A2, 0x00bf23f2u)
+#define ADDR_MODEL_POINTERS     MT(T7, 0x00bfb2b8u)  /* (more types, stage 1) moved with `moved` / `on`: 16 slots, the frog 14 */
 #define ADDR_FOLLOWUP_SCRIPTS   0x007b76a0u  /* 32 bytes: script for ordinary attacks 0x60-0x7f; ff = none */
 #define MODEL_SCRIPT_COUNT      74
 static int limit_script_log_budget = 40;
@@ -35390,7 +35802,7 @@ static DWORD *actor_script_table(int actor)
     int model = *(const signed char *)(ADDR_ACTOR_MODEL_INDEX + actor * 0x74);
     DWORD **holder;
 
-    if (model < 0)
+    if (model < 0 || model >= mt_model_slots)      /* (more types, stage 1) the table's entries: 7, or 16 once moved */
         return NULL;
     holder = *(DWORD ***)(ADDR_MODEL_POINTERS + model * 4);
     return holder && *holder ? (DWORD *)((BYTE *)*holder + 0x68) : NULL;
@@ -35620,7 +36032,7 @@ static const char *spell_script_check(int actor, int slot)
 /* One line per spell and model (the model's script table as drawn now), SPELL_SCRIPT_LOGS a run. */
 static void spell_script_log(int actor, int spell, int slot, int before, const char *why)
 {
-    DWORD table = actor >= 0 && actor < 10 ? (DWORD)actor_script_table(actor) : 0;
+    DWORD table = actor >= 0 && actor < battle_limits_actor_cap() ? (DWORD)actor_script_table(actor) : 0;   /* (stage 6) the capacity */
     char name[32];
     int i;
 
@@ -36630,7 +37042,7 @@ static const char spell_bytes_still_lent[] = "its last cast's script is still le
 static void spell_bytes_log(int actor, int spell, int slot, const struct spell_bytes_entry *e, const char *two,
                             const char *why, int count)
 {
-    DWORD table = actor >= 0 && actor < 10 ? (DWORD)actor_script_table(actor) : 0;
+    DWORD table = actor >= 0 && actor < battle_limits_actor_cap() ? (DWORD)actor_script_table(actor) : 0;   /* (stage 6) the capacity */
     char name[32], model[40], animations[48], codes[24], which[96];
     int i;
 
@@ -36892,11 +37304,12 @@ static void follow_chain_step(int actor, int id)
     if (turn > 0 && turn <= FOLLOW_CHAIN_MAX) {
         /* the targets: every living enemy but, when only one enemy was hit last time, that one (a beam
            does not go from an enemy to itself) */
-        unsigned from = follow_play[actor].hit[turn - 1], living = *(const WORD *)ADDR_LIVING & ~*(const WORD *)ADDR_DEAD & 0x3f0;
+        unsigned from = follow_play[actor].hit[turn - 1],
+                 living = *(const WORD *)ADDR_LIVING & ~*(const WORD *)ADDR_DEAD & battle_limits_enemy_mask();  /* (stage 6) 0x3f0, or 4-14 */
 
         /* (the word of the dead is brought up to date only when the action is over: an enemy this very
            action has killed is still "living" there, and aiming at it wastes the turn; its state says it) */
-        for (k = 4; k < 10; k++)
+        for (k = 4; k < battle_limits_actor_end(); k++)     /* (stage 6) */
             if (*(const DWORD *)(ADDR_ACTOR_STATE + k * 0x68) & 1)
                 living &= ~(1u << k);
         action[0x3b] = (int)((from & (from - 1)) ? living : living & ~from);
@@ -37306,7 +37719,7 @@ static BOOL limit_effect_step(int actor_arg)
     DWORD routine;
     const char *why;
 
-    if (!effect_limits_usable || actor >= 10 || *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + actor * ACTOR_EFFECT_STRIDE) != 2)
+    if (!effect_limits_usable || actor >= battle_limits_actor_cap() || *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + actor * ACTOR_EFFECT_STRIDE) != 2)
         return FALSE;
     shown = *(const WORD *)ADDR_EFFECT_TARGETS;
     /* one target or several from the record's results, as for a copy or a native effect */
@@ -49481,6 +49894,7 @@ struct weapon_draft {
     BYTE name[32], description[96];
     char icon_file[CI_FILE_ROOM];           /* (custom icons) icon = file:NAME; "" none */
     int stance;                             /* (stances) `stance`: the model byte's high digit it gets (0 = none); -1 not given */
+    int sort_anchor, sort_which;            /* (item sort by type) the game's number it follows in Arrange > Type, or -1; which key gave it (1 sort_type, 2 sort_after, 0 none) */
 };
 
 static const struct flag_name equip_flags[] = {
@@ -49660,6 +50074,8 @@ static const char *apply_weapon_key(struct weapon_draft *draft, char *key, char 
     char *p = value, *word_end;
     int i;
 
+    if (type_sort_key_is(key, key_end))       /* (item sort by type) sort_type, sort_after: refused in a section of one of the game's own weapons */
+        return type_sort_key(draft->id, is_kernel_gear_item(0, draft->id), &draft->sort_anchor, &draft->sort_which, key, key_end, value, end);
     if (is_kernel_gear_item(0, draft->id)) {
         /* (kernel overrides) a section of one of the game's own weapons: two keys of a new weapon do not apply */
         if (word_is(key, key_end, "base"))
@@ -49811,6 +50227,7 @@ static void start_weapon_draft(struct weapon_draft *draft, int id, int line)
     draft->name[0] = draft->description[0] = 0xff;
     draft->icon_file[0] = 0;                /* (custom icons) */
     draft->stance = -1;                     /* (stances) */
+    draft->sort_anchor = -1, draft->sort_which = 0;     /* (item sort by type) */
 }
 
 /* ---- (kernel overrides) the kernel's prices and throw tables, kept ---- */
@@ -49936,6 +50353,7 @@ static int finish_wide_weapon(struct weapon_draft *draft)
     g->given = draft->give == 1;
     g->roster_equip = draft->roster_equip;
     g->price = draft->price >= 0 ? (DWORD)draft->price : kernel_price(draft->base + ITEM_ID_WEAPON_BASE);
+    type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
 }
@@ -49980,6 +50398,7 @@ static int finish_weapon(struct weapon_draft *draft)
     i = draft->throw_like >= 0 ? draft->throw_like : draft->base;
     throw_effects[NEW_WEAPON_FIRST + w] = kernel_throw_effect(i);
     throw_models[NEW_WEAPON_FIRST + w] = kernel_throw_model(i);
+    type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
 }
@@ -50093,6 +50512,7 @@ static void load_weapons(void)
     int line_number = 0, errors = 0, loaded = 0, i;
     int kernel_sections = 0, kernel_problems = 0, in_kernel = 0;    /* (kernel overrides) sections [128] to [255], and their lines with problems */
 
+    type_anchor_clear_file(0);      /* (item sort by type) the weapon file's numbers follow nothing until it is read again */
     kernel_prices_restore(ITEM_ID_WEAPON_BASE, WEAPON_COUNT_ORIGINAL);     /* (kernel overrides) the game weapons' prices and throw effects: the kernel's again */
     kernel_throw_restore();
     stance_name_count = 0;      /* (stances) the names as this reading gives them: digits from 0xf again */
@@ -50226,6 +50646,7 @@ struct gear_draft {
     BYTE value[GEAR_RECORD_MAX], is_set[GEAR_RECORD_MAX];
     BYTE name[32], description[96];
     char icon[CI_FILE_ROOM];                /* (custom icons) icon = file:NAME; "" none */
+    int sort_anchor, sort_which;            /* (item sort by type) the game's number it follows in Arrange > Type, or -1; which key gave it (1 sort_type, 2 sort_after, 0 none) */
 };
 
 static const struct { const char *what, *file; int first_id, count, record_size, base_id, base_count; } gear_kinds[3] = {
@@ -50314,6 +50735,9 @@ static const char *apply_gear_key(struct gear_draft *draft, char *key, char *key
     char *p = value, *word_end;
     DWORD n;
 
+    if (type_sort_key_is(key, key_end))       /* (item sort by type) sort_type, sort_after: refused in a section of one of the game's own armour or accessories */
+        return type_sort_key(draft->id, kind != GEAR_ITEM && is_kernel_gear_item(kind + 1, draft->id), &draft->sort_anchor, &draft->sort_which,
+                             key, key_end, value, end);
     if (kind != GEAR_ITEM && is_kernel_gear_item(kind + 1, draft->id)) {
         /* (kernel overrides) a section of one of the game's own pieces: two keys of a new one do not apply */
         if (word_is(key, key_end, "base"))
@@ -50540,6 +50964,7 @@ static int finish_wide_item(struct gear_draft *draft)
     copy_bytes(item_table + draft->id * ITEM_RECORD_SIZE, w->record, ITEM_RECORD_SIZE);
     price_table[draft->id] = w->price;
     w->icon = ci_take(draft->icon, "item", draft->line);       /* (custom icons) */
+    type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
 }
@@ -50573,6 +50998,7 @@ static int finish_wide_gear(struct gear_draft *draft)
     g->roster_equip = draft->roster_equip;
     g->custom_icon = ci_take(draft->icon, gear_kinds[kind].what, draft->line);      /* (custom icons) */
     g->price = draft->price >= 0 ? (DWORD)draft->price : kernel_price(draft->base + gear_kinds[kind].base_id);
+    type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
 }
@@ -50636,6 +51062,7 @@ static int finish_gear(struct gear_draft *draft)
         price_table[draft->id] = draft->price >= 0 ? (DWORD)draft->price
                                                    : kind == GEAR_ITEM ? price_table[draft->base + gear_kinds[kind].base_id]
                                                                        : kernel_price(draft->base + gear_kinds[kind].base_id);
+    type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
 }
@@ -50649,6 +51076,7 @@ static void load_gear_file(int kind)
     int line_number = 0, errors = 0, loaded = 0, i, wide_before = wide_item_count;
     int kernel_sections = 0, kernel_problems = 0, in_kernel = 0;    /* (kernel overrides) sections of the game's own pieces, and their lines with problems */
 
+    type_anchor_clear_file(kind + 1);       /* (item sort by type) this file's numbers follow nothing until it is read again */
     if (kind != GEAR_ITEM)
         kernel_prices_restore(gear_kinds[kind].base_id, GEAR_COUNT_ORIGINAL);     /* (kernel overrides) the game pieces' prices: the kernel's again */
     for (i = 0; i < gear_kinds[kind].count && (kind == GEAR_ITEM || price_first_materia == PRICE_MATERIA_MOVED); i++)
@@ -50667,6 +51095,7 @@ static void load_gear_file(int kind)
     file_end = text + size;
     draft.id = -1;
     draft.kind = kind;
+    draft.sort_anchor = -1, draft.sort_which = 0;       /* (item sort by type) */
     for (line = text; line < file_end; line = end + 1) {
         char *start = line, *stop, *equals;
         const char *problem = NULL;
@@ -50690,6 +51119,7 @@ static void load_gear_file(int kind)
                 loaded += finish_gear(&draft);
             draft.id = -1;
             draft.icon[0] = 0;          /* (custom icons) */
+            draft.sort_anchor = -1, draft.sort_which = 0;       /* (item sort by type) */
             in_kernel = 0;
             if (kind == GEAR_ITEM && parse_number(&p, stop, &id) && p + 1 == stop && *p == ']' && id >= ITEM_COUNT_EXTENDED) {
                 /* (wide items) a number from 512 up: a wide item's, [1024] to [9999], or refused with its reason */
@@ -51532,7 +51962,7 @@ static void load_materia(void)
 #define ADDR_FORMULA_CLASSES    0x008ff068u  /* 16 bytes: a formula class's flags (FUN_005d17c7) */
 #define ADDR_FORMULA_ROUTINES   0x008ff1f8u  /* 32 dwords: the damage formula routines (FUN_005d173f; 0 = none run) */
 #define ADDR_WEAPON_RECORDS     0x009a8e54u  /* 0x18 bytes per party actor: the weapon battle record FUN_005c9c64 reads */
-#define ADDR_SEVENS_RULE        0x009a8b4cu  /* short per actor (0x44 apart): 0x1e61 makes FUN_005c9c64 clear element and status */
+#define ADDR_SEVENS_RULE        BAT(A5, 0x009a8b4cu)  /* short per actor (0x44 apart): 0x1e61 makes FUN_005c9c64 clear element and status */
 #define FN_SET_STATUS_FIELDS    0x005ca766u  /* FUN_005ca766(mode << 6 | chance, mask), cdecl: action[0x20..0x23] */
 #define ADDR_COMMAND_BUILD      0x00c06920u  /* the command list being built: 16 entries of 3 bytes (command, A, B) */
 #define ADDR_COMMAND_BUILD_COUNT 0x00c06974u /* signed byte: its entries (FUN_005cece9 appends here, with no bound) */
@@ -51542,7 +51972,7 @@ static void load_materia(void)
 #define FN_MIME_STORE_BEFORE    0x00436cf2u  /* (its only caller) */
 #define ADDR_COMMAND_BUILD_ACTOR 0x009aea64u /* int: the actor of the action FUN_00435d81 builds (009ae9c8 + 0x9c) */
 #define ADDR_COMMAND_QUEUE_ENTRY 0x009a9884u /* the queue entry being built: byte 0 its priority (00435c89 pushes it) */
-#define ADDR_COMMAND_ACTOR_TURNS 0x009a8b3au /* byte per actor, 0x44 apart: the actor's turn count (the Mime store reads it) */
+#define ADDR_COMMAND_ACTOR_TURNS BAT(A5, 0x009a8b3au) /* byte per actor, 0x44 apart: the actor's turn count (the Mime store reads it) */
 #define ADDR_COMMAND_MIME_ENTRIES 0x009a9addu /* 2 x 8 bytes: turn, actor, command, word [4], word [0x25] (FUN_005ca465 replays) */
 #define ADDR_COMMAND_MIME_VALUES 0x009aad32u /* 2 words: [0x3c] | [0x3e] << 8 */
 /* (stage 5) */
@@ -51722,7 +52152,8 @@ static void load_materia(void)
 #define COMMAND_HP_FROM_MAX     0            /* (hp_cost) `hp_cost_from = max` (the default): of the user's max HP */
 #define COMMAND_HP_FROM_CURRENT 1            /* `hp_cost_from = current`: of its HP when the action is set up */
 #define COMMAND_ACT_QUADRA_TIMES 0x2b        /* (hp_cost) action[0x2b]: the hit loop's repeats left (Quadra Magic; 0 for one) */
-#define COMMAND_DISPLAY_RECORDS_MOST 0x40    /* (hp_cost) an action's display records: FUN_00436c66 stops counting at 0x40 */
+#define COMMAND_DISPLAY_RECORDS_MOST 0x40    /* (hp_cost) an action's display records: FUN_00436c66 stops counting at 0x40
+                                                ((more enemies, stage 6) at 0x7f in a battle of actors 10-14: the caller's `display_most`) */
 enum { COMMAND_HP_IDLE, COMMAND_HP_ARMED, COMMAND_HP_TAKEN };   /* (hp_cost) command_hp_cost_run's states */
 enum { COMMAND_HP_NOTHING, COMMAND_HP_TAKE, COMMAND_HP_LOWERED, COMMAND_HP_STALE, COMMAND_HP_FULL };  /* (hp_cost) command_hp_cost_hit's answers */
 #define COMMAND_MIX_LINES_MOST  1024         /* (mix) the file's mix lines and mix_other entries (the pool command_mix.line) */
@@ -55052,7 +55483,7 @@ static DWORD command_hp_cost_arm(struct command_hp_cost_run *r, const struct new
    no hit (refused, no target, a frog's end): COMMAND_HP_STALE, nothing taken. Anything else (the pass is over: the game
    took the pending HP off at its end): idle, COMMAND_HP_NOTHING. */
 static int command_hp_cost_hit(struct command_hp_cost_run *r, int actor, int command, int display, int turns, int quadra,
-                               DWORD hp, int *pending)
+                               DWORD hp, int *pending, int display_most)
 {
     DWORD ours;
 
@@ -55063,7 +55494,7 @@ static int command_hp_cost_hit(struct command_hp_cost_run *r, int actor, int com
         r->state = COMMAND_HP_IDLE;
         return ours ? COMMAND_HP_STALE : COMMAND_HP_NOTHING;
     }
-    if (r->state == COMMAND_HP_ARMED && display >= COMMAND_DISPLAY_RECORDS_MOST) {
+    if (r->state == COMMAND_HP_ARMED && display >= display_most) {
         r->state = COMMAND_HP_IDLE;
         return COMMAND_HP_FULL;
     }
@@ -55533,7 +55964,7 @@ static void command_quadra_use(int *action);   /* (stage 6) "Support materia", b
    No code of the game is patched: the hit hook is the DLL's existing one; two game words are read, one written. */
 #define ADDR_COMMAND_HP         0x009ab108u  /* (hp_cost) dword + actor * 0x68: HP (FUN_005df0f0 takes a hit's amount from it) */
 #define ADDR_COMMAND_MAX_HP     0x009ab10cu  /* dword + actor * 0x68: max HP */
-#define ADDR_COMMAND_PENDING_HP 0x009a8b3cu  /* (hp_cost) int + actor * 0x44: the pending HP change (positive: taken off); 009a8b40 beside it is the MP one */
+#define ADDR_COMMAND_PENDING_HP BAT(A5, 0x009a8b3cu)  /* (hp_cost) int + actor * 0x44: the pending HP change (positive: taken off); 009a8b40 beside it is the MP one */
 #define COMMAND_HP_FLUSH_SITE   0x005d9e9bu  /* (for the log) in FUN_005d9940: e8 e0 04 00 00, call 005da380 (actor, 0): the pending HP */
 static struct command_hp_cost_run command_hp_run;
 
@@ -55572,7 +56003,7 @@ static void command_hp_cost_after_hit(const int *action)
     hp = *(const DWORD *)(ADDR_COMMAND_HP + (DWORD)actor * 0x68);
     c = command_of(new_commands, r->command);
     way = command_hp_cost_hit(r, action[ACT_ACTOR], action[ACT_COMMAND], *(const int *)ADDR_DISPLAY_COUNT, action[ACT_TURNS],
-                              action[COMMAND_ACT_QUADRA_TIMES], hp, pending);
+                              action[COMMAND_ACT_QUADRA_TIMES], hp, pending, battle_limits_display_most());   /* (stage 6) 0x40, or 0x7f */
     if (way == COMMAND_HP_NOTHING || !c || !command_may_log())
         return;
     if (way == COMMAND_HP_TAKE)
@@ -55583,7 +56014,7 @@ static void command_hp_cost_after_hit(const int *action)
                  r->command, c->label, actor, was, r->ours, hp);
     else if (way == COMMAND_HP_FULL)
         log_line("new command %02x (%s): actor %d: no HP cost taken (the armed %lu): the action's display records are full (%d), so the end of the pass could not be told",
-                 r->command, c->label, actor, r->want, COMMAND_DISPLAY_RECORDS_MOST);
+                 r->command, c->label, actor, r->want, battle_limits_display_most());
     else
         log_line("new command %02x (%s): actor %d's action had no hit: no HP cost taken (the armed %lu)", r->command, c->label, actor, r->want);
 }
@@ -55643,7 +56074,7 @@ static void command_weapon_after(const BYTE *saved, int lent)
     int *action = current_action();
     int actor = action[ACT_ACTOR], command = action[ACT_COMMAND], queued = action[ACT_QUEUED_ID] & 0xffff, way;
     BYTE *record = (BYTE *)(ADDR_WEAPON_RECORDS + (DWORD)(actor >= 0 && actor <= 2 ? actor : 0) * COMMAND_WEAPON_RECORD);
-    BOOL sevens = actor >= 0 && actor < 10 && *(const short *)(ADDR_SEVENS_RULE + (DWORD)actor * 0x44) == 0x1e61;
+    BOOL sevens = actor >= 0 && actor < battle_limits_actor_cap() && *(const short *)(ADDR_SEVENS_RULE + (DWORD)actor * 0x44) == 0x1e61;
     BOOL frog = actor >= 0 && actor <= 2 && (state_actor_status(actor) & 0x800) != 0;   /* (stage 3) as FUN_005c9c64 reads it */
 
     way = command_weapon_setup(action, new_commands, record, saved, lent, sevens, frog, command_status_call);
@@ -55897,8 +56328,8 @@ static BOOL commands_materia_need_guard(void)
 }
 
 /* The battle-start call (00437efd), installed once for whoever needs it first: the new characters
-   (install_limit_hooks, which then sets battle_start_hooked) or the new commands. */
-static BOOL battle_start_site_in;
+   (install_limit_hooks, which then sets battle_start_hooked), the new commands or atb_follows_dexterity
+   (atb_dex_install). battle_start_site_in is declared with battle_start_hooked. */
 
 static BOOL battle_start_install(void)
 {
@@ -58210,12 +58641,13 @@ static void commands_battle_start(void)
    nothing when the action's display records are at their stop (0x40: the flush opens one, as for hp_cost). No code of
    the game is patched: the hit hook is the DLL's existing one; game words read: the action, the target's status, the
    display count, the MP limits; one written: the target's pending MP. An item without the key: nothing is written. */
-#define ADDR_ITEM_PENDING_MP    0x009a8b40u  /* (battle_mp) int + actor * 0x44: the pending MP change (negative: restored); 009a8b3c beside it is the HP one */
+#define ADDR_ITEM_PENDING_MP    BAT(A5, 0x009a8b40u)  /* (battle_mp) int + actor * 0x44: the pending MP change (negative: restored); 009a8b3c beside it is the HP one */
 #define ITEM_MP_FLUSH_SITE      0x005d9eb8u  /* (for the log) in FUN_005d9940: e8 c3 04 00 00, call 005da380 (actor, 1): the pending MP */
 #define ITEM_MP_LINES_MAX       64           /* (battle_mp) the hit lines of one reading of the items file */
 
 /* ---- ITEM BATTLE MP PURE begin (no game memory, no Windows: tools/work/mixed_potion/build/test compiles this block, after the NEW COMMANDS PURE one, alone) ---- */
-#define ITEM_MP_DISPLAY_MOST    0x40         /* an action's display records: FUN_00436c66 stops counting at 0x40 */
+#define ITEM_MP_DISPLAY_MOST    0x40         /* an action's display records: FUN_00436c66 stops counting at 0x40 ((more enemies,
+                                                stage 6) at 0x7f in a battle of actors 10-14: the caller's `display_most`) */
 #define ITEM_ACT_HIT_TARGET     0x82         /* the hit's target, after cover (FUN_005da5da) */
 enum { ITEM_MP_NOTHING, ITEM_MP_GIVEN, ITEM_MP_TAKEN, ITEM_MP_FULL };  /* item_battle_mp_hit's answers */
 
@@ -58226,12 +58658,12 @@ enum { ITEM_MP_NOTHING, ITEM_MP_GIVEN, ITEM_MP_TAKEN, ITEM_MP_FULL };  /* item_b
    restored (action[0x88] bit 0), ITEM_MP_TAKEN (*pending raised by it) when it hurt; ITEM_MP_FULL with the display
    records at their stop (nothing changed). Anything else: ITEM_MP_NOTHING, nothing changed, *amount 0. */
 static int item_battle_mp_hit(const int *action, const struct new_command *commands, int mp, DWORD limit, DWORD status,
-                              int display, int *pending, int *amount)
+                              int display, int *pending, int *amount, int display_most)
 {
     *amount = 0;
     if (mp <= 0 || action[ACT_COMMAND_TYPE] != COMMAND_ITEM || (action[COMMAND_ACT_HIT_MISS] & 1) || (status & 1))
         return ITEM_MP_NOTHING;
-    if (display >= ITEM_MP_DISPLAY_MOST)
+    if (display >= display_most)
         return ITEM_MP_FULL;
     *amount = command_potency_amount(action, commands, mp, limit);
     if (action[COMMAND_ACT_HIT_RESULT] & 1) {
@@ -58286,7 +58718,7 @@ static void item_battle_mp_after_hit(const int *action)
     int target = action[ITEM_ACT_HIT_TARGET], item = action[ACT_ATTACK_ID], mp, way, amount, *pending;
     DWORD limit;
 
-    if (action[ACT_COMMAND_TYPE] != COMMAND_ITEM || target < 0 || target >= 10)
+    if (action[ACT_COMMAND_TYPE] != COMMAND_ITEM || target < 0 || target >= battle_limits_actor_cap())   /* (stage 6) the capacity */
         return;
     mp = item_battle_mp_of(item);
     if (mp <= 0)
@@ -58294,7 +58726,7 @@ static void item_battle_mp_after_hit(const int *action)
     limit = target < 3 ? *(const WORD *)(ADDR_PARTY_MP_LIMIT + (DWORD)target * 0x34) : command_enemy_limit(TRUE);
     pending = (int *)(ADDR_ITEM_PENDING_MP + (DWORD)target * 0x44);
     way = item_battle_mp_hit(action, new_commands, mp, limit, *(const DWORD *)(ADDR_ACTOR_STATE + (DWORD)target * 0x68),
-                             *(const int *)ADDR_DISPLAY_COUNT, pending, &amount);
+                             *(const int *)ADDR_DISPLAY_COUNT, pending, &amount, battle_limits_display_most());
     if (way == ITEM_MP_NOTHING || item_mp_lines > ITEM_MP_LINES_MAX)
         return;
     if (item_mp_lines++ == ITEM_MP_LINES_MAX) {
@@ -58306,7 +58738,7 @@ static void item_battle_mp_after_hit(const int *action)
                  item, mp, action[ACT_ACTOR], target, amount, way == ITEM_MP_GIVEN ? "restored" : "taken (the hit hurt)", *pending);
     else
         log_line("item %d (battle_mp %d): actor %d's hit on actor %d: no MP: the action's display records are full (%d)",
-                 item, mp, action[ACT_ACTOR], target, ITEM_MP_DISPLAY_MOST);
+                 item, mp, action[ACT_ACTOR], target, battle_limits_display_most());
 }
 /* ==== ITEM BATTLE MP END ==== */
 
@@ -58341,7 +58773,8 @@ static void item_battle_mp_after_hit(const int *action)
    the spell table. */
 #define ADDR_RESULT_COUNT       0x009aeaa0u  /* int: the action's results written; FUN_00436cb5 takes entry count, adds 1 below 0x80 */
 #define SPELL_MP_RESULT_SIZE    0x0c         /* a result entry (ADDR_ACTION_RESULTS): +0 target, +1 attacker, +4 flags word */
-#define SPELL_MP_RESULTS_MOST   0x80         /* the count stops there (FUN_00436cb5 then takes entry 0x80 again) */
+#define SPELL_MP_RESULTS_MOST   0x80         /* the count stops there (FUN_00436cb5 then takes entry 0x80 again; (more enemies,
+                                                stage 6) 0xff in a battle of actors 10-14: battle_limits_results_most) */
 #define SITE_HIT_NEW_RESULT     0x005da5dau  /* FUN_005da5da's head: 55 8b ec 83 ec 34, e8 d0 c6 e5 ff (call 00436cb5), 89 45 f4 (kept at [ebp-0xc]) */
 #define FN_NEW_RESULT           0x00436cb5u  /* 55 8b ec 51, a1 a0 ea 9a 00, 6b c0 0c, 05 98 cb 9a 00: entry 009acb98 + count * 0x0c */
 #define SITE_HIT_BOUNCE_FLAG    0x005da9ebu  /* in FUN_005da5da's bounce: 8b 4d f4 66 8b 51 04 80 ca 02 8b 45 f4 66 89 50 04 (flag 2 on that entry) */
@@ -58349,7 +58782,8 @@ static void item_battle_mp_after_hit(const int *action)
 
 /* ---- SPELL BATTLE MP PURE begin (no game memory, no Windows: tools/work/mixed_potion/spells/build/test compiles this block, after the action enum, the parse helpers and COMMAND_MAGIC, alone) ---- */
 #define SPELL_BATTLE_MP_MOST    9999         /* (battle_mp) the key's bound: the items file's */
-#define SPELL_MP_DISPLAY_MOST   0x40         /* an action's display records: FUN_00436c66 stops counting at 0x40 */
+#define SPELL_MP_DISPLAY_MOST   0x40         /* an action's display records: FUN_00436c66 stops counting at 0x40 ((more enemies,
+                                                stage 6) at 0x7f in a battle of actors 10-14: the caller's `display_most`) */
 #define SPELL_MP_HIT_TARGET     0x82         /* action[0x82]: the hit's target, after cover (FUN_005da5da) */
 #define SPELL_MP_HIT_MISS       0x86         /* action[0x86]: bit 0 missed, bit 1 no amount (power 0, or bounced by Reflect) */
 #define SPELL_MP_HIT_RESULT     0x88         /* action[0x88]: bit 0 restored */
@@ -58397,7 +58831,7 @@ static int spell_mp_bounced(const BYTE *entry, int target, int attacker)
    unknown: SPELL_MP_UNSURE (the MP could go to a reflector). Anything else: SPELL_MP_NOTHING. Only GIVEN and TAKEN change
    *pending; *amount is 0 for the others. */
 static int spell_battle_mp_hit(const int *action, int mp, DWORD status, int display, int bounced, int *pending,
-                               int *amount)
+                               int *amount, int display_most)
 {
     BOOL no_amount = (action[SPELL_MP_HIT_MISS] & 2) != 0;
 
@@ -58408,7 +58842,7 @@ static int spell_battle_mp_hit(const int *action, int mp, DWORD status, int disp
         return SPELL_MP_BOUNCED;
     if (no_amount && bounced < 0)
         return SPELL_MP_UNSURE;
-    if (display >= SPELL_MP_DISPLAY_MOST)
+    if (display >= display_most)
         return SPELL_MP_FULL;
     *amount = mp;
     if (!no_amount && !(action[SPELL_MP_HIT_RESULT] & 1)) {
@@ -58471,7 +58905,7 @@ static int spell_battle_mp_before(void)
     if (!action || spell_battle_mp_of(action) <= 0)
         return -1;
     n = *(const int *)ADDR_RESULT_COUNT;
-    return spell_mp_result_ok > 0 && n >= 0 && n <= SPELL_MP_RESULTS_MOST ? n : -2;
+    return spell_mp_result_ok > 0 && n >= 0 && n <= battle_limits_results_most() ? n : -2;    /* (stage 6) 0x80, or 0xff */
 }
 
 /* (battle_mp) hit_target_hook, after the game's FUN_005da5da (and the item's step): a spell's battle_mp into its target's
@@ -58486,14 +58920,14 @@ static void spell_battle_mp_after_hit(const int *action, int attacker, int resul
         return;
     target = action[SPELL_MP_HIT_TARGET];
     mp = spell_battle_mp_of(action);
-    if (mp <= 0 || target < 0 || target >= 10)
+    if (mp <= 0 || target < 0 || target >= battle_limits_actor_cap())     /* (stage 6) the capacity */
         return;
     if (action[SPELL_MP_HIT_MISS] & 2)      /* no amount: a status-only hit, or one Reflect bounced off this target */
         bounced = spell_mp_bounced(results >= 0 ? (const BYTE *)(ADDR_ACTION_RESULTS + (DWORD)results * SPELL_MP_RESULT_SIZE) : NULL,
                                    target, attacker);
     pending = (int *)(ADDR_ITEM_PENDING_MP + (DWORD)target * 0x44);    /* (the item's define: the game's pending MP word) */
     way = spell_battle_mp_hit(action, mp, *(const DWORD *)(ADDR_ACTOR_STATE + (DWORD)target * 0x68),
-                              *(const int *)ADDR_DISPLAY_COUNT, bounced, pending, &amount);
+                              *(const int *)ADDR_DISPLAY_COUNT, bounced, pending, &amount, battle_limits_display_most());
     if (way == SPELL_MP_NOTHING || spell_mp_lines > SPELL_MP_LINES_MAX)
         return;
     if (spell_mp_lines++ == SPELL_MP_LINES_MAX) {
@@ -58517,7 +58951,7 @@ static void spell_battle_mp_after_hit(const int *action, int attacker, int resul
                  : "the result entry is not this hit's");
     else
         log_line("spell %d (battle_mp %d): actor %d's hit%s on actor %d: no MP: the action's display records are full (%d)",
-                 action[ACT_ATTACK_ID], mp, action[ACT_ACTOR], from, target, SPELL_MP_DISPLAY_MOST);
+                 action[ACT_ATTACK_ID], mp, action[ACT_ACTOR], from, target, battle_limits_display_most());
 }
 /* ==== SPELL BATTLE MP END ==== */
 
@@ -59416,7 +59850,7 @@ static void load_shop_file(void)
 #define BL_ADDR_ANGLE_FACTOR    0x007b77f0u  /* float 360.0: the decoder's angle * factor / 4096 */
 #define BL_SITE_BONE_COUNT      0x00424b8au  /* 66 8b 50 10 | 66 89 91 88 11 be 00: mov dx,[eax+0x10] / mov [ecx+00be1188],dx (eax the
                                                 skeleton, ecx actor * 0x1aec; edx and the flags are written again before they are read) */
-#define BL_ADDR_BONE_COUNT      0x00be1188u  /* actor 0's bone count (short, record +0x10); bl_bone_count_stub names it as 0x00be1188 */
+#define BL_ADDR_BONE_COUNT      BAT(A1, 0x00be1188u)  /* actor 0's bone count (short, record +0x10); bl_bone_count_stub writes it as bat_base[BAT_A1] + 0x10 */
 #define BL_COUNT_MOST           49           /* the count the game's readers get at most: bones 0-48, entries 1-49 of its tables */
 #define BL_STR_(x)              #x
 #define BL_STR(x)               BL_STR_(x)
@@ -59426,10 +59860,10 @@ static void load_shop_file(void)
 #define BL_RECORDS_FIRST        0x00691e5eu  /* the record family, checked whole: 00691e5e, 00691e8e, 00691f03, 00692020, 0069210d */
 #define BL_RECORDS_END          0x006921ceu
 #define BL_RECORDS_SUM          0xe1ae5d0du
-#define BL_ADDR_PLACES          0x00be1d24u  /* actor 0's bone places (actor record 00be1178 + 0xbac) */
-#define BL_ADDR_MATRICES        0x00be1fbcu  /* actor 0's bone matrices (+0xe44) */
+#define BL_ADDR_PLACES          BAT(A1, 0x00be1d24u)  /* actor 0's bone places (actor record 00be1178 + 0xbac) */
+#define BL_ADDR_MATRICES        BAT(A1, 0x00be1fbcu)  /* actor 0's bone matrices (+0xe44) */
 #define BL_ACTOR_STRIDE         0x1aecu
-#define BL_ACTORS               10
+#define BL_ACTORS               BATTLE_ACTORS   /* (more enemies, stage 6) the tables' actors; bl_actor_of takes the capacity */
 #define BL_GAME_ENTRIES         50           /* entries of each game table: 0 the root, bone n at n + 1 */
 #define BL_WIDE_ENTRIES         128          /* entries of this block's tables: models of up to 127 bones */
 #define BL_GAME_BONES           48           /* models of up to 48 bones (vanilla's largest) are left to the game's tables */
@@ -59468,13 +59902,16 @@ static DWORD bl_sum(DWORD first, DWORD end)
     return h;
 }
 
-/* The actor whose game tables `model`'s two pointers name (0-9), or -1 (then the model is left to the game). */
+/* The actor whose game tables `model`'s two pointers name (0-9; (more enemies, stage 6) 0-14 under `on`: the capacity, never
+   the battle's rows, so a `next`'s load never hands an actor 10-14 still drawn back to the game's 50-entry tables), or -1
+   (then the model is left to the game). */
 static int bl_actor_of(const BYTE *model)
 {
     DWORD places = *(const DWORD *)(model + 0x8c), matrices = *(const DWORD *)(model + 0x90);
     DWORD offset = places - BL_ADDR_PLACES;
 
-    if (offset % BL_ACTOR_STRIDE || offset / BL_ACTOR_STRIDE >= BL_ACTORS || matrices != places + (BL_ADDR_MATRICES - BL_ADDR_PLACES))
+    if (offset % BL_ACTOR_STRIDE || offset / BL_ACTOR_STRIDE >= (DWORD)battle_limits_actor_cap() || offset / BL_ACTOR_STRIDE >= BL_ACTORS ||
+        matrices != places + (BL_ADDR_MATRICES - BL_ADDR_PLACES))
         return -1;
     return (int)(offset / BL_ACTOR_STRIDE);
 }
@@ -59521,12 +59958,13 @@ static void __cdecl bl_draw_body_hook(int pack, int animation, int frame, BYTE *
 #define BS_FN_WALK              0x006840dau  /* 55 8b ec 81 ec 34 02 00 00: the walk; FFNx puts an e9 here with external meshes on */
 #define BS_ADDR_MODEL_MODE      0x0090f964u  /* the renderer's mode; bit 0x8000: the walk stores the bone table */
 #define BS_ADDR_STAGE           0x009a8af8u  /* a dword: the battle's stage; 0 at start and end (0041b5b3, 0041b8e6), +1 at each scene (0041c105) */
-#define BS_ADDR_ACTOR_MODEL     0x00be1d20u  /* per actor (0-9, BS_ACTOR_STRIDE apart): the model 0042f3e8 draws (its local_34), 0 = none */
+#define BS_ADDR_ACTOR_MODEL     BAT(A1, 0x00be1d20u)  /* per actor (0-9, BS_ACTOR_STRIDE apart): the model 0042f3e8 draws (its local_34), 0 = none */
 #define BS_ACTOR_STRIDE         0x1aecu
-#define BS_ACTORS               10
-#define BS_ADDR_MODEL_SLOTS     0x00bfb2b8u  /* the loaded battle models: 0-2 party, 3-5 enemies (00bfb2c4, 0042a17d), 6 the frog (005bd5e9);
-                                                00428f59 frees these 7 at a battle's end */
-#define BS_MODEL_SLOTS          7
+#define BS_ACTORS               BATTLE_ACTORS   /* (more enemies, stage 6) the most; bs_model_live loops to the battle's actors */
+#define BS_ADDR_MODEL_SLOTS     MT(T7, 0x00bfb2b8u)  /* the loaded battle models: 0-2 party, 3-5 enemies (00bfb2c4, 0042a17d), 6 the frog (005bd5e9);
+                                                00428f59 frees these 7 at a battle's end; (more types, stage 1) with `moved` /
+                                                `on` the DLL's 16 (the frog 14), all freed */
+#define BS_MODEL_SLOTS          ((DWORD)mt_model_slots)
 #define BS_MODE_TABLE           0x8000u
 #define BS_FLAG_TABLE           0x4000u      /* skeleton+0xc: the walk stores this skeleton's bone table */
 #define BS_MODELS               16           /* models with a skin record in one battle */
@@ -60221,7 +60659,7 @@ static BOOL bs_model_live(const BYTE *model)
 {
     DWORD k;
 
-    for (k = 0; k < BS_ACTORS; k++)
+    for (k = 0; k < (DWORD)battle_limits_actor_end() && k < BS_ACTORS; k++)     /* (stage 6) 10, or the battle's actors */
         if (*(const DWORD *)(BS_ADDR_ACTOR_MODEL + k * BS_ACTOR_STRIDE) == (DWORD)model)
             return TRUE;
     for (k = 0; k < BS_MODEL_SLOTS; k++)
@@ -60539,7 +60977,9 @@ static int __cdecl bl_anim_decode_hook(int flip_y, int tracks, int frames, const
 
 /* Called at 00424b8a in place of the game's two moves (eax: the skeleton, ecx: actor * 0x1aec): stores the skeleton's bone
    count (its short at +0x10) as the actor's, at most BL_COUNT_MOST. Writes edx and the flags only, as the game's moves
-   write dx (the code after them writes edx and the flags again before reading either). */
+   write dx (the code after them writes edx and the flags again before reading either). (more enemies) The record is the
+   model state's at its base now, bat_base[BAT_A1] (the game's 00be1178, or the DLL's table once moved): ecx is kept. */
+typedef char bl_bone_count_base_first[BAT_A1 == 0 ? 1 : -1];   /* the stub reads bat_base[0] */
 __attribute__((naked)) void bl_bone_count_stub(void)
 {
     __asm__(
@@ -60548,7 +60988,10 @@ __attribute__((naked)) void bl_bone_count_stub(void)
         "jle 1f\n"
         "movl $" BL_STR(BL_COUNT_MOST) ", %edx\n"
         "1:\n"
-        "movw %dx, 0x00be1188(%ecx)\n"
+        "pushl %ecx\n"
+        "addl _bat_base, %ecx\n"
+        "movw %dx, 0x10(%ecx)\n"
+        "popl %ecx\n"
         "ret\n"
     );
 }
@@ -61044,6 +61487,8 @@ static void enemies_keys_settle(void)
 #define EN_O_SETUP              0x0008      /* 4 x 0x14 formation set-up */
 #define EN_O_CAMERA             0x0058      /* 4 x 0x30 camera placement */
 #define EN_O_ROWS               0x0118      /* 4 x 6 x 0x10 formation rows */
+#define EN_ROWS_GAME            6           /* (more enemies, stage 2) a formation's rows in the image, and without `on` */
+#define EN_ROWS_MOST            11          /* ... with more_enemies = on: rows 7-11 beside the image (en_result; stage 4) */
 #define EN_O_ENEMY              0x0298      /* 3 x 0xb8 enemy records */
 #define EN_O_ATTACK             0x04c0      /* 32 x 28 attack records */
 #define EN_O_ATTACK_ID          0x0840      /* 32 x u16 */
@@ -61056,7 +61501,7 @@ static void enemies_keys_settle(void)
 #define EN_BATTLE_LAST          (EN_SCENE_LAST * 4 + 3)
 #define EN_ARENA_SIZE           0x80000     /* every file of one build */
 #define EN_FILE_MAX             0x10000     /* one file */
-#define EN_FILES_MAX            16
+#define EN_FILES_MAX            48          /* (more types, stage 2a) the scene's 2 + 4 for each of 11 types (generated.ini, enemy.ini, AI, model\\aa; was 16) */
 #define EN_SECTIONS_MAX         64          /* in one file, and in an overlaid pair */
 #define EN_KEYS_MAX             1024
 #define EN_SECTION_KEYS_MAX     48
@@ -61065,7 +61510,17 @@ static void enemies_keys_settle(void)
 #define EN_STAGE_SECTIONS_MAX   16          /* (stage section) the sections a stage.ini may name, 1-16 */
 #define EN_PROBLEM_MAX          1024        /* wvsprintfA writes at most 1024 bytes */
 #define EN_ITEM_NAMES           128         /* items 0-127 by name (the compiler's kernel2 section) */
-#define EN_TABLE_MAX            (3 * EN_SECTIONS_MAX)
+#define EN_TYPES_GAME           3           /* (more types, stage 2a) a battle's enemy types in the image, and without `on` */
+#define EN_TYPES_MOST           11          /* ... with more_enemies = on: types 4-11 beside the image (en_result) */
+#define EN_LIST_MOST            44          /* the names a scene's `enemies =` may list (4 formations x 11) under `on` */
+#define EN_STAGE_FILES_FIRST    370         /* (more types, review M1) STAGEnn is battle model 370 + nn (005e2460's table: ENEMY counts 0-369,
+                                               STAGE follows at 370, no bound on the number): pool models 370-375 ARE stages 0-5's files
+                                               (letters og-ol). STAGE_MODEL_FIRST says the same, defined after en_build */
+#define EN_ATTACKS_GAME         32          /* a battle's attack records in the image, and without `on` */
+#define EN_ATTACKS_MOST         127         /* ... with `on`: 33-127 beside the image (entry 127 of the game's tables the sink) */
+#define EN_AI_AREA              0x1000      /* the scene's enemy AI area in the image */
+#define EN_AI_BLOCK_MOST        0xffff      /* a battle's enemy AI in the DLL's block (`on`): 16-bit offsets */
+#define EN_TABLE_MAX            (EN_TYPES_MOST * EN_SECTIONS_MAX)
 #define EN_MAP_MAX              256
 #define EN_LOAD_MAX             512
 #define EN_TEMPLATE_AI_SIZE     48
@@ -61107,23 +61562,31 @@ struct en_env {
     void (*note)(const char *line);                                         /* a warning that refuses nothing */
     int scene_count;                                                        /* scenes the game's scene.bin holds; 0 unknown */
     int pool_first;                                                         /* enemy slot 0's model in a DLL scene */
+    int rows_most;      /* (more enemies, stage 2) the rows a formation may hold: 6 (0 counts as 6), or 11 when
+                           more_enemies = on applied (battle_limits_rows_most; stage 4); never more than EN_ROWS_MOST */
+    BOOL by_next;       /* (more enemies, stage 3) built for a `next` (load_scene_hook came through 004382be, the next
+                           formation's set-up 004381d5): a formation of 7-11 rows is refused (its path is not traced) */
+    DWORD next_from;    /* the battle that `next` comes from (the line's words) */
 };
 
 struct en_result {
     DWORD battle;               /* the battle built for (scene x 4 + formation) */
     int scene, formation, dll;
     char scene_name[EN_NAME_MAX + 1];
-    int enemies;
-    char folder[3][EN_NAME_MAX + 1];
-    char name[3][EN_NAME_MAX + 1];
-    BYTE served[3];             /* the slot's model folder has its aa and every file aa lists */
-    BYTE no_model[3];           /* no model\aa: the archive's own pool model is drawn */
+    int enemies;                /* the battle's enemy types: 1-3 the scene's whole list (as the game); (more types, stage 2a) 1-11,
+                                   with a list of 4-44 under `on`: the ones its formation's rows use, in the list's order */
+    int listed;                 /* (more types, stage 2a) the names `enemies =` lists, 1-44 */
+    char folder[EN_TYPES_MOST][EN_NAME_MAX + 1];
+    char name[EN_TYPES_MOST][EN_NAME_MAX + 1];
+    BYTE served[EN_TYPES_MOST]; /* the slot's model folder has its aa and every file aa lists */
+    BYTE no_model[EN_TYPES_MOST];   /* no model\aa: the archive's own pool model is drawn */
+    WORD model[EN_TYPES_MOST];  /* (more types, stage 2a) each type's model number (a DLL scene: the pool's 365-375) */
     int stand_in;               /* the battle the game loads first: S x 4 + F of the formation's camera */
     int stand_bytes;            /* the image holds that formation's set-up +8..+0xf, +0x13 and camera placement, from the
                                    game's own scene.bin (env->stand_in), as the compiler's; 0: the stand-in's load gives them */
     int ai_bytes, attacks, kernel_attacks;
-    int fx_count[3];            /* stage 6a: the enemy's actions in its list's order, each with its SpellExt extras */
-    struct en_fx { WORD id, effect, effect_all, camera_multi; } fx[3][16];  /* effect 0 / camera_multi ffff: none */
+    int fx_count[EN_TYPES_MOST];    /* stage 6a: the enemy's actions in its list's order, each with its SpellExt extras */
+    struct en_fx { WORD id, effect, effect_all, camera_multi; } fx[EN_TYPES_MOST][16];  /* effect 0 / camera_multi ffff: none */
     BYTE surrounded[4];         /* (surrounded, stage 1) the formation's kind is `surrounded`: its image says kind 0 (normal) */
     short party_radius[4], party_front[4];  /* (surrounded) its keys, or their defaults */
     int far_plane[4];           /* (far plane) the formation's `far_plane`, EN_FAR_MIN-EN_FAR_MAX; 0: not given (the game's own) */
@@ -61131,6 +61594,21 @@ struct en_result {
     char stage_section[4][EN_STAGE_NAME_MAX + 1];   /* (stage model) its SECTION, lower case; "": none (NAME\ holds every file) */
     BYTE camera_records[4];     /* (camera records) 1: the image's camera block of the formation is its `camera_records` */
     BYTE stage_anchor[4];       /* (stage section) the formation's `stage_section`, 1-EN_STAGE_SECTIONS_MAX; 0: not given */
+    BYTE extra_count[4];        /* (more enemies, stage 2) the formation's rows past the six: 0-2 (under more_enemies = on) */
+    BYTE extra_rows[4][EN_ROWS_MOST - 6][16];   /* ... those rows, as the image's are; beside the image, never in it (a 7th
+                                   row in the image would be the next formation's first; formation 3's, the enemy records):
+                                   enemies_overwrite writes them after the six (battle_limits_scene_rows) */
+    /* (more types, stage 2a) beside the image, under more_enemies = on only; enemies_overwrite hands them to the moved tables */
+    int extra_types;            /* types 4-11 (0-8): their model IDs and 0xb8 records (battle_limits_scene_types) */
+    WORD extra_ids[EN_TYPES_MOST - EN_TYPES_GAME];
+    BYTE extra_records[EN_TYPES_MOST - EN_TYPES_GAME][0xb8];
+    int extra_attacks;          /* attack records 33-127 (0-95), sorted by ID after the image's 32 (battle_limits_scene_attacks) */
+    BYTE extra_attack_record[EN_ATTACKS_MOST - EN_ATTACKS_GAME][28];
+    WORD extra_attack_id[EN_ATTACKS_MOST - EN_ATTACKS_GAME];
+    BYTE extra_attack_name[EN_ATTACKS_MOST - EN_ATTACKS_GAME][32];
+    int ai_block;               /* 1: the enemy AI is ai[] (more than 3 types, or more than the image's 4,090 bytes), handed to the
+                                   DLL's battle AI block (battle_limits_scene_ai); the image's area is then left ff */
+    BYTE ai[EN_AI_BLOCK_MOST + 1];  /* one u16 offset per type, then each type's entry (the scene's area's layout) */
     BYTE image[EN_IMAGE_SIZE];
 };
 
@@ -61216,7 +61694,15 @@ static const char *const en_formation_keys[13] = { "stage", "camera", "rows", "k
 #define EN_SUR_RADIUS_DEFAULT   600
 #define EN_SUR_RADIUS_MIN       200
 #define EN_SUR_RADIUS_MAX       3000
-#define EN_SUR_PER_PLACE        2       /* at most two enemies in front of a member (the user, 2026-11-12) */
+#ifndef EN_SUR_PER_PLACE
+/* THE SURROUNDED RULE: at most this many enemies in front of each party member (the user, 2026-11-12), so a surrounded
+   formation has at most 3 x this many rows (6 with 2). (more enemies, stage 6) The coordinator's default for more enemies
+   (DESIGN open question 3, not answered by the user): kept at 2. It is the one number the scene reader's two refusals
+   (en_build) and the battle's placement line (sur_apply) follow. The DLL's own surrounded code is EN_ROWS_MOST (11) wide
+   (native-tested at 2, 3 and 4), but a value other than 2 needs its own check of the game's surrounded placement and
+   SpellExt's surrounded hooks with 7-11 enemies (not read; DESIGN open question 3). */
+#define EN_SUR_PER_PLACE        2
+#endif
 
 /* sin of a whole number of degrees, 4096 = 1.0 (nfx_sin's table) */
 static int en_sur_sin(int degrees)
@@ -61305,20 +61791,21 @@ static int en_sur_sector(int x, int z, int front, int *along, int *across)
     return best;
 }
 
-/* n (up to 6) enemies at (x[i], z[i]): place[i] (0-2) and side[i] (0-2) of each, count[k] the enemies of place k. */
+/* n (up to EN_ROWS_MOST; (more enemies, stage 6) was 6) enemies at (x[i], z[i]): place[i] (0-2) and side[i] (0-2) of
+   each, count[k] the enemies of place k. */
 static void en_sur_assign(int n, const short *x, const short *z, int front, signed char *place, signed char *side, int *count)
 {
-    int along[6], across[6], i, j;
+    int along[EN_ROWS_MOST], across[EN_ROWS_MOST], i, j;
 
     count[0] = count[1] = count[2] = 0;
-    for (i = 0; i < n && i < 6; i++) {
+    for (i = 0; i < n && i < EN_ROWS_MOST; i++) {
         place[i] = (signed char)en_sur_sector(x[i], z[i], front, &along[i], &across[i]);
         count[(int)place[i]]++;
     }
-    for (i = 0; i < n && i < 6; i++) {
+    for (i = 0; i < n && i < EN_ROWS_MOST; i++) {
         int rank = 0, k = place[i];
 
-        for (j = 0; j < n && j < 6; j++)
+        for (j = 0; j < n && j < EN_ROWS_MOST; j++)
             if (j != i && place[j] == k) {
                 long long ij = (long long)across[j] * along[i], ji = (long long)across[i] * along[j];
 
@@ -61335,13 +61822,13 @@ static void en_sur_assign(int n, const short *x, const short *z, int front, sign
 /* (surrounded, stage 2) The REACH SET of party place k (the user's rule, 2026-11-12): the enemies of its own place;
    from place k + 1 the one that leans toward place k (side 0); from place k + 2 the one that leans toward place k
    (side 1); a place with ONE enemy (as the scene placed them: count[]) gives that enemy to both its neighbours. A bit
-   per enemy actor (enemy i = actor 4 + i, bit 4 + i), for the n enemies of en_sur_assign. */
+   per enemy actor (enemy i = actor 4 + i, bit 4 + i; (stage 6) up to bit 14), for the n enemies of en_sur_assign. */
 static unsigned en_sur_reach(int k, int n, const signed char *place, const signed char *side, const int *count)
 {
     unsigned bits = 0;
     int i, after = (k + 1) % 3, before = (k + 2) % 3;
 
-    for (i = 0; i < n && i < 6; i++) {
+    for (i = 0; i < n && i < EN_ROWS_MOST; i++) {
         int p = place[i];
 
         if (p < 0 || p > 2)
@@ -61355,8 +61842,9 @@ static unsigned en_sur_reach(int k, int n, const signed char *place, const signe
 static char en_arena[EN_ARENA_SIZE];
 static int en_arena_used, en_file_count;
 static struct en_file en_files[EN_FILES_MAX];
-static struct en_doc en_scene_doc, en_enemy_doc[3], en_user_doc;
-static struct en_enemy en_enemy_list[3];
+static struct en_doc en_scene_doc, en_enemy_doc[EN_TYPES_MOST], en_user_doc;     /* (more types, stage 2a) 11: the battle's types */
+static struct en_enemy en_enemy_list[EN_TYPES_MOST];
+static char en_listed_name[EN_LIST_MOST][EN_NAME_MAX + 1];          /* (more types, stage 2a) the scene's `enemies =` */
 static struct en_record en_table[EN_TABLE_MAX];
 static char *en_out;            /* the problem being written (EN_PROBLEM_MAX) */
 
@@ -61395,6 +61883,17 @@ static int en_cmp(const char *a, const char *b)
     while (*a && *a == *b)
         a++, b++;
     return (BYTE)*a - (BYTE)*b;
+}
+
+/* (more types, stage 2a) en_cmp of the first n characters of b (a word inside a longer text) with a */
+static int en_cmp_n(const char *a, const char *b, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        if (a[i] != b[i] || !a[i])
+            return 1;
+    return 0;
 }
 
 /* Whether `s` is `word` (lower case) ignoring case. */
@@ -62365,7 +62864,7 @@ static const char *ai_block_check(const BYTE *b, DWORD size, int *entries, int *
 /* Enemy i's AI entry: the bytes after its block's own 2-byte table (*entry, *size). */
 static BOOL en_enemy_ai(const struct en_env *env, struct en_enemy *E, const BYTE **entry, int *size)
 {
-    static BYTE templates[3][EN_TEMPLATE_AI_SIZE];
+    static BYTE templates[EN_TYPES_MOST][EN_TEMPLATE_AI_SIZE];       /* (more types, stage 2a) one per type of a battle (was 3) */
     static int next;
     struct en_key *k = en_get(E->doc, E->enemy, "ai");
     char file[64], relative[128], text[128], label[96];
@@ -62376,7 +62875,7 @@ static BOOL en_enemy_ai(const struct en_env *env, struct en_enemy *E, const BYTE
     BOOL bad;
 
     if (en_lower_is(k->value, "none")) {
-        BYTE *t = templates[next++ % 3];
+        BYTE *t = templates[next++ % EN_TYPES_MOST];
 
         if (!E->actions)
             return en_fail("%.320s: ai = none needs at least one attack (the template uses the first)", en_at(k));
@@ -62521,18 +63020,60 @@ static BOOL en_model_check(const struct en_env *env, const char *folder, BOOL *s
     return TRUE;
 }
 
+/* (more types, stage 2a) Which of the scene's listed names (en_listed_name[0 .. listed)) the rows text `rows` uses: used[i] 1
+   for each one a row names (a row is folder:x,y,z[:row[:cover]]: the folder before its first ':'). A name the list lacks is
+   left to the rows' own check (en_build says it there, with the list). The count of different names used. */
+static int en_rows_use(const char *rows, int listed, BYTE *used)
+{
+    int i, n = 0;
+
+    for (i = 0; i < listed; i++)
+        used[i] = 0;
+    for (;;) {
+        const char *w, *e;
+
+        while (*rows && en_space(*rows))
+            rows++;
+        if (!*rows)
+            return n;
+        for (w = rows; *w && !en_space(*w); w++)
+            ;
+        for (e = rows; e < w && *e != ':'; e++)
+            ;
+        for (i = 0; i < listed; i++)
+            if (en_len(en_listed_name[i]) == (int)(e - rows) && !en_cmp_n(en_listed_name[i], rows, (int)(e - rows)))
+                break;
+        if (i < listed && !used[i]) {
+            used[i] = 1;
+            n++;
+        }
+        rows = w;
+    }
+}
+
 /* The scene `name`'s image for `battle` (scene x 4 + formation; `want` the scene number the registry
    gave it, -1: any, the formation 0). FALSE and the problem (one line) on a mistake; *mismatch when the
-   file's number is not `want` (the registry is out of date). */
+   file's number is not `want` (the registry is out of date).
+   (More types, stage 2a) A list of 1-3 names builds as before, byte for byte, the key on or off. A list of 4-44 needs
+   more_enemies = on (env->rows_most 11): the battle takes only the names its own formation's rows use (at most 11), in the
+   list's order: types 0-2 in the image, 3-10 beside it (extra_types); a list of 4-11 keeps each name's model number for the
+   whole scene (365 + its place in the list), a list of 12-44 numbers the battle's types (365 + the type). Every formation is
+   checked (its names in the list, at most 11 different ones); every formation's rows carry the model number their name has in
+   their own battle. Attacks: 32 in the image, 33-127 beside it under `on`. AI: in the image when it has 1-3 types and fits the
+   4,090 bytes, else (`on`) in ai[] (up to 65,535 bytes). */
 static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD battle, struct en_result *r,
                      char *problem, BOOL *mismatch)
 {
     struct en_section *sc, *forms[4];
     struct en_key *k, *list[4][2 * EN_SECTION_KEYS_MAX];
     char generated[96], user[96], generated_label[64], user_label[64];
-    const char *start[8];
-    int length[8], count, i, j, f, number, table = 0, dll;
+    const char *start[EN_LIST_MOST];     /* (more types, stage 2a; PLAN_CHECK minor 4) en_split fills up to its max: 44 */
+    int length[EN_LIST_MOST], count, i, j, f, number, table = 0, dll;
     int list_count[4];
+    int types, on = env->rows_most >= EN_ROWS_MOST, pick[EN_TYPES_MOST], attacks_most;    /* (more types, stage 2a) */
+    static BYTE form_used[4][EN_LIST_MOST];             /* ... the names each formation's rows use (a list of 4-44) */
+    int form_rows[4] = { 0, 0, 0, 0 };                  /* (more enemies, stage 3) each formation's rows, for the `next` check after the four */
+    struct en_key *form_next[4] = { NULL, NULL, NULL, NULL };   /* ... and its `next` key (NULL: none) */
     long long n;
     BYTE *img = r->image;
     BOOL found;
@@ -62575,31 +63116,104 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
     en_copy(r->scene_name, sizeof r->scene_name, name, en_len(name));
     if ((k = en_get(&en_scene_doc, sc, "enemies")) == NULL)
         return en_fail("scene %.320s [scene]: key \"enemies\" missing", name);
-    count = en_split(k->value, TRUE, start, length, 8);
-    if (count < 1 || count > 3)
-        return en_fail("%.320s: 1 to 3 enemies", en_at(k));
-    r->enemies = count;
-    for (i = 0; i < 3; i++) {
+    count = en_split(k->value, TRUE, start, length, EN_LIST_MOST);
+    if (count > EN_TYPES_GAME && count <= EN_LIST_MOST && !on)      /* (more types, stage 2a) */
+        return en_fail("%.320s: 4 to %d enemies need more_enemies = on in FF7_SpellExt_Game.ini (1 to 3 without it)", en_at(k), EN_LIST_MOST);
+    if (count < 1 || count > EN_LIST_MOST)
+        return en_fail(on ? "%.320s: 1 to %d enemies (at most 11 different ones in a formation)" : "%.320s: 1 to 3 enemies", en_at(k), EN_LIST_MOST);
+    if (count > EN_TYPES_GAME && !dll)
+        return en_fail("%.320s: 4 to %d enemies work in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene", en_at(k), EN_LIST_MOST, number);
+    r->listed = count;
+    r->extra_types = r->extra_attacks = r->ai_block = 0;
+    for (i = 0; i < EN_TYPES_MOST; i++) {
         r->folder[i][0] = r->name[i][0] = 0;
         r->served[i] = r->no_model[i] = 0;
+        r->model[i] = 0xffff;
     }
-    for (i = 0; i < count; i++) {
-        en_copy(r->folder[i], sizeof r->folder[i], start[i], length[i]);
-        if (length[i] > EN_NAME_MAX)
+    for (i = 0; i < count; i++)
+        en_copy(en_listed_name[i], sizeof en_listed_name[i], start[i], length[i]);
+    if (count <= EN_TYPES_GAME) {       /* 1-3: the whole list, as before */
+        types = count;
+        for (i = 0; i < count; i++)
+            pick[i] = i;
+    } else {
+        /* (more types, stage 2a) 4-44: every name once; each formation's names (at most 11 different); the battle's types are
+           its own formation's, in the list's order */
+        struct en_section *own;
+        struct en_key *rows_key;
+        BYTE anywhere[EN_LIST_MOST];
+        static char unused[EN_PROBLEM_MAX], line[EN_PROBLEM_MAX + 200];   /* (static: en_build's frame stays under a page) */
+        int n_unused = 0, at = 0;
+
+        for (i = 0; i < count; i++) {
+            if (length[i] > EN_NAME_MAX)
+                return en_fail("enemy \"%.320s\": a folder name of enemies\\ is 1 to %d letters, digits, _ or -", en_listed_name[i], EN_NAME_MAX);
+            for (j = 0; j < i && en_cmp(en_listed_name[j], en_listed_name[i]); j++)
+                ;
+            if (j < i)
+                return en_fail("%.320s: enemy %.320s is listed twice (a list of 4 to %d names each once)", en_at(k), en_listed_name[i], EN_LIST_MOST);
+            anywhere[i] = 0;
+        }
+        for (f = 0; f < 4; f++) {
+            char section[16];
+            int different;
+
+            wsprintfA(section, "formation %d", f);
+            own = en_sec(&en_scene_doc, section);
+            rows_key = own ? en_get(&en_scene_doc, own, "rows") : NULL;
+            if (!rows_key && f && own) {
+                struct en_section *zero = en_sec(&en_scene_doc, "formation 0");
+
+                rows_key = zero ? en_get(&en_scene_doc, zero, "rows") : NULL;
+            }
+            if (!own && f) {        /* a formation with no section of its own is formation 0's copy */
+                struct en_section *zero = en_sec(&en_scene_doc, "formation 0");
+
+                rows_key = zero ? en_get(&en_scene_doc, zero, "rows") : NULL;
+            }
+            different = rows_key ? en_rows_use(rows_key->value, count, form_used[f]) : 0;
+            if (!rows_key)
+                for (i = 0; i < count; i++)
+                    form_used[f][i] = 0;
+            if (different > EN_TYPES_MOST)
+                return en_fail("%.320s: formation %d names %d different enemies: a battle holds at most %d", en_at(rows_key), f, different, EN_TYPES_MOST);
+            for (i = 0; i < count; i++)
+                anywhere[i] |= form_used[f][i];
+        }
+        types = 0;
+        for (i = 0; i < count; i++)
+            if (form_used[r->formation][i])
+                pick[types++] = i;
+        unused[0] = 0;
+        for (i = 0; i < count; i++)
+            if (!anywhere[i] && at < EN_PROBLEM_MAX - EN_NAME_MAX - 8) {
+                at += wsprintfA(unused + at, n_unused ? ", %s" : "%s", en_listed_name[i]);
+                n_unused++;
+            }
+        if (n_unused) {
+            wsprintfA(line, "enemies: scene %.31s: listed but used by no formation, so never loaded (%d): %.700s", name, n_unused, unused);
+            env->note(line);
+        }
+    }
+    r->enemies = types;
+    for (i = 0; i < types; i++) {
+        en_copy(r->folder[i], sizeof r->folder[i], en_listed_name[pick[i]], en_len(en_listed_name[pick[i]]));
+        if (count <= EN_TYPES_GAME && length[i] > EN_NAME_MAX)
             return en_fail("enemy \"%.320s\": a folder name of enemies\\ is 1 to %d letters, digits, _ or -", r->folder[i], EN_NAME_MAX);
         if (!en_load_enemy(env, r->folder[i], &en_enemy_doc[i], &en_enemy_list[i]))
             return FALSE;
     }
     for (i = 0; i < EN_IMAGE_SIZE; i++)
         img[i] = 0xff;
-    /* models: a DLL scene's enemy slot i is the pool's i-th number, whatever `model` says */
-    for (i = 0; i < count; i++) {
+    /* models: a DLL scene's enemy slot i is the pool's i-th number, whatever `model` says; (more types, stage 2a) a list of 4-11:
+       the name's place in the list (the same number in every battle of the scene), 12-44: the battle's type */
+    for (i = 0; i < types; i++) {
         struct en_enemy *E = &en_enemy_list[i];
         int model;
 
         k = en_get(E->doc, E->enemy, "model");
         if (dll) {
-            model = env->pool_first + i;
+            model = env->pool_first + (count <= EN_TYPES_MOST ? pick[i] : i);
         } else {
             if (en_lower_is(k->value, "pool"))
                 return en_fail("%.320s: \"model = pool\" works in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene", en_at(k), number);
@@ -62608,13 +63222,20 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
             model = (int)n;
         }
         for (j = 0; j < i; j++)
-            if ((img[EN_O_IDS + 2 * j] | img[EN_O_IDS + 2 * j + 1] << 8) == model)
+            if (r->model[j] == model)
                 return en_fail("enemy %.320s: model %d is already enemy slot %d", E->folder, model, j);
-        img[EN_O_IDS + 2 * i] = (BYTE)model;
-        img[EN_O_IDS + 2 * i + 1] = (BYTE)(model >> 8);
+        r->model[i] = (WORD)model;
+        if (i < EN_TYPES_GAME) {
+            img[EN_O_IDS + 2 * i] = (BYTE)model;
+            img[EN_O_IDS + 2 * i + 1] = (BYTE)(model >> 8);
+        } else {
+            r->extra_ids[i - EN_TYPES_GAME] = (WORD)model;      /* (more types, stage 2a) beside the image */
+        }
     }
-    /* attacks: every enemy's, one record per ID, sorted */
-    for (i = 0; i < count; i++) {
+    r->extra_types = types > EN_TYPES_GAME ? types - EN_TYPES_GAME : 0;
+    /* attacks: every enemy's, one record per ID, sorted; (more types, stage 2a) the battle's types', 33-127 beside the image */
+    attacks_most = on ? EN_ATTACKS_MOST : EN_ATTACKS_GAME;
+    for (i = 0; i < types; i++) {
         struct en_enemy *E = &en_enemy_list[i];
 
         for (j = 0; j < E->actions; j++) {
@@ -62641,8 +63262,9 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
             en_table[table++] = rec;
         }
     }
-    if (table > 32)
-        return en_fail("the scene has %d attack records: FF7 holds 32", table);
+    if (table > attacks_most)
+        return on ? en_fail("the battle has %d attack records: at most %d (%d without more_enemies = on)", table, EN_ATTACKS_MOST, EN_ATTACKS_GAME)
+                  : en_fail("the scene has %d attack records: FF7 holds 32", table);
     for (i = 1; i < table; i++) {
         struct en_record moving = en_table[i];
 
@@ -62653,19 +63275,30 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
     r->attacks = table;
     r->kernel_attacks = 0;
     for (i = 0; i < table; i++) {
-        for (j = 0; j < 28; j++)
-            img[EN_O_ATTACK + 28 * i + j] = en_table[i].record[j];
-        img[EN_O_ATTACK_ID + 2 * i] = (BYTE)en_table[i].id;
-        img[EN_O_ATTACK_ID + 2 * i + 1] = (BYTE)(en_table[i].id >> 8);
-        for (j = 0; j < 32; j++)
-            img[EN_O_ATTACK_NAME + 32 * i + j] = en_table[i].name[j];
+        if (i >= EN_ATTACKS_GAME) {         /* (more types, stage 2a) 33-127 beside the image */
+            for (j = 0; j < 28; j++)
+                r->extra_attack_record[i - EN_ATTACKS_GAME][j] = en_table[i].record[j];
+            r->extra_attack_id[i - EN_ATTACKS_GAME] = en_table[i].id;
+            for (j = 0; j < 32; j++)
+                r->extra_attack_name[i - EN_ATTACKS_GAME][j] = en_table[i].name[j];
+        } else {
+            for (j = 0; j < 28; j++)
+                img[EN_O_ATTACK + 28 * i + j] = en_table[i].record[j];
+            img[EN_O_ATTACK_ID + 2 * i] = (BYTE)en_table[i].id;
+            img[EN_O_ATTACK_ID + 2 * i + 1] = (BYTE)(en_table[i].id >> 8);
+            for (j = 0; j < 32; j++)
+                img[EN_O_ATTACK_NAME + 32 * i + j] = en_table[i].name[j];
+        }
         if (en_table[i].id < 0x100)
             r->kernel_attacks++;
     }
-    for (i = 0; i < 3; i++)
+    r->extra_attacks = table > EN_ATTACKS_GAME ? table - EN_ATTACKS_GAME : 0;
+    for (i = 0; i < EN_TYPES_MOST; i++)
         r->fx_count[i] = 0;
-    for (i = 0; i < count; i++) {
-        if (!en_enemy_record(env, &en_enemy_list[i], img + EN_O_ENEMY + 0xb8 * i))
+    for (i = 0; i < types; i++) {
+        BYTE *record = i < EN_TYPES_GAME ? img + EN_O_ENEMY + 0xb8 * i : r->extra_records[i - EN_TYPES_GAME];    /* (more types, stage 2a) */
+
+        if (!en_enemy_record(env, &en_enemy_list[i], record))
             return FALSE;
         for (j = 0; j < en_enemy_list[i].actions && j < 16; j++) {     /* (en_enemy_record refuses more than 16) */
             r->fx[i][j].id = en_enemy_list[i].action[j].id;
@@ -62674,8 +63307,8 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
             r->fx[i][j].camera_multi = en_enemy_list[i].action[j].camera_multi;
         }
         r->fx_count[i] = j;
-        for (j = 0; j < 32 && img[EN_O_ENEMY + 0xb8 * i + j] != 0xff; j++)
-            r->name[i][j] = (char)(img[EN_O_ENEMY + 0xb8 * i + j] + 0x20);
+        for (j = 0; j < 32 && record[j] != 0xff; j++)
+            r->name[i][j] = (char)(record[j] + 0x20);
         while (j > 0 && r->name[i][j - 1] == ' ')
             j--;
         r->name[i][j] = 0;
@@ -62709,9 +63342,9 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
         BYTE stand_setup[0x14], stand_camera[0x30];
         long long part[3];
         int parts, cs, cf, kind = 0, rows;
-        const char *c, *row_start[8];
-        int row_length[8];
-        short row_x[6], row_z[6];       /* (surrounded) the rows' places, for the count in front of each party place */
+        const char *c, *row_start[EN_ROWS_MOST];
+        int row_length[EN_ROWS_MOST], rows_most = env->rows_most > EN_ROWS_GAME ? (env->rows_most < EN_ROWS_MOST ? env->rows_most : EN_ROWS_MOST) : EN_ROWS_GAME;
+        short row_x[EN_ROWS_MOST], row_z[EN_ROWS_MOST]; /* (surrounded) the rows' places, for the count in front of each party place */
 
         for (i = 0; i < 13; i++)
             keyed[i] = NULL;
@@ -62840,9 +63473,34 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                 return FALSE;
             r->stage_anchor[f] = (BYTE)n;
         }
-        rows = en_split(keyed[2]->value, FALSE, row_start, row_length, 8);
-        if (rows < 1 || rows > 6)
-            return en_fail("%.320s: 1 to 6 rows", en_at(keyed[2]));
+        rows = en_split(keyed[2]->value, FALSE, row_start, row_length, EN_ROWS_MOST);
+        if (rows > EN_ROWS_GAME && rows <= EN_ROWS_MOST && rows_most == EN_ROWS_GAME)
+            return en_fail("%.320s: 1 to 6 rows (7 to 11 need more_enemies = on in FF7_SpellExt_Game.ini)", en_at(keyed[2]));
+        if (rows < 1 || rows > rows_most)
+            return en_fail("%.320s: 1 to %d rows", en_at(keyed[2]), rows_most);
+        if (r->surrounded[f] && rows > 3 * EN_SUR_PER_PLACE)    /* (more enemies, stage 2; stage 6: the rule's constant) the user's rule */
+            return en_fail("%.320s: kind = surrounded keeps at most %d enemies in front of each party member (%d in all): %d rows",
+                           en_at(keyed[2]), EN_SUR_PER_PLACE, 3 * EN_SUR_PER_PLACE, rows);
+        /* (more enemies, stage 3) a formation of 7-11 rows is never a `next` battle: the next formation's set-up
+           (004381d5) is not traced for rows 7-11. Built as a `next` (this load came through 004382be): refused here, at
+           its rows line (a `next` from another scene file; the same scene's is refused below, at the `next` line).
+           (Stage 5e) Traced (PRECHECK_5e 8): every per-actor loop on the `next` path (004381d5, 00429d8a, 00436f6a and
+           their callees) is a row `on` writes, and load_scene_hook resets E1's rows 6-10 and the AI's entries 10-15 when a
+           load begins. So with the full 11 rows (`on`) a formation of 7-11 rows may be a `next` battle; the refusal stays
+           for any smaller row limit (`off` and `moved` never reach it: they refuse 7+ rows above). */
+        if (env->by_next && f == r->formation && rows > EN_ROWS_GAME && rows_most < EN_ROWS_MOST)
+            return en_fail("%.320s: rows = %d: a formation of more than %d rows cannot be reached by next yet (from battle %lu; the next battle's set-up is not traced for rows 7-11)",
+                           en_at(keyed[2]), rows, EN_ROWS_GAME, env->next_from);
+        form_rows[f] = rows;
+        form_next[f] = (setup[2] | setup[3] << 8) != 0xffff ? keyed[6] : NULL;
+        /* (more enemies, stage 2) a next battle from 7-11 rows is not traced: the game's next (00429fb1 calls 0042a5d0
+           again) may keep rows 7-11 of this formation, so `next` stays none here until that path is (review s2 r1 m5).
+           (Stage 5e) Traced: a `next`'s load resets rows 6-10 (battle_limits_scene_load_begin) before the next scene's rows
+           are written, so none of this formation's survives; lifted with the full 11 rows (`on`), as above */
+        if (rows > EN_ROWS_GAME && (setup[2] | setup[3] << 8) != 0xffff && rows_most < EN_ROWS_MOST)
+            return en_fail("%.320s: next = %d on a formation of %d rows: a formation with more than %d rows takes next = none (a next battle from rows 7-11 is not traced yet)",
+                           en_at(keyed[6]), setup[2] | setup[3] << 8, rows, EN_ROWS_GAME);
+        r->extra_count[f] = (BYTE)(rows > EN_ROWS_GAME ? rows - EN_ROWS_GAME : 0);
         for (i = 0; i < rows; i++) {
             char token[128], *piece[8], *p;
             int pieces = 1, slot, xyz_count = 0, model;
@@ -62857,14 +63515,14 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                         piece[pieces] = p + 1;
                     pieces++;
                 }
-            for (slot = 0; slot < count && en_cmp(piece[0], r->folder[slot]); slot++)
+            for (slot = 0; slot < count && en_cmp(piece[0], en_listed_name[slot]); slot++)     /* (more types, stage 2a) the list */
                 ;
             if (slot == count || row_length[i] >= (int)sizeof token) {
-                char joined[3 * (EN_NAME_MAX + 2) + 1];
+                static char joined[EN_LIST_MOST * (EN_NAME_MAX + 2) + 1];     /* (static: the frame stays under a page) */
                 int at = 0;
 
                 for (j = 0; j < count; j++)
-                    at += wsprintfA(joined + at, j ? ", %s" : "%s", r->folder[j]);
+                    at += wsprintfA(joined + at, j ? ", %s" : "%s", en_listed_name[j]);
                 if (!count)
                     joined[0] = 0;
                 return en_fail("%.320s: \"%.320s\" is not one of the scene's enemies (%.320s)", en_at(keyed[2]), piece[0], joined);
@@ -62896,8 +63554,23 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                 return FALSE;
             if (pieces > 3 && !en_number(piece[3], en_at(keyed[2]), 0, 0xffff, &cover))
                 return FALSE;
-            row = img + EN_O_ROWS + 0x60 * f + 16 * i;
-            model = img[EN_O_IDS + 2 * slot] | img[EN_O_IDS + 2 * slot + 1] << 8;
+            row = i < EN_ROWS_GAME ? img + EN_O_ROWS + 0x60 * f + 16 * i : r->extra_rows[f][i - EN_ROWS_GAME];
+            if (count <= EN_TYPES_GAME) {
+                model = img[EN_O_IDS + 2 * slot] | img[EN_O_IDS + 2 * slot + 1] << 8;
+            } else if (count <= EN_TYPES_MOST) {    /* (more types, stage 2a) the name's model in every battle of the scene */
+                model = env->pool_first + slot;
+            } else {                                /* 12-44: its place among the names of this formation's own battle */
+                int place = 0;
+
+                for (j = 0; j < slot; j++)
+                    place += form_used[f][j];
+                model = env->pool_first + place;
+            }
+            /* (more types, review M1) pool model 370 + S has the letters of battle stage S (S 0-5): in a battle on stage S the DLL
+               would serve the stage's files from that enemy's folder. Every formation is checked (stage_model's carrier is this word) */
+            if (dll && model >= EN_STAGE_FILES_FIRST && model == EN_STAGE_FILES_FIRST + (setup[0] | setup[1] << 8))
+                return en_fail("%.320s: stage %d uses the same files as pool model %d (letters %c%c..), and enemy %.320s is that model in this formation's battle: use another stage, or move the enemy up the `enemies =` list so that it is model 365-369",
+                               en_at(keyed[0]), model - EN_STAGE_FILES_FIRST, model, 'a' + model / 26 % 26, 'a' + model % 26, piece[0]);
             row[0] = (BYTE)model;
             row[1] = (BYTE)(model >> 8);
             for (j = 0; j < 3; j++) {
@@ -62913,7 +63586,7 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
             row_z[i] = (short)xyz[2];
         }
         if (r->surrounded[f]) {
-            signed char place[6], side[6];
+            signed char place[EN_ROWS_MOST], side[EN_ROWS_MOST];     /* (stage 6) */
             int count_at[3];
 
             en_sur_assign(rows, row_x, row_z, r->party_front[f], place, side, count_at);
@@ -62923,14 +63596,30 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                                    name, f, i, count_at[i], EN_SUR_PER_PLACE);
         }
     }
-    /* the AI area: three entry offsets, then each enemy's entry at an even offset */
+    /* (more enemies, stage 3) a formation of 1-6 rows whose `next` names a formation of 7-11 rows of this same scene:
+       refused at its `next` line (a formation of 7-11 rows is never a `next` battle; see above). (Stage 5e) Lifted with
+       the full 11 rows (`on`), as above */
+    for (f = 0; f < 4; f++) {
+        DWORD to;
+
+        if (!form_next[f] || env->rows_most >= EN_ROWS_MOST)
+            continue;
+        to = (DWORD)(img[EN_O_SETUP + 0x14 * f + 2] | img[EN_O_SETUP + 0x14 * f + 3] << 8);
+        if ((int)(to >> 2) == number && form_rows[to & 3] > EN_ROWS_GAME)
+            return en_fail("%.320s: next = %lu is formation %lu of this scene, which has %d rows: a formation of more than %d rows cannot be reached by next yet",
+                           en_at(form_next[f]), to, to & 3, form_rows[to & 3], EN_ROWS_GAME);
+    }
+    /* the AI area: three entry offsets, then each enemy's entry at an even offset; (more types, stage 2a) under `on` a battle of
+       4-11 types, or one whose AI passes the area's 4,090 bytes, keeps it in ai[] instead (one offset per type, then the
+       entries: the area's layout), up to 65,535 bytes, for the DLL's battle AI block; the image's area is left ff */
     {
         BYTE *area = img + EN_O_ENEMY_AI;
-        int pos = 6, entries, bad_entry, bad_section;
+        int pos = 6, entries, bad_entry, bad_section, fits = types <= EN_TYPES_GAME, sizes[EN_TYPES_MOST];
+        const BYTE *entry_of[EN_TYPES_MOST];
         const char *bad;
         DWORD where;
 
-        for (i = 0; i < count; i++) {
+        for (i = 0; i < types; i++) {
             const BYTE *entry;
             int size;
 
@@ -62938,22 +63627,52 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                 return FALSE;
             if (!en_ai_attacks(&en_enemy_list[i], entry, size))
                 return FALSE;
-            if (pos + size > 0x1000)
-                return en_fail("the AI does not fit in the scene's 4090 bytes");
-            area[2 * i] = (BYTE)pos;
-            area[2 * i + 1] = (BYTE)(pos >> 8);
-            for (j = 0; j < size; j++)
-                area[pos + j] = entry[j];
+            if (pos + size > EN_AI_AREA) {
+                if (!on)
+                    return en_fail("the AI does not fit in the scene's 4090 bytes");
+                fits = 0;
+            }
+            entry_of[i] = entry;
+            sizes[i] = size;
+            if (fits) {
+                area[2 * i] = (BYTE)pos;
+                area[2 * i + 1] = (BYTE)(pos >> 8);
+                for (j = 0; j < size; j++)
+                    area[pos + j] = entry[j];
+            }
             pos = (pos + size + 1) & ~1;
         }
-        bad = ai_block_check(area, 0x1000, &entries, &bad_entry, &bad_section, &where);
-        if (bad)
-            return en_fail("the scene's AI area fails the AI check: %.320s (entry %d, section %d, at %04lx)", bad, bad_entry, bad_section, where);
-        r->ai_bytes = pos;
+        if (fits) {
+            bad = ai_block_check(area, 0x1000, &entries, &bad_entry, &bad_section, &where);
+            if (bad)
+                return en_fail("the scene's AI area fails the AI check: %.320s (entry %d, section %d, at %04lx)", bad, bad_entry, bad_section, where);
+            r->ai_bytes = pos;
+        } else {
+            int b = 2 * types;
+
+            for (i = 0; i < EN_AI_AREA; i++)
+                area[i] = 0xff;
+            for (i = 0; i < types; i++) {
+                if (((b + sizes[i] + 1) & ~1) > EN_AI_BLOCK_MOST)
+                    return en_fail("the battle's enemy AI (%d types) does not fit in %d bytes", types, EN_AI_BLOCK_MOST);
+                r->ai[2 * i] = (BYTE)b;
+                r->ai[2 * i + 1] = (BYTE)(b >> 8);
+                for (j = 0; j < sizes[i]; j++)
+                    r->ai[b + j] = entry_of[i][j];
+                if (sizes[i] & 1)
+                    r->ai[b + sizes[i]] = 0xff;
+                b = (b + sizes[i] + 1) & ~1;
+            }
+            bad = ai_block_check(r->ai, (DWORD)b, &entries, &bad_entry, &bad_section, &where);
+            if (bad)
+                return en_fail("the battle's enemy AI fails the AI check: %.320s (entry %d, section %d, at %04lx)", bad, bad_entry, bad_section, where);
+            r->ai_block = 1;
+            r->ai_bytes = b;
+        }
     }
-    /* a DLL scene's enemy models (no rule of the compiler's: after all of its) */
+    /* a DLL scene's enemy models (no rule of the compiler's: after all of its); (more types, stage 2a) the battle's types */
     if (dll)
-        for (i = 0; i < count; i++) {
+        for (i = 0; i < types; i++) {
             BOOL served;
 
             for (j = 0; j < i && en_cmp(r->folder[j], r->folder[i]); j++)
@@ -62961,14 +63680,32 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
             if (j < i) {
                 r->served[i] = r->served[j];
                 r->no_model[i] = r->no_model[j];
-                continue;
+            } else {
+                if (!en_model_check(env, r->folder[i], &served))
+                    return FALSE;
+                r->served[i] = (BYTE)served;
+                r->no_model[i] = (BYTE)!served;
             }
-            if (!en_model_check(env, r->folder[i], &served))
-                return FALSE;
-            r->served[i] = (BYTE)served;
-            r->no_model[i] = (BYTE)!served;
+            /* (more types, review M1) with no model\aa the game draws the archive's own files of the number: for 370-375 those are
+               battle stages 0-5's, not a model */
+            if (r->no_model[i] && r->model[i] >= EN_STAGE_FILES_FIRST)
+                return en_fail("enemy %.320s has no model\\aa: as model %d (letters %c%c..) the game would load battle stage %d's files; give it a model, or move it up the `enemies =` list so that it is model 365-369",
+                               r->folder[i], r->model[i], 'a' + r->model[i] / 26 % 26, 'a' + r->model[i] % 26, r->model[i] - EN_STAGE_FILES_FIRST);
         }
     return TRUE;
+}
+
+/* (more types, stage 2a; PLAN_CHECK minor 5) The folder a built DLL scene's battle serves as pool model `pool_first + index`:
+   the folder of the battle's type whose model number it is (a list of 4-11 names keeps each name's place in the list, so
+   battle 6830's types are 365, 370 and 375, not 365-367), when that folder's model is served; "" when none is. */
+static const char *en_pool_folder(const struct en_result *r, int pool_first, int index)
+{
+    int t;
+
+    for (t = 0; t < r->enemies && t < EN_TYPES_MOST; t++)
+        if (r->model[t] == pool_first + index && r->served[t])
+            return r->folder[t];
+    return "";
 }
 
 /* The [scene] number of the scene `name` (registration reads only that), or -1 and the problem. */
@@ -63557,7 +64294,7 @@ static BOOL en_extras_find(const struct en_result *r, BOOL scene_live, const str
     x->camera = x->camera_multi = 0xffff;
     x->script = -1;
     x->from = 0;
-    if (scene_live && slot >= 0 && slot < 3 && slot < r->enemies)
+    if (scene_live && slot >= 0 && slot < EN_TYPES_MOST && slot < r->enemies)     /* (more types, stage 2a) a battle's 11 types */
         for (i = 0; i < r->fx_count[slot] && i < 16; i++)
             if (r->fx[slot][i].id == id) {
                 listed = TRUE;
@@ -63687,7 +64424,7 @@ static BOOL en_tail(struct en_tail *t, const BYTE *kind_table)
 #define ENEMIES_BASES_MAX       1024
 #define ENEMIES_SCAN_LOG_MAX    40
 #define ENEMIES_BATTLE_LOG_MAX  200
-#define ENEMIES_LINE_MAX        600     /* the enemies part of a hand-over line: 3 x ~140 */
+#define ENEMIES_LINE_MAX        1600    /* the enemies part of a hand-over line: (more types, stage 2a) 11 x ~140 */
 #define ENEMIES_POOL_LOG_MAX    20
 #define ADDR_FIELD_FLAGS_BATTLE 0x00db958au  /* WORD: the field's battle flags (BTLMD), written at 0040827a, before the hand-over */
 #define ADDR_BATTLE_FIELD_FLAGS 0x009a88a6u  /* WORD: the battle's copy of them (the loader's tail reads and sets it) */
@@ -63695,7 +64432,9 @@ static BOOL en_tail(struct en_tail *t, const BYTE *kind_table)
 #define ADDR_LOADER_DONE        0x009a89d0u  /* DWORD: 1 when the loader has copied a scene (its callers reset it) */
 #define ADDR_SCENE_SETUP        0x009a8750u  /* 0x14: location, next, escape, ffff, 4 x camera words, flags, kind, camera byte */
 #define ADDR_SCENE_CAMERA       0x009a8764u  /* 0x30 */
-#define ADDR_SCENE_ATTACKS      0x009a90c4u  /* 0x380, then IDs 009a9444 (0x40), names 009a9484 (0x400) */
+#define ADDR_SCENE_ATTACKS      MT(T4, 0x009a90c4u)  /* 0x380, then IDs 009a9444 (0x40), names 009a9484 (0x400) in the game */
+#define ADDR_SCENE_ATTACK_IDS   MT(T5, 0x009a9444u)  /* (more types, stage 1) three tables once moved (`moved` / `on`) */
+#define ADDR_SCENE_ATTACK_NAMES MT(T6, 0x009a9484u)
 #define ADDR_SCENE_FORMATION_AI 0x009a9afcu  /* 0x200, then the enemy AI 009a9cfc (0x1000) */
 #define ADDR_KIND_TABLE         0x007b76f0u  /* the kind byte's word (009aad20): 00 01 02 03 04 03 03 03 */
 #define ADDR_FIELD_MODE         0x00cc0d84u  /* 1: the field module started the swirl (the main loop's case 0x17) */
@@ -63885,6 +64624,9 @@ static void enemies_env(struct en_env *env)
     env->note = enemies_env_note;
     env->scene_count = enemies_bin_scenes;
     env->pool_first = ENEMIES_POOL_FIRST;
+    env->rows_most = battle_limits_rows_most();     /* (more enemies, stage 2; stage 4) 11 under `on`, else 6 */
+    env->by_next = enemies_load_by_next;            /* (more enemies, stage 3) a `next`'s load (load_scene_hook) */
+    env->next_from = enemies_load_next_from;
 }
 
 /* ---- the game's scene.bin: every scene attack's record by ID (the first scene that has it), once ---- */
@@ -64195,7 +64937,7 @@ static void enemies_read_registry(void)
     }
     log_line("enemies: %s: enemies %s, scenes %s, %d battle map line(s), [models] %d of %d pool models for the run, %d [attack N] section(s), %d problem line(s)",
              ENEMIES_FILE_NAME, enemies_registry.enemies_all ? "all" : "as listed", enemies_registry.scenes_all ? "all" : "as listed",
-             enemies_registry.maps, enemies_registry.models_given, ENEMIES_POOL_COUNT, enemies_registry.attacks, enemies_registry.problems);
+             enemies_registry.maps, enemies_registry.models_given, ENEMIES_MODELS_KEY_COUNT, enemies_registry.attacks, enemies_registry.problems);
 }
 
 /* The pool's table as it is outside a DLL battle: [models], and the slots held for the run while it
@@ -64309,10 +65051,11 @@ static void enemies_built_line(char *out)          /* out: ENEMIES_LINE_MAX */
     int i, n = 0;
 
     out[0] = 0;
-    for (i = 0; i < enemies_staged.enemies && i < 3; i++)
-        n += wsprintfA(out + n, "%s%d '%.31s' (%.31s%s)", i ? ", " : "", enemies_staged.dll ? ENEMIES_POOL_FIRST + i : -1,
+    for (i = 0; i < enemies_staged.enemies && i < EN_TYPES_MOST; i++)      /* (more types, stage 2a) up to 11, each its own model */
+        n += wsprintfA(out + n, "%s%d '%.31s' (%.31s%s)", i ? ", " : "", enemies_staged.dll ? (int)enemies_staged.model[i] : -1,
                        enemies_staged.name[i], enemies_staged.folder[i],
-                       enemies_staged.no_model[i] ? ": no model\\aa, the archive's own model of the number is drawn" : "");
+                       !enemies_staged.no_model[i] ? "" : enemies_staged.enemies > EN_TYPES_GAME ? ": no model\\aa" :
+                       ": no model\\aa, the archive's own model of the number is drawn");
 }
 
 static BOOL enemies_hand_over(WORD game, LONG wanted, const char *why)
@@ -64340,10 +65083,11 @@ static BOOL enemies_hand_over(WORD game, LONG wanted, const char *why)
     }
     InterlockedExchange(&enemies_staged_fresh, 1);
     enemies_built_line(line);
-    log_line("enemies: battle %u -> %ld (DLL scene %d '%s' formation %d; %s): enemies %s; stand-in battle %d (scene %d:%d); AI %d of 4096 bytes; %d attacks (%d of the kernel); built in %lu ms",
+    log_line("enemies: battle %u -> %ld (DLL scene %d '%s' formation %d; %s): enemies %s; stand-in battle %d (scene %d:%d); AI %d of %d bytes%s; %d attacks (%d of the kernel%s); built in %lu ms",
              game, wanted, enemies_staged.scene, enemies_staged.scene_name, enemies_staged.formation, why, line, enemies_staged.stand_in,
-             enemies_staged.stand_in >> 2, enemies_staged.stand_in & 3, enemies_staged.ai_bytes, enemies_staged.attacks,
-             enemies_staged.kernel_attacks, GetTickCount() - started);
+             enemies_staged.stand_in >> 2, enemies_staged.stand_in & 3, enemies_staged.ai_bytes, enemies_staged.ai_block ? EN_AI_BLOCK_MOST : 4096,
+             enemies_staged.ai_block ? " (this DLL's block)" : "", enemies_staged.attacks, enemies_staged.kernel_attacks,
+             enemies_staged.extra_attacks ? ", 32 in the scene, the rest beside it" : "", GetTickCount() - started);
     return TRUE;
 }
 
@@ -64921,10 +65665,10 @@ static void battle_menu_field_read(void)
 #define FN_SUR_PARTY_PLACE      0x0042ae73u
 #define SITE_SUR_NEXT_ENEMIES   0x00429f9bu  /* in FUN_00429d8a (case 8): call FUN_0042b8d2 (the enemies' places) */
 #define FN_SUR_ENEMY_PLACE      0x0042b8d2u
-#define ADDR_SUR_HOME_PLACE     0x00bfd0a0u  /* 3 shorts (x, y, z) per actor: its home place (opcodes fa / a6 put it back there) */
-#define ADDR_SUR_POSITION       0x00be12deu  /* 3 shorts per actor, 0x1aec apart: its place now */
-#define ADDR_SUR_FACING         0x00be12d8u  /* short per actor: its facing, 4096 a turn */
-#define ADDR_SUR_HOME_DIRECTION 0x00be1190u  /* short per actor: its home direction (f9, and e5 under kind 0, face it again) */
+#define ADDR_SUR_HOME_PLACE     BAT(A11, 0x00bfd0a0u)  /* 3 shorts (x, y, z) per actor: its home place (opcodes fa / a6 put it back there) */
+#define ADDR_SUR_POSITION       BAT(A1, 0x00be12deu)  /* 3 shorts per actor, 0x1aec apart: its place now */
+#define ADDR_SUR_FACING         BAT(A1, 0x00be12d8u)  /* short per actor: its facing, 4096 a turn */
+#define ADDR_SUR_HOME_DIRECTION BAT(A1, 0x00be1190u)  /* short per actor: its home direction (f9, and e5 under kind 0, face it again) */
 #define ADDR_SUR_ENEMY_COUNT    0x00bf2050u  /* signed byte: the enemies FUN_0042b8d2 placed, actors 4 up */
 #define SUR_ACTOR_STRIDE        0x1aecu
 #define SUR_LOG_MAX             200
@@ -64936,10 +65680,10 @@ static struct {
     int placed;                 /* the party stands on the triangle in this battle */
     short px[3], pz[3], pf[3];  /* the three party places and their facings */
     int enemies;                /* actors 4 .. 4 + enemies - 1, at the last placement */
-    signed char place[6], side[6];  /* (stage 2) each enemy's party place 0-2 and side (en_sur_assign); -1: no enemy */
+    signed char place[EN_ROWS_MOST], side[EN_ROWS_MOST];  /* (stage 2) each enemy's party place 0-2 and side (en_sur_assign); -1: no enemy */
     int count[3];               /* the enemies of each place */
-    short facing[6];
-    unsigned reach[3];          /* (stage 2) each party place's reach set (en_sur_reach), enemy bits 4-9 */
+    short facing[EN_ROWS_MOST];     /* ((more enemies, stage 6) EN_ROWS_MOST wide: EN_SUR_PER_PLACE may be raised) */
+    unsigned reach[3];          /* (stage 2) each party place's reach set (en_sur_reach), enemy bits 4-9 ((stage 6) to 14) */
 } sur;
 static LONG sur_hooks;          /* 1: both calls chained; -1: refused at start-up; 0: enemies off (never tried) */
 static LONG sur_logged;
@@ -64990,8 +65734,8 @@ static void sur_arm(int formation)
 /* The triangle and the enemies' facings, after the game's placement (`when`: for the log). */
 static void sur_apply(const char *when)
 {
-    char party[400], foes[700];
-    short ex[6], ez[6];
+    char party[400], foes[1024];        /* ((stage 6) EN_ROWS_MOST enemies of about 80 characters) */
+    short ex[EN_ROWS_MOST], ez[EN_ROWS_MOST];
     int k, i, n = *(const signed char *)ADDR_SUR_ENEMY_COUNT, at;
     BYTE kind = *(const BYTE *)ADDR_BATTLE_KIND;
 
@@ -65028,8 +65772,8 @@ static void sur_apply(const char *when)
     }
     if (n < 0)
         n = 0;
-    if (n > 6)
-        n = 6;
+    if (n > EN_ROWS_MOST)                /* (stage 6) */
+        n = EN_ROWS_MOST;
     for (i = 0; i < n; i++) {
         const short *home = (const short *)(ADDR_SUR_HOME_PLACE + (4 + i) * 6);
 
@@ -65038,7 +65782,7 @@ static void sur_apply(const char *when)
     }
     en_sur_assign(n, ex, ez, sur.front, sur.place, sur.side, sur.count);
     at = 0;
-    for (i = 0; i < 6; i++) {
+    for (i = 0; i < EN_ROWS_MOST; i++) {     /* (stage 6) */
         int k2, facing;
 
         if (i >= n) {
@@ -65062,8 +65806,8 @@ static void sur_apply(const char *when)
     if (InterlockedIncrement(&sur_logged) <= SUR_LOG_MAX) {
         log_line("surrounded: battle %lu formation %d, %s: party_radius %d, party_front %d degrees:%s", sur.battle, sur.formation, when,
                  sur.radius, sur.front, party);
-        log_line("surrounded: battle %lu: %d enemies (in front of places 0/1/2: %d/%d/%d):%s", sur.battle, n, sur.count[0], sur.count[1],
-                 sur.count[2], n ? foes : " none");
+        log_line("surrounded: battle %lu: %d enemies (in front of places 0/1/2: %d/%d/%d; the rule: at most %d in front of each member):%s",
+                 sur.battle, n, sur.count[0], sur.count[1], sur.count[2], EN_SUR_PER_PLACE, n ? foes : " none");     /* (stage 6) the rule named */
         log_line("surrounded: battle %lu: reach sets (enemy actor bits): place 0 %04x, place 1 %04x, place 2 %04x; the reach rule is %s",
                  sur.battle, sur.reach[0], sur.reach[1], sur.reach[2],
                  sur_reach_on > 0 ? "on" : "NOT on (start-up line \"surrounded: reach rule\"): every member reaches every enemy");
@@ -65172,7 +65916,7 @@ static void install_surrounded(int *ok, int *total)
 #define ADDR_SUR_MENU_WINDOWS   0x00dc2068u  /* byte per battle menu window, 2 = open; 0x13 = Manipulate's list (FUN_006d86d2) */
 #define ADDR_SUR_QUEUE_ENTRY    0x009a9884u  /* the queue entry being built (FUN_00435789): [0] priority, [2] actor, [6] targets */
 #define ADDR_SUR_ATTACKER       0x009aea64u  /* int: the actor of the action being built (FUN_00435d81) */
-#define ADDR_SUR_LONG_RANGE     0x009a8b39u  /* byte, 0x44 per party slot: 2 = long range (FUN_005cfbf5) */
+#define ADDR_SUR_LONG_RANGE     BAT(A5, 0x009a8b39u)  /* byte, 0x44 per party slot: 2 = long range (FUN_005cfbf5) */
 #define SUR_COMMAND_SUMMON      3           /* action[10] (Summon, W-Summon 0x16 mapped by 007b7618), and the menu's command */
 #define SUR_COMMAND_W_SUMMON    0x16
 #define SUR_PRIORITY_COUNTER    1           /* FUN_005c8cfa queues a counter (kind 2) at priority 1, at its attackers */
@@ -65220,7 +65964,7 @@ static unsigned sur_out_of_reach(int actor)
             alive++;
     if (alive <= 1)
         return 0;                       /* the last one standing reaches every enemy */
-    return 0x3f0u & ~sur.reach[actor];
+    return battle_limits_enemy_mask() & ~sur.reach[actor];     /* (stage 6) */
 }
 
 static BOOL sur_long_range(int actor)
@@ -65235,7 +65979,7 @@ static const char *sur_exempt(const int *action)
 
     if (action[ACT_COMMAND_TYPE] == SUR_COMMAND_SUMMON)
         return "a summon";
-    if (entry[0] == SUR_PRIORITY_COUNTER && (int)(signed char)entry[2] == action[ACT_ACTOR] && (*(const WORD *)(entry + 6) & 0x3f0u)
+    if (entry[0] == SUR_PRIORITY_COUNTER && (int)(signed char)entry[2] == action[ACT_ACTOR] && (*(const WORD *)(entry + 6) & battle_limits_enemy_mask())
         && sur_long_range(action[ACT_ACTOR]))
         return "a long-range member's counter";
     return NULL;
@@ -65275,7 +66019,7 @@ static void sur_reach_trim(int *action, unsigned out, unsigned asked, const char
         return;
     action[ACT_TARGETS] &= ~(int)out;
     now = (unsigned)action[ACT_TARGETS] & 0xffff;
-    if (((asked & out) || (!now && (asked & 0x3f0u))) && sur_reach_line())
+    if (((asked & out) || (!now && (asked & battle_limits_enemy_mask()))) && sur_reach_line())     /* (stage 6) */
         log_line("surrounded: actor %d command %02x (%s): targets asked %04x, out of its reach %04x: %s %04x", action[ACT_ACTOR],
                  action[ACT_COMMAND] & 0xff, where, asked & 0xffff, out, now ? "goes at" : "no target in reach (the game's no-target exit)", now);
 }
@@ -65303,7 +66047,7 @@ static BOOL sur_counter_allowed(int actor)
     unsigned out;
 
     sur_counter_hold = 0;
-    if (attacker < 4 || attacker > 9)
+    if (attacker < 4 || attacker >= battle_limits_actor_end())     /* (stage 6) */
         return TRUE;
     out = sur_out_of_reach(actor);
     if (!(out & (1u << attacker)))
@@ -65339,7 +66083,7 @@ static void sur_menu_narrow(void)
         log_line("surrounded: member %d's target cursor (command %02x): the enemies out of its reach (%04x) are not offered: pool %04x -> %04x",
                  actor, command, out, pool, pool & ~out);
     sur_menu_said[actor] |= 1;
-    if (!(pool & ~out & 0x3f0u) && !(sur_menu_said[actor] & 2)) {
+    if (!(pool & ~out & battle_limits_enemy_mask()) && !(sur_menu_said[actor] & 2)) {     /* (stage 6) */
         sur_menu_said[actor] |= 2;
         if (sur_reach_line())
             log_line("surrounded: member %d has no enemy in reach: its cursor offers no enemy (one target: an ally, as the game when no enemy can be aimed at; all enemies: confirm buzzes)",
@@ -65456,7 +66200,7 @@ static void install_surrounded_reach(int *ok, int *total)
    a refused counter call leaves stage 2's rule: no counter at all from out of reach). FFNx 1.24.3 reads the state
    table (entries 0, 19, 26 at its start-up, not entry 2) and patches none of these routines. */
 #define ADDR_SUR_ACTOR_FLAGS    0x009ab0e0u  /* dword, 0x68 per actor: 0x80 "faces +z" (the back-hit test), 0x40 back row */
-#define ADDR_SUR_ROW_SHOWN      0x009a87fau  /* word, 0x10 per party slot: 1 = back row (FUN_005d0ca0; the places, FUN_0042b4af) */
+#define ADDR_SUR_ROW_SHOWN      BAT(A6, 0x009a87fau)  /* word, 0x10 per party slot: 1 = back row (FUN_005d0ca0; the places, FUN_0042b4af) */
 #define ADDR_SUR_BACK_MULT      0x009ab0eeu  /* byte, 0x68 per actor: the back-hit multiplier, in eighths */
 #define SITE_SUR_ROW_CHANGE     0x005c92b6u  /* in FUN_005c92a7 (handler 0x04): c7 40 20 ff ff ff ff [e8 a5 ec ff ff] 85 c0 74 49 */
 #define SITE_SUR_ROW_EFFECT     0x005dd290u  /* in FUN_005dc880 (effect 0x19): e9 c3 03 00 00 [e8 cb ac fe ff] 85 c0 74 68 */
@@ -65473,7 +66217,7 @@ static void install_surrounded_reach(int *ok, int *total)
 
 static LONG sur_rules_logged;
 static LONG sur_rows_live, sur_reflect_live, sur_back_live;
-static BYTE sur_back_said[3][6];        /* member k hit from behind by actor 4 + i: said once a battle */
+static BYTE sur_back_said[3][EN_ROWS_MOST];     /* member k hit from behind by actor 4 + i: said once a battle ((stage 6) 11) */
 static BYTE sur_change_said[3];
 
 static BOOL sur_rules_line(void)
@@ -65514,7 +66258,7 @@ static void sur_rules_apply(void)
 
     for (k = 0; k < 3; k++) {
         sur_change_said[k] = 0;
-        for (i = 0; i < 6; i++)
+        for (i = 0; i < EN_ROWS_MOST; i++)     /* (stage 6) the whole row */
             sur_back_said[k][i] = 0;
     }
     sur_rows_off();                     /* (stage 4b) done at sur_arm already: nothing is expected to be left here */
@@ -65532,7 +66276,7 @@ static int sur_back_hit_begin(const int *action, DWORD *saved)
     int attacker = action[ACT_ACTOR], target = action[0x82];
     DWORD *flags;
 
-    if (sur_back_live <= 0 || !sur_on() || attacker < 4 || attacker > 9 || target < 0 || target > 2)
+    if (sur_back_live <= 0 || !sur_on() || attacker < 4 || attacker >= battle_limits_actor_end() || target < 0 || target > 2)     /* (stage 6) */
         return 0;
     if (attacker - 4 >= sur.enemies || sur.place[attacker - 4] < 0 || sur.place[attacker - 4] == target)
         return 0;                       /* one of its own enemies (or one the placement did not see) */
@@ -65633,7 +66377,7 @@ static unsigned __cdecl sur_reflect_pick_hook(int reflector)
     unsigned out, pool;
 
     if (reflector >= 0 && reflector <= 2 && (out = sur_out_of_reach(action[ACT_ACTOR])) != 0 && !sur_exempt(action)) {
-        pool = *(const WORD *)ADDR_BATTLE_ACTORS & 0x3f0u;     /* the game's pool for a party reflector */
+        pool = *(const WORD *)ADDR_BATTLE_ACTORS & battle_limits_enemy_mask();     /* the game's pool for a party reflector ((stage 6) its mask, raised by stage 0) */
         if (pool & ~out) {
             unsigned bit = ((unsigned (__cdecl *)(unsigned))FN_SUR_PICK_ONE)(pool & ~out) & 0xffffu;
 
@@ -65877,6 +66621,7 @@ static void __cdecl far_exit_hook(void)
     far_apply(0, "the battle is over");
     stage_release("the battle is over");    /* (stage model) a served stage given back */
     stage_move_release("the battle is over");   /* (stage section) */
+    battle_limits_battle_end("the battle module's exit");   /* (more enemies) the headroom line and the canary's last look; nothing unless moved */
 }
 
 /* enemies_start: every byte read and called checked, then the battle's exit chained; all or nothing. */
@@ -67177,9 +67922,20 @@ static void enemies_overwrite(DWORD number)
         copy_bytes(img + EN_O_CAMERA + 0x30 * f, records, 0x30);
     }
     copy_bytes((BYTE *)ADDR_SCENE_FORMATION, img + EN_O_ROWS + 0x60 * f, 0x60);
+    battle_limits_scene_rows((const BYTE (*)[16])enemies_staged.extra_rows[f], enemies_staged.extra_count[f]);   /* (more enemies, stage 2; stage 4) rows 7-11, then 0xff */
     copy_bytes((BYTE *)ADDR_SCENE_ENEMIES, img + EN_O_ENEMY, 0x228);
-    copy_bytes((BYTE *)ADDR_SCENE_ATTACKS, img + EN_O_ATTACK, 0x380 + 0x40 + 0x400);  /* records, IDs, names: one run in both */
+    copy_bytes((BYTE *)ADDR_SCENE_ATTACKS, img + EN_O_ATTACK, 0x380);         /* records, IDs, names: one run in the image; */
+    copy_bytes((BYTE *)ADDR_SCENE_ATTACK_IDS, img + EN_O_ATTACK_ID, 0x40);            /* (more types, stage 1) three copies: */
+    copy_bytes((BYTE *)ADDR_SCENE_ATTACK_NAMES, img + EN_O_ATTACK_NAME, 0x400);        /* the game's three are moved apart */
     copy_bytes((BYTE *)ADDR_SCENE_FORMATION_AI, img + EN_O_FORMATION_AI, 0x200 + 0x1000);
+    /* (more types, stage 2a) under `on`: types 4-11, attacks 33-127 and the AI beside the image (each nothing when the build has
+       none; the load's start put the moved tables' tails back) */
+    battle_limits_scene_types(enemies_staged.extra_ids, (const BYTE (*)[0xb8])enemies_staged.extra_records, enemies_staged.extra_types);
+    battle_limits_scene_attacks((const BYTE (*)[0x1c])enemies_staged.extra_attack_record, enemies_staged.extra_attack_id,
+                                (const BYTE (*)[0x20])enemies_staged.extra_attack_name, enemies_staged.extra_attacks);
+    if (enemies_staged.ai_block && !battle_limits_scene_ai(enemies_staged.ai, (DWORD)enemies_staged.ai_bytes))
+        log_line("enemies: battle %lu: its enemy AI (%d bytes) could not be given to this DLL's block (more_enemies is not on now): the scene's own area plays",
+                 number, enemies_staged.ai_bytes);
     t.field_flags = enemies_load.field_flags;
     t.flags = *(const WORD *)(ADDR_SCENE_SETUP + 0x10);
     t.kind = *(const BYTE *)(ADDR_SCENE_SETUP + 0x12);
@@ -67204,10 +67960,13 @@ static void enemies_overwrite(DWORD number)
         log_line("camera_records: %s: the formation's camera records are the scene file's (record 0, the resting view: eye (%d, %d, %d), focus (%d, %d, %d))",
                  where, r[0], r[1], r[2], r[3], r[4], r[5]);
     }
-    /* the pool: slot i's model from its folder for this battle */
+    /* the pool: slot i's model from its folder for this battle; (more types, stage 2a; PLAN_CHECK minor 5) by MODEL NUMBER: pool
+       number 365 + i is the folder of the battle's type whose model it is (a list of 4-11 keeps each name's place in the list) */
     for (i = 0; i < ENEMIES_POOL_COUNT; i++) {
-        enemies_model_assign(i, i < 3 && enemies_staged.served[i] ? enemies_staged.folder[i] : "");
-        any |= i < 3 && enemies_staged.served[i];
+        const char *folder = en_pool_folder(&enemies_staged, ENEMIES_POOL_FIRST, i);
+
+        enemies_model_assign(i, folder);
+        any |= folder[0] != 0;
     }
     InterlockedExchange(&enemies_battle_assigned, 1);   /* (until the battle is over: [models] again then) */
     if (any && enemies_driver_found) {
@@ -67247,9 +68006,10 @@ static void enemies_load_scene(DWORD number, void *callback)
                 far_apply(0, "the stand-in battle 0");     /* (far plane) a raised one put back */
             } else {
                 enemies_built_line(line);
-                log_line("enemies: battle %lu (DLL scene %d '%s' formation %d, built at its load): enemies %s; stand-in battle %d; AI %d of 4096 bytes; %d attacks; %lu ms",
+                log_line("enemies: battle %lu (DLL scene %d '%s' formation %d, built at its load): enemies %s; stand-in battle %d; AI %d of %d bytes%s; %d attacks; %lu ms",
                          number, enemies_staged.scene, enemies_staged.scene_name, enemies_staged.formation, line, enemies_staged.stand_in,
-                         enemies_staged.ai_bytes, enemies_staged.attacks, GetTickCount() - started);
+                         enemies_staged.ai_bytes, enemies_staged.ai_block ? EN_AI_BLOCK_MOST : 4096, enemies_staged.ai_block ? " (this DLL's block)" : "",
+                         enemies_staged.attacks, GetTickCount() - started);
             }
         }
         enemies_load.stand_in = enemies_load.failed ? 0 : (DWORD)enemies_staged.stand_in;
@@ -67343,7 +68103,7 @@ static void enemies_attack_note(int *action)
     char from[64], why[220], cameras[80];
     BOOL noted = FALSE, said;
 
-    if (!enemies_live || actor < 4 || actor >= 10)
+    if (!enemies_live || actor < 4 || actor >= battle_limits_actor_cap())     /* (stage 6) an index guard: enemy_native, effect_copy_cast (15) */
         return;
     if (!en_extras_find(&enemies_staged, enemies_battle_assigned && enemies_staged_ok, &enemies_registry, action[2], id, &x))
         return;
@@ -67480,6 +68240,7 @@ static void load_game_settings(void)
     fields_keys_begin();           /* (field capacity) fields_file, fields_table_size, field_buffer_bytes: their defaults */
     bl_keys_begin();                /* (breaking limits) breaking_limits, wide_skeletons: their defaults */
     flim_keys_begin();              /* (field limits) field_limits: off unless the file says on */
+    blim_keys_begin();              /* (more enemies) more_enemies: off unless the file says moved */
     enemies_keys_begin();           /* (enemies) enemies: off unless the file says on */
     battle_menu_keys_begin();       /* (battle menu) battle_menu and its test mode's keys: their defaults */
     warp_menu_keys_begin();         /* (warp menu) warp_menu: on unless the file says off; the table is read again at the page's next opening */
@@ -67680,6 +68441,11 @@ static void load_game_settings(void)
                     log_line("game file line %d: %s", line_number, box_fault);
                     problems++;
                 }
+            } else if ((box_answer = blim_key_line(start, key_end, value, stop, &box_fault)) != 0) {    /* (more enemies) more_enemies */
+                if (box_answer < 0) {
+                    log_line("game file line %d: %s", line_number, box_fault);
+                    problems++;
+                }
             } else if ((box_answer = enemies_key_line(start, key_end, value, stop, &box_fault)) != 0) { /* (enemies) enemies */
                 if (box_answer < 0) {
                     log_line("game file line %d: %s", line_number, box_fault);
@@ -67738,6 +68504,7 @@ static void load_game_settings(void)
     fields_keys_settle();           /* (field capacity) built once at start-up: a later change is said, not taken */
     bl_keys_settle();               /* (breaking limits) the calls are patched once, at start-up */
     flim_keys_settle(bl_master_asked);  /* (field limits) taken at the first reading; moved at the kernel load */
+    blim_keys_settle(bl_master_asked);  /* (more enemies) taken at the first reading; moved at DllMain and the kernel load */
     bs_keys_settle();               /* (vertex bones) behind it: it needs that call */
     enemies_keys_settle();          /* (enemies) taken at start-up only; set up by install_hooks (enemies_start); before test_battle, which asks it */
     test_battle_settle();           /* (test_battle) */
@@ -70074,7 +70841,7 @@ static void camera_roll_battle_start(void)
                                                 within a dozen frames) */
 #define CAMERA_FF8_CHECKS       10           /* self-check lines a cast */
 /* camera stage 2: the body points (frames 1-4) */
-#define ADDR_CAMERA_BODY_POINT  0x00be11a3u  /* per actor (+ x 0x1aec), signed byte: its model's point 0, a bone entry of
+#define ADDR_CAMERA_BODY_POINT  BAT(A1, 0x00be11a3u)  /* per actor (+ x 0x1aec), signed byte: its model's point 0, a bone entry of
                                                 00be1d24 (FUN_0042b66a copies 16 from the model's data + 0x12): the point
                                                 FF7 projects for the cursor and damage numbers (FUN_0042f3e8: 0042fca1 reads
                                                 it, 0042fcf2 FUN_0067ce9d -> 00bf2e24) and aims its own spells at
@@ -70142,7 +70909,7 @@ static LONG camera_clock_logs;          /* (the action's clock) CAMERA_CLOCK_LOG
    player writes nothing (camera_ff8_step). */
 #define CAMERA_CLOCK_FRAMES     2400         /* the action's frames at most (160 s at 15 a second): a cap, not a length */
 #define CAMERA_CLOCK_CALLS      (CAMERA_CLOCK_FRAMES * 4 + 60)   /* calls at most (FFNx's frames between at 60 fps: four a frame) */
-#define ADDR_CAMERA_HOME_Y      0x00be12e0u  /* per actor, short: its place y (battle_model_state.modelPosition.y; x 00be12de, z 00be12e2) */
+#define ADDR_CAMERA_HOME_Y      BAT(A1, 0x00be12e0u)  /* per actor, short: its place y (battle_model_state.modelPosition.y; x 00be12de, z 00be12e2) */
 /* (the list of 60 as the states' task takes it: FN_NEW_WATCH_TASK FUN_005bed92, its first bytes 55 8b ec 51 66 c7 checked
    once (watch_task_state), ADDR_WATCH_TASK_FNS 00bfb1b0, _DATA 00bfc3a0, _INDEX 00bf2df4, _COUNT 00be10e8, WATCH_TASKS 60) */
 static struct {
@@ -70153,8 +70920,8 @@ static struct {
     int frame, calls;                   /* the action's frame (not counted while the effects are paused), the task's calls */
 } camera_clock;
 /* (the home spot) each actor's place at its last action's set-up (handler 0x0c, action_setup_hook) */
-static short camera_home[10][3];
-static BYTE camera_home_set[10];
+static short camera_home[BATTLE_ACTORS][3];     /* ((more enemies, stage 6) actors 0-14) */
+static BYTE camera_home_set[BATTLE_ACTORS];
 static BYTE camera_home_said;
 /* (camera stage 2) the zoom (zoom = fov): the battle's H */
 static struct {
@@ -70231,7 +70998,7 @@ static void camera_ff8_body(int actor, int out[3])
    this battle (an actor whose action passed no attack set-up): its place now, said once a battle. */
 static void camera_ff8_home(int actor, int out[3])
 {
-    if (actor >= 0 && actor < 10 && camera_home_set[actor]) {
+    if (actor >= 0 && actor < battle_limits_actor_cap() && camera_home_set[actor]) {     /* (stage 6) an index guard */
         out[0] = camera_home[actor][0];
         out[1] = 0;
         out[2] = camera_home[actor][2];
@@ -70250,7 +71017,7 @@ static void camera_home_latch(int actor)
 {
     DWORD base;
 
-    if (actor < 0 || actor >= 10)
+    if (actor < 0 || actor >= battle_limits_actor_cap())     /* (stage 6) an index guard */
         return;
     base = (DWORD)actor * ACTOR_EFFECT_STRIDE;
     camera_home[actor][0] = *(const short *)(ADDR_NATIVE_PLACE_X + base);
@@ -70280,7 +71047,7 @@ static int camera_ff8_base(void *context, int ref, int bone, int out[3], int m[9
             out[t] = play->out[ref == CAMERA_FF8_FOCUS][t];
         return 0;
     }
-    for (t = 0; t < 10; t++)
+    for (t = 0; t < battle_limits_actor_end(); t++)     /* (stage 6) */
         if (camera_ff8.mask >> t & 1) {
             int x = *(const short *)(ADDR_NATIVE_PLACE_X + (DWORD)t * ACTOR_EFFECT_STRIDE);
             int z = *(const short *)(ADDR_NATIVE_PLACE_Z + (DWORD)t * ACTOR_EFFECT_STRIDE);
@@ -70358,7 +71125,7 @@ static int camera_ff8_base(void *context, int ref, int bone, int out[3], int m[9
    them, from FF7's battle (each one's evidence in the note's table): */
 #define ADDR_CAMERA_SEQ_PRESENT 0x009a8894u  /* word: the actors in the battle, a bit each (FUN_005dc390 ANDs it with 009a8896) */
 #define ADDR_CAMERA_SEQ_STATUS  0x009ab0dcu  /* dword, 0x68 per actor: the statuses; bit 0 Death */
-#define ADDR_CAMERA_SEQ_IDLE    0x00bf2df8u  /* char per actor: the idle script the display uses (FUN_0042db05 copies it from
+#define ADDR_CAMERA_SEQ_IDLE    BAT(A9, 0x00bf2df8u)  /* char per actor: the idle script the display uses (FUN_0042db05 copies it from
                                                 009a87f5 + actor x 0x10, which FUN_004326bf works out: 2 dead, 1 the weak idle:
                                                 HP x 4 < max HP or sleep, poison and the others of 0x0e20008c) */
 #define CAMERA_SEQ_READS        12           /* variables a run's log line names */
@@ -70416,7 +71183,7 @@ static int camera_ff8_seq_read(void *context, int v)
     int value = 0, t, last = -1, n = 0;
 
     (void)context;
-    for (t = 0; t < 10; t++)
+    for (t = 0; t < battle_limits_actor_end(); t++)     /* (stage 6) */
         if (camera_ff8.mask >> t & 1)
             last = t, n++;
     if (v < 8)
@@ -71086,7 +71853,7 @@ static void camera_ff8_begin(WORD serial, int actor, int mask, int clock)
     camera_ff8.serial = serial;
     camera_ff8.active = camera_ff8.done = camera_ff8.wrote = 0;
     camera_ff8.actor = actor;
-    camera_ff8.mask = mask & 0x3ff;
+    camera_ff8.mask = mask & (int)battle_limits_actor_mask();     /* (stage 6) */
     camera_ff8.clock = (BYTE)clock;
     camera_ff8.over_said = 0;
 }
@@ -71385,7 +72152,7 @@ static void camera_ff8_battle_start(void)
         log_line("camera %x (engine ff8): the action's clock still on as a battle starts (its frame %d): dropped", camera_clock.camera,
                  camera_clock.frame);
     camera_clock.running = camera_clock.second_said = camera_clock.fixed_said = camera_clock.full_said = 0;
-    for (i = 0; i < 10; i++)
+    for (i = 0; i < BATTLE_ACTORS; i++)     /* (stage 6) the whole array */
         camera_home_set[i] = 0;
     camera_home_said = 0;
 }
@@ -71480,7 +72247,7 @@ static void camera_clock_effect_step(int actor)
     const struct own_camera *c;
     short *task;
 
-    if (actor < 0 || actor >= 10)
+    if (actor < 0 || actor >= battle_limits_actor_cap())     /* (stage 6) an index guard (camera_home through the clock's actor) */
         return;
     c = camera_ff8_find(camera);
     if (!c || c->clock != CAMERA_CLOCK_ACTION)
@@ -71538,7 +72305,7 @@ static void camera_clock_effect_step(int actor)
     task[2] = (short)actor;
     task[3] = (short)camera_clock.serial;
     camera_clock.actor = actor;
-    camera_clock.mask = *(const WORD *)ADDR_EFFECT_TARGETS & 0x3ff;   /* the record's results (what an effect is handed here) */
+    camera_clock.mask = *(const WORD *)ADDR_EFFECT_TARGETS & battle_limits_actor_mask();     /* (stage 6) */   /* the record's results (what an effect is handed here) */
     camera_clock.camera = camera;
     camera_clock.frame = camera_clock.calls = 0;
     camera_clock.second_said = 0;
@@ -71622,7 +72389,7 @@ static void view_lift_install(int actor)
    00bf2e20 of the bone the ab file's byte 0x12 names, projected each frame by FUN_0042f3e8 from the posed skeleton)
    and the damage numbers (FUN_005bb410: that bone's place, FUN_005d2e00) follow the bones, so the lift; the status
    marks (FUN_005ba7c0 / FUN_005ba893: the height word 00bf23ea, word 8 of the ab file) stay at the standing height. */
-#define ADDR_MARK_HEIGHT        0x00bf23e6u  /* short, 0x74 per actor: the pointer's height, added to MARK.DAT's points */
+#define ADDR_MARK_HEIGHT        BAT(A2, 0x00bf23e6u)  /* short, 0x74 per actor: the pointer's height, added to MARK.DAT's points */
 #define SITE_MARK_HEIGHT_A      0x005b9ccbu  /* FUN_005b9c8e: mov dx, [eax+00bf23e6] (into the pyramid's own record) */
 #define SITE_MARK_HEIGHT_B      0x005b9dbau  /* FUN_005b9c8e: movsx eax, word [edx+00bf23e6] (its matrix's height) */
 #define POINTER_LINES           12          /* per battle */
@@ -71857,16 +72624,16 @@ static struct {
     short shake_base[3], shake_written[3];
 } stage_fx2 = { 0, 0, 0, 1, 0, { 0, 0, 0 }, { 0, 0, 0 } };
 /* (stage fx 3) the actors and the backdrop */
-#define STAGE_ACTOR_FADE        0x00be118cu  /* short, per actor STAGE_ACTOR_STRIDE apart: the amount toward the colour (FUN_00429343) */
-#define STAGE_ACTOR_FLAGS       0x00be119du  /* byte: bit 2 the body not drawn (written bit by bit); bit 1 never written */
-#define STAGE_ACTOR_TINT        0x00be11a0u  /* 3 bytes R, G, B: the body's colour (FUN_0066335f in FUN_0042f3e8) */
-#define STAGE_ACTOR_MODEL       0x00be1d20u  /* DWORD: the actor's battle model, 0 none */
-#define STAGE_ACTOR_TURN        0x00be12d6u  /* (actor move) 3 shorts: the turn about X, Y (the facing), Z, 4096 a turn. FUN_0042f3e8
+#define STAGE_ACTOR_FADE        BAT(A1, 0x00be118cu)  /* short, per actor STAGE_ACTOR_STRIDE apart: the amount toward the colour (FUN_00429343) */
+#define STAGE_ACTOR_FLAGS       BAT(A1, 0x00be119du)  /* byte: bit 2 the body not drawn (written bit by bit); bit 1 never written */
+#define STAGE_ACTOR_TINT        BAT(A1, 0x00be11a0u)  /* 3 bytes R, G, B: the body's colour (FUN_0066335f in FUN_0042f3e8) */
+#define STAGE_ACTOR_MODEL       BAT(A1, 0x00be1d20u)  /* DWORD: the actor's battle model, 0 none */
+#define STAGE_ACTOR_TURN        BAT(A1, 0x00be12d6u)  /* (actor move) 3 shorts: the turn about X, Y (the facing), Z, 4096 a turn. FUN_0042f3e8
                                                 converts them to degrees (x 007b74ec, 360/4096) into the model's +0x30/34/38 on
                                                 every drawn frame; draw_3d_model_006840da turns the posed body by Y, then X,
                                                 then Z (each about the world's axis: FUN_0067c17f multiplies on the right)
                                                 about the model's origin, then adds the place */
-#define STAGE_ACTOR_PLACE       0x00be12deu  /* (actor move) 3 shorts: the place x, y (the floor 0, negative up), z: the model's
+#define STAGE_ACTOR_PLACE       BAT(A1, 0x00be12deu)  /* (actor move) 3 shorts: the place x, y (the floor 0, negative up), z: the model's
                                                 +0x24/28/2c in the same draw; the shadow stays on the floor (y -4 / -10) */
 #define STAGE_MOVE_FIELDS       0x3f         /* (actor move) the six fields as bits: 0-2 the place x, y, z; 3-5 the turn X, Y, Z */
 #define STAGE_ACTOR_STRIDE      0x1aecu
@@ -71897,7 +72664,7 @@ static struct stage_actor {
     BYTE move_mine, move_done;          /* (actor move) a bit per field (STAGE_MOVE_FIELDS): this DLL's now / the game's for
                                            the rest of the cast */
     short move_base[6], move_written[6];    /* the game's value when the DLL took the field, and the DLL's last write */
-} stage_actors[10];
+} stage_actors[BATTLE_ACTORS];          /* ((more enemies, stage 6) actors 0-14) */
 static struct {
     BYTE back_said;                     /* this cast's first backdrop said */
     BYTE target_said;                   /* this cast's "a target is not hidden" said */
@@ -72068,7 +72835,7 @@ static int stage_actor_present(int t)
 {
     int enemies = *(const signed char *)STAGE_ENEMY_COUNT;
 
-    if (t < 0 || t > 9 || t == 3 || (t >= 4 && t - 4 >= enemies))
+    if (t < 0 || t >= battle_limits_actor_end() || t == 3 || (t >= 4 && t - 4 >= enemies))     /* (stage 6) */
         return 0;
     return *(const DWORD *)stage_actor_field(t, STAGE_ACTOR_MODEL) != 0;
 }
@@ -72197,7 +72964,7 @@ static void stage_fx_actors_release(const char *why)
     int t, k, shown = 0, handed = 0, game_shown = 0, back = 0, kept = 0, gone = 0, died = 0;
     int placed = 0, place_kept = 0;     /* (actor move) */
 
-    for (t = 0; t < 10; t++) {
+    for (t = 0; t < battle_limits_actor_end(); t++) {     /* (stage 6) */
         if (stage_actor_gone(t)) {
             gone |= 1 << t;
             continue;
@@ -72231,15 +72998,16 @@ static void stage_fx_actors_release(const char *why)
    repeat a frame and write the same values), for the cast by `caster` on the targets `mask`. */
 static void stage_fx_actors_step(WORD serial, const struct nfx_item *items, int count, int frame, DWORD effect, int caster, int mask)
 {
-    struct nfx_actor_state st[10];
+    struct nfx_actor_state st[NFX_ACTORS_MOST];     /* (stage 6) nfx_actors_at fills nfx_actor_end of them */
     int t, k, first = -1, hidden = 0, shown = 0, game_shown = 0, handed = 0, started = 0, game_look = 0, gone = 0, targets = 0;
     int pulsing = 0, died = 0, absent = 0;
     int moved = 0, first_moved = -1, placed = 0, game_placed = 0, left = 0, unmoved = 0, move_targets = 0;    /* (actor move) */
 
     if (stage_fx.serial != serial)
         return;
+    nfx_actor_end_now();                /* (stage 6) */
     nfx_actors_at(items, count, frame, caster, mask, st);
-    for (t = 0; t < 10; t++) {
+    for (t = 0; t < nfx_actors_end(); t++) {     /* (stage 6) as many as nfx_actors_at filled */
         struct stage_actor *a = &stage_actors[t];
         BYTE *flags = stage_actor_field(t, STAGE_ACTOR_FLAGS);
         short *fade = (short *)stage_actor_field(t, STAGE_ACTOR_FADE);
@@ -72471,7 +73239,7 @@ static void stage_fx_begin(WORD serial)
     {                                   /* (stage fx 3) every actor free again; nothing written */
         int t;
 
-        for (t = 0; t < 10; t++) {
+        for (t = 0; t < BATTLE_ACTORS; t++) {     /* (stage 6) the whole array */
             stage_actors[t].look_active = stage_actors[t].look_done = stage_actors[t].hide_held = stage_actors[t].hide_done = 0;
             stage_actors[t].move_mine = stage_actors[t].move_done = 0;     /* (actor move) */
         }
@@ -72579,7 +73347,7 @@ static void stage_fx_battle_start(void)
     {                                   /* (stage fx 3) the first battle's set-up writes the actors' records afresh */
         int t, held = 0;
 
-        for (t = 0; t < 10; t++) {
+        for (t = 0; t < BATTLE_ACTORS; t++) {     /* (stage 6) the whole array */
             held |= (stage_actors[t].look_active || stage_actors[t].hide_held || stage_actors[t].move_mine) << t;
             stage_actors[t].look_active = stage_actors[t].hide_held = 0;
             stage_actors[t].look_done = stage_actors[t].hide_done = 1;
@@ -73525,6 +74293,7 @@ static void reload_config(void)
     refresh_weapon_table();
     load_materia();
     load_commands("Re-init .ini files");   /* (new commands) after the spell and materia files; restore_kernel_tables put ff x8 back */
+    atb_dex_install("Re-init .ini files"); /* (atb_follows_dexterity) the battle-start call, if the key is now yes and nothing put it in */
     load_weapons();
     mirror_new_weapons();
     refresh_gear_tables();
@@ -73536,6 +74305,7 @@ static void reload_config(void)
     commands_learn_settle("Re-init .ini files");   /* (new commands, stage 9b) the learned list entries, after the items file and the characters (their limit items) */
     commands_mix_settle("Re-init .ini files");     /* (new commands, mix) the item results, after the items file and the teaching items */
     rebuild_item_ranks();       /* the sort-by-name places of every 16-bit item number (0-511 placed as before), from the names as they are now (after the characters: a limit item is named in a sheet) */
+    rebuild_type_places("Re-init .ini files");     /* (item sort by type) Arrange > Type's places from the files as they are now; the comparer's site held? */
     wide_items_report();        /* (stage 2) wide items of the items file as it is now: admitted, or why not; nothing with none defined */
     seat_equipment();
     refresh_growth_curves();
@@ -77582,6 +78352,319 @@ static void wide3_hold(const char *moment)
 /* ==== THE WIDE ITEM LIST, STAGE 3 (THE 510-ROW LIST), the sites: end ==== */
 
 
+/* ==== ITEM SORT BY TYPE: begin ====
+   (tools/work/item_sort_type: DESIGN.md as corrected by DESIGN_CHECK.md.) "Arrange > Type" in the Item menu sorts by the
+   thing's NUMBER and nothing else: Arrange (00714640) hands the game's sort (0071475d) the comparer 00714a5b, which compares
+   the two rows' numbers. Here the one operand that names that comparer (the push at 007146c8: its four bytes 007146c9) names
+   the DLL's type_compare instead, which compares the two rows' PLACES in type_place. Without a key anywhere every place is the
+   number itself, so every comparison has the sign the game's gave and the sort makes the same moves: today's order, row for
+   row (one difference: in the game's own 16-bit list an empty row no longer ties with a held thing 511; it is always last).
+   The keys, in a section of the item, weapon, armour and accessory files (a new or wide thing only):
+     sort_type  = restore | cure | battle | greens | source | nut | manual | other | weapon | armour | accessory
+                  right after the LAST of the game's things of that group (7, 19, 61, 69, 76, 84, 94, 104, 255, 287, 319)
+     sort_after = N    right after the game's thing N: 0 to 104 (items) or 128 to 319 (weapons, armour, accessories)
+   Several after one thing: by number among themselves. Both keys: sort_after is used (one line). Only Arrange > Type reads the
+   places: Customize, Field, Battle, Throw, Name, Most and Least are untouched (their pushes and comparers stay the game's and
+   the wide switch's), and so is the box's own list. Nothing is stored in a save: only the order of the rows, as any Arrange.
+   The comparer's convention (READ FROM CODE 00714810-0071482a): cdecl (row a, row b, &the sort's list argument); a and b are
+   pushed as 32 bits from 16-bit registers (only the low 16 bits mean anything); the result is read as a signed 16-bit value
+   (movsx edx,ax), above 0 = a goes after b. The list is the game's 320 words at 00dc0234 (number in the low 9 bits, ffff
+   empty) or, once the wide switch is on, the DLL's wide_list (one dword a row: number in the low 16 bits, ffffffff empty):
+   the switch re-points all 7 list pushes of Arrange to wide_list and stage 4b's wide_sort_used passes the list on as it is,
+   so the comparer tells the two by the list's address. */
+#define TYPE_PLACE_COUNT        (WIDE_GEAR_LAST + 1)    /* 28000: every number a thing can have */
+#define TYPE_UNPLACED           0xffffu                 /* (during a rebuild only) */
+#define TYPE_EMPTY_PLACE        0xffffu                 /* an empty row: after everything */
+#define TYPE_SITE               0x007146c3u             /* push 00714ea3 (the swap: compared) / push 00714a5b (Type's comparer) */
+#define TYPE_SITE_OPERAND       0x007146c9u             /* the comparer's address in that push: the four bytes written */
+#define TYPE_GAME_COMPARER      0x00714a5bu
+#define TYPE_JUMP_ENTRY         0x0071474du             /* Arrange's jump table, case 4 (Type): 007146c3 */
+#define TYPE_ANCHOR_OK(n)       (((n) >= 0 && (n) <= 104) || ((n) >= 128 && (n) <= 319))    /* the game's things: items 0-104, gear 128-319 */
+#define TYPE_ANCHOR_SPAN        320
+#define TYPE_LOG_MOST           16                      /* things named one by one in the log; the rest counted */
+
+static WORD type_place[TYPE_PLACE_COUNT];               /* the place of each number in Arrange > Type (rebuild_type_places) */
+static WORD type_anchor[TYPE_PLACE_COUNT];              /* 0 none, else the game's number it follows + 1 (written by the readers) */
+static int type_sort_state;                             /* 0 not tried; 1 the comparer is the DLL's (for the run); -1 refused */
+
+static const struct { const char *word; int anchor; } type_groups[] = {
+    { "restore", 7 }, { "cure", 19 }, { "battle", 61 }, { "greens", 69 }, { "source", 76 }, { "nut", 84 },
+    { "manual", 94 }, { "other", 104 }, { "weapon", 255 }, { "armour", 287 }, { "accessory", 319 },
+};
+#define TYPE_GROUP_COUNT        ((int)(sizeof type_groups / sizeof type_groups[0]))
+
+/* The place of row `row` of the list at `base`: its number's place; an empty row after everything. A number from 28000 up
+   (nothing has one) keeps itself, as the game's comparer compares it. */
+static DWORD type_place_of(DWORD base, DWORD row)
+{
+    DWORD number;
+
+    if (base == (DWORD)wide_list) {
+        number = wide_list[row] & 0xffffu;          /* (an empty row, ffffffff, gives ffff: after everything, as the switch's comparer has it) */
+    } else {
+        WORD v = ((const WORD *)base)[row];
+
+        if (v == 0xffffu)
+            return TYPE_EMPTY_PLACE;
+        number = v & 0x1ffu;
+    }
+    return number < TYPE_PLACE_COUNT ? type_place[number] : number;
+}
+
+/* Arrange > Type's comparer (pushed at 007146c8 in place of 00714a5b): -1, 0 or 1, as the game's. */
+static int __cdecl type_compare(DWORD a, DWORD b, const DWORD *list)
+{
+    DWORD x = type_place_of(*list, a & 0xffffu), y = type_place_of(*list, b & 0xffffu);
+
+    return x == y ? 0 : x > y ? 1 : -1;
+}
+
+/* (the readers) Is it one of the two keys? */
+static BOOL type_sort_key_is(const char *key, const char *key_end)
+{
+    return word_is(key, key_end, "sort_type") || word_is(key, key_end, "sort_after");
+}
+
+/* (the readers) One line `sort_type = WORD` or `sort_after = N` of the section of `number`: NULL when taken quietly, else the
+   line's text (the reader logs it with the file's name and the line's number). *anchor: the game's number the thing follows
+   (-1 none); *which: the key that gave it (1 sort_type, 2 sort_after). sort_after wins over sort_type, whichever comes first. */
+static const char *type_sort_key(int number, BOOL game_own, int *anchor, int *which, const char *key, const char *key_end,
+                                 const char *value, const char *end)
+{
+    static char text[400];
+    char shown[28];
+    BOOL after = word_is(key, key_end, "sort_after");
+    int found = -1, i;
+
+    if (game_own) {
+        wsprintfA(text, "[%d] is one of the game's own things, which keep the game's order: sort_type / sort_after not read", number);
+        return text;
+    }
+    for (i = 0; i < (int)sizeof shown - 1 && value + i < end; i++)
+        shown[i] = value[i];
+    shown[i] = 0;
+    if (after) {
+        char *p = (char *)value;
+        DWORD n;
+
+        if (parse_number(&p, end, &n) && p == end && n <= 319 && TYPE_ANCHOR_OK((int)n))
+            found = (int)n;
+        else {
+            wsprintfA(text, "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s",
+                      shown, *which ? "the line is not read ([" : "[", number, *which ? "] keeps what the line before gave)" : "] keeps its place by number");
+            return text;
+        }
+    } else {
+        for (i = 0; i < TYPE_GROUP_COUNT && found < 0; i++)
+            if (word_is(value, end, type_groups[i].word))
+                found = type_groups[i].anchor;
+        if (found < 0) {
+            wsprintfA(text, "sort_type = %s is not a group (restore cure battle greens source nut manual other weapon armour accessory): %s%d%s",
+                      shown, *which ? "the line is not read ([" : "[", number, *which ? "] keeps what the line before gave)" : "] keeps its place by number");
+            return text;
+        }
+    }
+    if (!after && *which == 2)
+        return "sort_type and sort_after both given: sort_after is used";
+    i = *which;
+    *anchor = found, *which = after ? 2 : 1;
+    return after && i == 1 ? "sort_type and sort_after both given: sort_after is used" : NULL;
+}
+
+/* (the readers) Before a file is read: its own numbers follow nothing (a key taken out is gone after "Re-init .ini files").
+   file: 0 weapons (320-383, 10000-15999), 1 armour (384-415, 16000-21999), 2 accessories (416-447, 22000-27999), 3 items
+   (105-127, 448-511, 1024-9999). */
+static void type_anchor_clear_file(int file)
+{
+    static const struct { int first, last; } spans[4][3] = {
+        { { NEW_WEAPON_FIRST_ITEM, NEW_WEAPON_FIRST_ITEM + NEW_WEAPON_COUNT - 1 }, { WIDE_GEAR_FIRST, WIDE_GEAR_FIRST + 5999 }, { 1, 0 } },
+        { { NEW_ARMOUR_FIRST_ITEM, NEW_ARMOUR_FIRST_ITEM + NEW_ARMOUR_COUNT - 1 }, { WIDE_GEAR_FIRST + 6000, WIDE_GEAR_FIRST + 11999 }, { 1, 0 } },
+        { { NEW_ACCESSORY_FIRST_ITEM, NEW_ACCESSORY_FIRST_ITEM + NEW_ACCESSORY_COUNT - 1 }, { WIDE_GEAR_FIRST + 12000, WIDE_GEAR_LAST }, { 1, 0 } },
+        { { NEW_ITEM_FIRST, NEW_ITEM_FIRST + NEW_ITEM_LOW_COUNT - 1 }, { NEW_ITEM_HIGH_FIRST, NEW_ITEM_HIGH_FIRST + NEW_ITEM_HIGH_COUNT - 1 }, { WIDE_ITEM_FIRST, WIDE_ITEM_LAST } },
+    };
+    int s, n;
+
+    if (file < 0 || file > 3)
+        return;
+    for (s = 0; s < 3; s++)
+        for (n = spans[file][s].first; n <= spans[file][s].last; n++)
+            type_anchor[n] = 0;
+}
+
+/* (the readers) A section was taken (a new or wide thing): what it follows, if a key gave it. */
+static void type_anchor_take(int number, int anchor)
+{
+    if (number >= 0 && number < TYPE_PLACE_COUNT && !TYPE_ANCHOR_OK(number))
+        type_anchor[number] = (WORD)(TYPE_ANCHOR_OK(anchor) ? anchor + 1 : 0);
+}
+
+/* A thing's name for a line of the log, in plain letters. */
+static const char *type_log_name(int number)
+{
+    static char names[2][40];
+    static int turn;
+    const BYTE *text;
+    char *name;
+    int i;
+
+    if (gear_wide_kind(number) >= 0)
+        return gear_wide_log_name(number);
+    if (number >= ITEM_COUNT_EXTENDED && number < WIDE_ITEM_FIRST)
+        return "?";
+    name = names[turn++ & 1];
+    text = rank_name(number);
+    for (i = 0; i < 31 && text[i] != 0xff; i++)
+        name[i] = text[i] < 0x60 ? (char)(text[i] + 0x20) : '?';
+    name[i] = 0;
+    return name;
+}
+
+/* The places, from the anchors as the files gave them; at every kernel load and at "Re-init .ini files" (moment), right after
+   the sort-by-name places. One pass over 0 .. 27999 in number order: a number that follows a game thing is passed over;
+   every other takes the next place, and a game thing (0-104, 128-319) is followed at once by the things that follow it, in
+   number order. An anchor that is not a game thing counts as none (the readers never give one). Every entry is marked
+   unplaced first, and one still unplaced after the pass (it follows a game thing that itself follows another, or two game
+   things follow each other: never from the readers, which give no game thing an anchor) takes the next place after
+   everything, by number, with one line: so the 28000 places are 0 .. 27999, each once. With no key anywhere every place is
+   the number. At a Re-init the comparer's site is looked at again (only when it was written). */
+static void rebuild_type_places(const char *moment)
+{
+    static WORD head[TYPE_ANCHOR_SPAN];         /* the first follower of each game thing + 1 (0 none) */
+    static WORD next_of[TYPE_PLACE_COUNT];      /* the next follower of the same game thing + 1 */
+    int n, m, place = 0, keyed = 0, stray = 0, stray_first = -1, said = 0;
+
+    for (n = 0; n < TYPE_PLACE_COUNT; n++)
+        type_place[n] = TYPE_UNPLACED;
+    for (n = 0; n < TYPE_ANCHOR_SPAN; n++)
+        head[n] = 0;
+    for (n = TYPE_PLACE_COUNT - 1; n >= 0; n--) {
+        int a = (int)type_anchor[n] - 1;
+
+        if (a >= 0 && TYPE_ANCHOR_OK(a)) {
+            next_of[n] = head[a];
+            head[a] = (WORD)(n + 1);
+            keyed++;
+        }
+    }
+    for (n = 0; n < TYPE_PLACE_COUNT; n++) {
+        int a = (int)type_anchor[n] - 1;
+
+        if (a >= 0 && TYPE_ANCHOR_OK(a))
+            continue;                           /* placed right after the game thing it follows */
+        if (type_place[n] == TYPE_UNPLACED)
+            type_place[n] = (WORD)place++;
+        if (n < TYPE_ANCHOR_SPAN && TYPE_ANCHOR_OK(n))
+            for (m = head[n]; m; m = next_of[m - 1])
+                if (type_place[m - 1] == TYPE_UNPLACED)
+                    type_place[m - 1] = (WORD)place++;
+    }
+    for (n = 0; n < TYPE_PLACE_COUNT; n++)
+        if (type_place[n] == TYPE_UNPLACED) {
+            type_place[n] = (WORD)place++;
+            if (!stray++)
+                stray_first = n;
+        }
+    if (stray)
+        log_line("*** item sort by type: %d thing(s) could not be put after the thing they name (the first: [%d], after %d): each takes the next place after everything, by number ***",
+                 stray, stray_first, (int)type_anchor[stray_first] - 1);
+    if (moment && type_sort_state == 1 && *(const DWORD *)TYPE_SITE_OPERAND != (DWORD)type_compare)
+        log_line("*** item sort by type: at \"%s\" the comparer at %08lx is no longer the DLL's (now %02x %02x %02x %02x): something patched the game's code after start-up; Arrange > Type may not follow sort_type ***",
+                 moment, TYPE_SITE_OPERAND, ((const BYTE *)TYPE_SITE_OPERAND)[0], ((const BYTE *)TYPE_SITE_OPERAND)[1],
+                 ((const BYTE *)TYPE_SITE_OPERAND)[2], ((const BYTE *)TYPE_SITE_OPERAND)[3]);
+    if (!keyed)
+        return;
+    if (type_sort_state != 1) {
+        if (moment && type_sort_state < 0)
+            log_line("sort_type / sort_after: Arrange's Type is not the DLL's in this run (see the start-up line): the keys are read but not used");
+        return;
+    }
+    log_line("item sort by type: %d thing(s) placed in Arrange > Type right after the game's thing they name:", keyed);
+    for (n = 0; n < TYPE_PLACE_COUNT && said < TYPE_LOG_MOST; n++) {
+        int a = (int)type_anchor[n] - 1, g;
+
+        if (a < 0 || !TYPE_ANCHOR_OK(a))
+            continue;
+        for (g = 0; g < TYPE_GROUP_COUNT && type_groups[g].anchor != a; g++)
+            ;
+        log_line("item sort by type:   [%d] \"%s\" after %d \"%s\"%s%s%s", n, type_log_name(n), a, type_log_name(a),
+                 g < TYPE_GROUP_COUNT ? " (" : "", g < TYPE_GROUP_COUNT ? type_groups[g].word : "", g < TYPE_GROUP_COUNT ? ")" : "");
+        said++;
+    }
+    if (keyed > said)
+        log_line("item sort by type:   and %d more", keyed - said);
+}
+
+/* Does a byte of 007146c3-007146cc lie on a site of the wide switch, the long list or stage 4b? (Never in this build: a fault
+   of it if so.) The rows' lengths are their strings' (pairs of hex digits and a space). */
+static BOOL type_sort_shares_site(void)
+{
+    DWORD lo = TYPE_SITE, hi = TYPE_SITE_OPERAND + 4;
+    int s;
+
+    for (s = 0; s < WIDE_SITE_COUNT; s++)
+        if (wide_sites[s].address < hi && lo < wide_sites[s].address + (DWORD)(lstrlenA(wide_sites[s].old_bytes) + 1) / 3)
+            return TRUE;
+    for (s = 0; s < WIDE3_SITE_COUNT; s++)
+        if (wide3_sites[s].address < hi && lo < wide3_sites[s].address + (DWORD)(lstrlenA(wide3_sites[s].old_bytes) + 1) / 3)
+            return TRUE;
+    for (s = 0; s < WIDE4_SITE_COUNT; s++)
+        if (wide4_sites[s].address < hi && lo < wide4_sites[s].address + (DWORD)(lstrlenA(wide4_sites[s].old_bytes) + 1) / 3)
+            return TRUE;
+    for (s = 0; s < WIDE_SORT_CALLS; s++)
+        if (wide_sort_calls[s] < hi && lo < wide_sort_calls[s] + 5)
+            return TRUE;
+    return FALSE;
+}
+
+/* Once, at the first kernel load (install_limit_safety, after FFNx's start-up; on its own, not in the tables' all or nothing):
+   the ten bytes at 007146c3 and Type's entry of Arrange's jump table compared with the exe's, the operand written, read back.
+   Refused with one line on any difference: then the keys are read but Arrange > Type is the game's (by number). */
+static void type_sort_install(void)
+{
+    static const BYTE code[10] = { 0x68, 0xa3, 0x4e, 0x71, 0x00, 0x68, 0x5b, 0x4a, 0x71, 0x00 };    /* push 00714ea3 / push 00714a5b */
+    static const BYTE entry[4] = { 0xc3, 0x46, 0x71, 0x00 };                                         /* case 4 -> 007146c3 */
+    const BYTE *at = (const BYTE *)TYPE_SITE;
+    DWORD old_protect, unused;
+
+    if (type_sort_state)
+        return;
+    type_sort_state = -1;
+    if (type_sort_shares_site()) {
+        log_line("*** item sort by type: 007146c3-007146cc shares a byte with a site of the wide item list (a fault of this build): NOT written. sort_type and sort_after are read but NOT used: Arrange > Type is the game's (by number) ***");
+        return;
+    }
+    if (IsBadReadPtr((const void *)TYPE_SITE, 10) || IsBadReadPtr((const void *)TYPE_JUMP_ENTRY, 4)) {
+        log_line("*** item sort by type: the code at 007146c3 cannot be read: NOT written. sort_type and sort_after are read but NOT used: Arrange > Type is the game's (by number) ***");
+        return;
+    }
+    if (!bytes_are(TYPE_SITE, code, 10) || !bytes_are(TYPE_JUMP_ENTRY, entry, 4)) {
+        log_line("*** item sort by type: the code at 007146c3 is not the game's (68 a3 4e 71 00 68 5b 4a 71 00 expected; it holds %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x; Type's jump entry at 0071474d holds %02x %02x %02x %02x, c3 46 71 00 expected): another mod holds Arrange's Type, or the exe is another build. sort_type and sort_after are read but NOT used: Arrange > Type is the game's (by number) ***",
+                 at[0], at[1], at[2], at[3], at[4], at[5], at[6], at[7], at[8], at[9], ((const BYTE *)TYPE_JUMP_ENTRY)[0],
+                 ((const BYTE *)TYPE_JUMP_ENTRY)[1], ((const BYTE *)TYPE_JUMP_ENTRY)[2], ((const BYTE *)TYPE_JUMP_ENTRY)[3]);
+        return;
+    }
+    if (!VirtualProtect((void *)TYPE_SITE_OPERAND, 4, PAGE_EXECUTE_READWRITE, &old_protect)) {
+        log_line("*** item sort by type: VirtualProtect error %lu at 007146c9: NOT written. sort_type and sort_after are read but NOT used: Arrange > Type is the game's (by number) ***", GetLastError());
+        return;
+    }
+    *(DWORD *)TYPE_SITE_OPERAND = (DWORD)type_compare;
+    if (*(const DWORD *)TYPE_SITE_OPERAND != (DWORD)type_compare) {
+        *(DWORD *)TYPE_SITE_OPERAND = TYPE_GAME_COMPARER;
+        VirtualProtect((void *)TYPE_SITE_OPERAND, 4, old_protect, &unused);
+        FlushInstructionCache(GetCurrentProcess(), (void *)TYPE_SITE_OPERAND, 4);
+        log_line("*** item sort by type: the comparer at 007146c9 did not read back as written (it holds %02x %02x %02x %02x after putting the game's back): sort_type and sort_after are read but NOT used ***",
+                 ((const BYTE *)TYPE_SITE_OPERAND)[0], ((const BYTE *)TYPE_SITE_OPERAND)[1], ((const BYTE *)TYPE_SITE_OPERAND)[2], ((const BYTE *)TYPE_SITE_OPERAND)[3]);
+        return;
+    }
+    VirtualProtect((void *)TYPE_SITE_OPERAND, 4, old_protect, &unused);
+    FlushInstructionCache(GetCurrentProcess(), (void *)TYPE_SITE_OPERAND, 4);
+    type_sort_state = 1;
+    log_line("item sort by type: Arrange > Type (the comparer pushed at 007146c8) is the DLL's at %08lx, compared first and read back: a thing with sort_type or sort_after comes right after the game's thing it names; every other in number order, as before",
+             (DWORD)type_compare);
+}
+/* ==== ITEM SORT BY TYPE: end ==== */
+
+
 /* THE LOOK AFTER A BATTLE'S END. State 5 of the game's routine 00430dd0 runs once per battle: it
    writes the battle's copy of the item list back (0043143a-00431477: into the DLL's list once the
    switch is on) and then, on its one path, calls 00430cb0 from 00431834. Without a look there the
@@ -77603,6 +78686,7 @@ static void __cdecl wide_battle_end_hook(void)
     if (wide_throw_live)
         wide_throw_battle_end();    /* (wide throw, T1) the slots this battle's throws lent go back; nothing unless T1 is on */
     bs_log_battle();                /* (vertex bones) the battle's one line */
+    battle_limits_battle_end("a battle's end (the item list written back)");    /* (more enemies) the headroom line and the canary's last look; nothing unless moved */
     if (box_live)       /* (the box, stage B3, R8) gear gained in a battle the game reports WON goes to the box; nothing with the box LOCKED or off, or without the note of the battle's start */
         box_battle_surplus(!IsBadReadPtr((const void *)BOX_ADDR_BATTLE_WON, 2) && *(const WORD *)BOX_ADDR_BATTLE_WON == BOX_BATTLE_WON);
 }
@@ -78912,6 +79996,7 @@ static int __cdecl kernel_loader_hook(void)
     install_hooks();
     fields_start();                 /* (field capacity) once: the field tables from the registry, or the game's (off) */
     field_limits_kernel_load();     /* (field limits) once, after the registry: the rest of the field tables, or nothing */
+    battle_limits_kernel_load();    /* (more enemies) once: the rest of the battle tables, or nothing (Gameplay Tweaks' In-Battle PHS first) */
     outfit_start_report();          /* (the outfit swap) says whether a field_model_when has its hook */
     effect_copies_check_files();    /* (after install_hooks, which indexes the loose files: a copy whose files are missing is dropped) */
     effect_copies_install();        /* (after install_hooks: the effect step must be this DLL's) */
@@ -78936,12 +80021,14 @@ static int __cdecl kernel_loader_hook(void)
     install_limit_safety();     /* (limits work, step 0) three tables moved, the spoils and battle gain calls followed: once */
     enable_new_characters();
     load_commands("a kernel load");    /* (new commands) after the spell and materia files and the new characters (the battle-start call is shared) */
+    atb_dex_install("start-up");       /* (atb_follows_dexterity) the battle-start call, if the key is yes and neither of the two above put it in */
     omc_apply_commands();       /* (other mods' code) In-Battle PHS / Limit Command Rework: SpellExt's live commands from 1d up take the game's way at 006d9535; once */
     if (limit_item_hook_state == 0 && wide_items_mode == WIDE_ON)
         install_limit_item();   /* (C0b) with no new character defined the Item menu's use step was never hooked, and a wide item is admitted only with it: the hook serves new items alone then (no limit item can exist) */
     commands_learn_settle("a kernel load");    /* (new commands, stage 9b) the learned list entries, after the commands and items files and the characters */
     commands_mix_settle("a kernel load");      /* (new commands, mix) the item results, after the items file and the teaching items */
     rebuild_item_ranks();       /* (a later kernel load read the files again; after the characters: a limit item is named in a sheet) */
+    rebuild_type_places(NULL);  /* (item sort by type) Arrange > Type's places from the files as read (after install_limit_safety put the comparer in) */
     follow_esui_battle_avatars();
     fix_equipment_power();
     seat_equipment();
@@ -79135,6 +80222,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
         AddVectoredExceptionHandler(1, crash_logger);
         fields_widen_maplist_block();   /* (field capacity, step 0) before the game reads its maplist; whatever the config */
         field_limits_dllmain();         /* (field limits) the tables the driver takes from the game's code: only when the game file asks */
+        battle_limits_dllmain();        /* (more enemies) the battle tables FFNx takes from the game's code: only when the game file asks */
 #ifndef SPELLEXT_AS_MOD
         log_line("FF7 SpellExt loaded at %08lx; exe at %08lx, original driver at %08lx", (DWORD)self,
                  (DWORD)GetModuleHandleA(NULL), (DWORD)GetModuleHandleA("AF3DN_orig.dll"));
@@ -79151,6 +80239,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
             if (!hook_driver_entry()) {
                 fields_give_back();     /* (field capacity) step 0's push back: an inactive DLL leaves the exe as it was */
                 field_limits_give_back();   /* (field limits) the start-up half back, the same way */
+                battle_limits_give_back();  /* (more enemies) the start-up half back, the same way */
                 log_line("NOT active: without the driver's entry there is no safe moment to hook the game");
             }
         }
