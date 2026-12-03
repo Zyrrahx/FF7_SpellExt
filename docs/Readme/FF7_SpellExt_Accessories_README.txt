@@ -138,6 +138,28 @@ icon            file:NAME.png or file:NAME.tex: the accessory shows the picture
                 FF7_SpellExt_Items_README.txt, "Icon (a picture of your own)".
 
 
+Arrange > Type (where the accessory sorts)
+------------------------------------------
+sort_type       restore, cure, battle, greens, source, nut, manual, other,
+                weapon, armour or accessory: in the Item menu's
+                "Arrange > Type" the accessory comes right after the LAST of the
+                game's things of that group (accessory: after 319, the last of the
+                game's accessories).
+sort_after      One of the game's numbers, 0 to 104 or 128 to 319: right
+                after that thing (sort_after = 143: after Ultima Weapon, the
+                end of the game's first run of weapons, 128-143).
+                For new accessories [416]-[447] and wide accessories [22000]-[27999]. A section of one of the game's
+                own accessories ([288]-[319]) does not take them (one line in the log): the
+                game's things keep their order. Without either key the accessory
+                keeps its place by number, as before (after all the game's
+                accessories). Only "Arrange > Type" follows them; the box's
+                own list is not ordered by them. 'battle' is a group of the
+                game's items, not Arrange's "Battle" mode. The groups, the
+                rules and the log lines: FF7_SpellExt_Items_README.txt,
+                "Arrange > Type". (Read from the code; not yet seen in the
+                game.)
+
+
 Testing aid
 -----------
 give_on_load    yes = whenever a save is loaded, one is put in the stock

@@ -199,6 +199,28 @@ Sizes, transparency, the cache, how many, "Re-init .ini files" and the rest
 are as in FF7_SpellExt_Items_README.txt, "Icon (a picture of your own)".
 
 
+Arrange > Type (where the weapon sorts)
+---------------------------------------
+sort_type       restore, cure, battle, greens, source, nut, manual, other,
+                weapon, armour or accessory: in the Item menu's
+                "Arrange > Type" the weapon comes right after the LAST of the
+                game's things of that group (weapon: after 255, the last of the
+                game's weapons).
+sort_after      One of the game's numbers, 0 to 104 or 128 to 319: right
+                after that thing (sort_after = 143: after Ultima Weapon, the
+                end of the game's first run of weapons, 128-143).
+                For new weapons [320]-[383] and wide weapons [10000]-[15999]. A section of one of the game's
+                own weapons ([128]-[255]) does not take them (one line in the log): the
+                game's things keep their order. Without either key the weapon
+                keeps its place by number, as before (after all the game's
+                accessories). Only "Arrange > Type" follows them; the box's
+                own list is not ordered by them. 'battle' is a group of the
+                game's items, not Arrange's "Battle" mode. The groups, the
+                rules and the log lines: FF7_SpellExt_Items_README.txt,
+                "Arrange > Type". (Read from the code; not yet seen in the
+                game.)
+
+
 Testing aid
 -----------
 give_on_load    yes puts one of the weapon in the stock whenever a save is

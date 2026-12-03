@@ -6,7 +6,8 @@ Files: FF7_SpellExt_Game.ini (the switch, test_battle), FF7_SpellExt_Enemies.ini
 folders SpellExtConfig\enemies and SpellExtConfig\scenes. Problems are reported
 in FF7_SpellExt.log, each line starting with "enemies:".
 
-A SCENE of yours is a battle setting: up to three enemies, where they stand,
+A SCENE of yours is a battle setting: up to three enemies (with more_enemies =
+on, up to 44, 11 in one battle: see "More enemy types" below), where they stand,
 the arena, the camera, and up to four formations. Its battles are numbered
 scene x 4 + formation. Your scenes are numbered 256 to 4095, so their battles
 are 1024 to 16383 (the game's own are 0 to 1023).
@@ -114,6 +115,20 @@ Limits both the DLL and the compiler keep
   refused otherwise, naming the IDs.
 - A battle number the game's loader cannot take (scene 255, or past 4095) is
   never handed to it: battle 0 plays in its place, with a line.
+- A formation's `rows` takes 1 to 6 rows; with more_enemies = on (and breaking_limits = on) in
+  FF7_SpellExt_Game.ini it takes 1 to 11. Rows 7 to 11 are kept by the DLL beside the
+  scene's image, not in it, and their enemies are actors 10 to 14. Without the key a scene
+  of 7 or more rows is refused: "1 to 6 rows (7 to 11 need more_enemies = on in
+  FF7_SpellExt_Game.ini)". The compiler checks the same with --rows-most.
+- kind = surrounded keeps at most 2 enemies in front of each party member, 6 in all
+  (EN_SUR_PER_PLACE in the DLL: a value other than 2 needs its own check, as the
+  rule's other numbers follow from it). More than 6 rows with it is refused.
+- With more_enemies = on a formation of 7 to 11 rows may be a `next` battle; below that
+  the DLL refuses it.
+- `enemies =` lists 1 to 3 folders; with more_enemies = on (and breaking_limits = on)
+  1 to 44, and then each battle takes only the folders its own formation's rows name
+  (11 different ones at most). See "More enemy types" below for the words of each refusal.
+- A battle holds 32 attack records; with more_enemies = on, 127.
 
 
 The AI
@@ -131,7 +146,8 @@ The models
 ----------
 In one of your scenes, enemy slot 0, 1 and 2 (the order of `enemies =`) are
 drawn as models 365, 366 and 367 (files ob.., oc.., od..), whatever `model`
-says. For that battle, each model's files come from its enemy's model folder:
+says. With more_enemies = on and more than three names, the numbers go up to 375
+(files up to ol..): see "More enemy types" below for which name gets which. For that battle, each model's files come from its enemy's model folder:
 
     enemies\<folder>\model\aa        the skeleton
     enemies\<folder>\model\ab
@@ -175,7 +191,7 @@ At start-up:
     enemies: FF7_SpellExt_Enemies.ini: enemies all, scenes all, 1 battle map line(s), [models] 0 of 5 ...
     enemies: scene attacks indexed from ...\data\lang-en\battle\scene.bin (270336 bytes, 256 scenes, 696 records)
     enemies: registered (start-up): 2 enemies (...), 1 scenes (...), 0 file(s) skipped; 12 ms
-    enemies: on: 2 enemies, 1 scenes ..., model pool 365-369 ...; the hand-over at 004082b5 is hooked; model files served through this DLL ...
+    enemies: on: 2 enemies, 1 scenes ..., model pool 365-375 ...; the hand-over at 004082b5 is hooked; model files served through this DLL ...
 At a battle of yours:
     enemies: battle 268 -> 1200 (DLL scene 300 'my_scene' formation 0; map, field 123 ...): enemies 365 'Name' (folder), ...; stand-in battle 318 (scene 79:2); AI 602 of 4096 bytes; 14 attacks (8 of the kernel); built in 9 ms
     enemies: DLL scene 300 written over stand-in 318 after loader call 1; field flags ...; pool models served from the enemy folders: the driver's file opens pass through this DLL until the battle is over
@@ -277,10 +293,88 @@ DLL writes over the loaded scene afterwards is your scene's either way; a
 garbage offset may fail the load itself). No mod known to this project ships
 one (New Threat 2.0 does not).
 
+External sounds and voices of enemies 7 to 11. FFNx names an attacker's external sound files
+(battle_enemy_XXXX_N, from the attacking enemy's number) and the enemy voice only for actors
+4 to 9 (its sfx.cpp line 211 and voice.cpp line 842, "actor_id >= 4 && actor_id < 10"). So
+enemies 7 to 11 (actors 10 to 14, more_enemies = on) play the plain sound numbers and have no
+enemy voice. Read from the code of FFNx 1.24.3, the source this project has; the driver in
+use is 1.25.2; not seen in the game. The effects player's own sounds (FF7_SpellExt_
+EffectsPlayer_README.txt) are not affected.
+
 [models] of FF7_SpellExt_Enemies.ini (365 = folder) is a testing aid: it serves
 a pool model from a folder in EVERY battle, and while it assigns one, the two
 imports pass through this DLL for the whole run. A battle of yours replaces the
 assignment while it lasts.
+
+
+More enemy types: 4 to 44 names (more_enemies = on)
+---------------------------------------------------
+The game loads three enemy TYPES for a battle (three different enemies, however
+many of each). With more_enemies = on and breaking_limits = on in
+FF7_SpellExt_Game.ini (FF7_SpellExt_BreakingLimits_README.txt), a scene of yours
+may list up to 44 folders in `enemies =`, and one battle may hold up to 11
+different enemies: one for each of its 11 rows.
+
+    [scene]
+    number  = 1707
+    enemies = geezard, bite_bug, blood_soul, buel, bomb, funguar, cactuar, blobra, caterchipillar, glacial_eye, grat
+
+    [formation 0]                    ; battle 6828: all eleven
+    rows = geezard:-1500,0,-3000 bite_bug:-500,0,-3000 ... grat:1200,0,-2000
+    [formation 1]                    ; battle 6829: five of them
+    rows = cactuar:-1200,0,-3000 blobra:0,0,-3000 ...
+
+The rules (the DLL's and the tools' alike):
+- 1 to 3 names: exactly as before. Every battle of the scene takes all of them,
+  the key on or off.
+- 4 to 44 names: each battle takes only the names its OWN formation's rows use,
+  in the order of `enemies =`, and loads only those folders. A battle holds at
+  most 11 different names; 44 = 4 formations x 11.
+- Each name once in the list.
+- Model numbers: with 1 to 11 names, the n-th name is model 364 + n in every
+  battle of the scene (the 11th is 375). With 12 to 44 names, each battle numbers
+  its own: the k-th name its rows use (in list order) is model 364 + k. So a `next`
+  from one formation to another of such a scene may give a number another folder.
+- Models 370 to 375 (the 6th to 11th name of a list of 6 to 11, or the 6th to 11th
+  enemy of a battle of 12 to 44 names) have the same files as battle stages 0 to 5
+  (og.. to ol..): such an enemy cannot be in a battle on the stage of the same number
+  (370 on stage 0 ... 375 on stage 5), and a folder without model\aa cannot be one of
+  them. The DLL and the tools refuse either, with one line.
+- Attacks: a battle holds up to 127 attack records (the game: 32); the first 32
+  are in the scene's image, the rest the DLL keeps beside it.
+- The AI: a battle of 4 to 11 enemies, or whose AI passes the scene's 4090 bytes,
+  keeps it in the DLL's own block (up to 65535 bytes) instead of the scene's.
+- A name no formation uses is never loaded: the log says so once (a note, not a
+  refusal):
+    enemies: scene my_scene: listed but used by no formation, so never loaded (1): bomb
+- A mistake in one folder refuses only the battles whose rows name it, when that
+  battle is built. The config tool's "Check this scene" builds all four battles.
+
+Refused, with these words, naming the file and the line:
+    ...: 4 to 44 enemies need more_enemies = on in FF7_SpellExt_Game.ini (1 to 3 without it)
+    ...: 1 to 44 enemies (at most 11 different ones in a formation)
+    ...: 4 to 44 enemies work in a DLL scene (number 256 and up) only: scene N is a scene.bin scene
+    ...: enemy NAME is listed twice (a list of 4 to 44 names each once)
+    ...: formation N names N different enemies: a battle holds at most 11
+    the battle has N attack records: at most 127 (32 without more_enemies = on)
+    the battle's enemy AI (N types) does not fit in 65535 bytes
+Without the key, a list of more than 44 names says "1 to 3 enemies", as before.
+
+The hand-over line says the AI's place and the attacks beside the image, for example:
+    ... AI 4700 of 65535 bytes (this DLL's block); 45 attacks (21 of the kernel, 32 in the scene, the rest beside it); ...
+
+The compiler (tools/scene_compile.py) builds such a scene's four battles one by
+one, and with --images writes each battle's image and what lies beside it
+(<scene>.b<battle>.raw and .beside.json); scene_readback.py --dll reads them back.
+
+Beside other mods: Gameplay Tweaks 1.78's Enemy Stat Multiplier and Enemy
+Randomizer scale the records the game's loader copies; a scene of yours writes
+its own records over them, so they never scaled its enemies, and still do not
+(its loop covers three types only in any case). Read from the code; not seen in
+the game.
+
+External sounds and voices are named by the enemy's model number (365 to 375 here,
+0x016d to 0x0177), as for 365 to 369 before.
 
 
 Where the DLL and the converter's compiler differ (by design)
@@ -307,3 +401,29 @@ one you pick from the field you stand in, as a test battle by default (no
 rewards, a loss returns to the field, the party put back). It goes before
 [battle_map] and test_battle for that one battle. See
 FF7_SpellExt_BattleMenu_README.txt.
+
+
+More enemies: rows 7 to 11
+--------------------------
+A formation's `rows` line takes up to 11 enemy:x,y,z (optionally :row and :cover) with
+more_enemies = on and breaking_limits = on in FF7_SpellExt_Game.ini
+(FF7_SpellExt_BreakingLimits_README.txt). The first six go in the scene image as before;
+rows 7 to 11 are kept by the DLL beside it. The enemies are the scene's three enemy
+folders, as many rows as you like of each; the battle's enemy count is the number of rows.
+
+    rows = a:-1000,0,-1500:1 a:0,0,-1500:1 b:1000,0,-1500:1 b:-1000,0,-2600:2 a:0,0,-2600:2 a:1000,0,-2600:2 b:-500,0,-3700:2 b:500,0,-3700:2
+
+What changes in a battle of 7 or more enemies (Read from the code; not seen in the game):
+  - the party's menus, cursor and "all" targets reach every enemy;
+  - spoils: the game gives the first four different drops; a fifth or later different drop
+    is added to the inventory with the spoils (the log has a line for it);
+  - deaths: a disintegrate death needs a slot of the game's list of ten; the list keeps 4
+    free for fades and moves, so with many enemies dying at once the later ones play the
+    plain death (one log line a battle);
+  - one action shows up to 255 results and 127 display records (the game: 128 and 64);
+    the headroom line at the end of a battle says how close it came;
+  - no enemy of more than 48 bones needs special care in rows 7 to 11 (the wide models'
+    tables follow the battle's actors);
+  - the converter's compiler (scene_compile.py) takes 11 rows for a DLL scene and says
+    that rows 7 to 11 need the two keys; --rows-most 6 checks a scene as without them.
+The config app's check says the same, and its 3D view draws the 11 enemies.

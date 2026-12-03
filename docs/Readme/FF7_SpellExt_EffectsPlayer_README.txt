@@ -694,6 +694,9 @@ Pan and volume are FFNx's. FFNx centres every external sound while `external_sfx
 FFNx's sfx\config.toml applies to handles as to the game's sounds, by number: [56780] shuffle = [...],
 loop = true, ... (read when the game starts). FFNx also tries battle_char_XX_N.ogg first (XX the caster's
 character number in hex), so one handle may sound different per caster for free.
+(FFNx names an attacker's external sounds only for actors 4 to 9: enemies 7 to 11 of a
+more_enemies = on battle, actors 10 to 14, play the plain sound numbers; see "Beside FFNx" in
+FF7_SpellExt_Enemies_README.txt.)
 
 The log, at "Re-init .ini files" and at the start:
     sound handle 56780 = ff8_fire_0: channel 4, file sfx\56780.ogg

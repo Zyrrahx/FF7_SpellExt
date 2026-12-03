@@ -75,6 +75,8 @@ on       Stage 1, THE SWITCH. Everything shadow does, and: the item list itself 
          Known differences with the switch on, for a game with no item number above 511:
              - Arrange "by Type": item 511 (if you hold it) now sorts in front of the empty rows; before, an empty row
                counted as number 511 and they were mixed;
+             - Arrange "by Type" puts a wide item or a piece of wide gear that has sort_type or sort_after right after
+               the game's thing it names (FF7_SpellExt_Items_README.txt, "Arrange > Type"); without them, by number;
              - a memory trainer that edits the item list at 00dc0234 still works, but each edit is said with *** in the
                log (the DLL takes the edit into its list);
              - the game's old 320 words at 00dc0234 are a PICTURE of the list, painted at each look: twice a second in

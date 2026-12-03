@@ -164,6 +164,73 @@ price           Shop price. Selling pays half. Default: the base's.
 sell            yes or no: whether it can be sold. Default: as the base.
 
 
+Arrange > Type (where the item sorts)
+-------------------------------------
+The Item menu's "Arrange > Type" sorts by item NUMBER (the game numbered its
+items by kind, so number order looks like type order). A new item from 448
+up, or a wide item, therefore lands after all the game's gear. These two keys
+give it a place among the game's own things instead:
+
+sort_type       One of these words: the item comes right after the LAST of
+                the game's things of that group:
+                  restore    after 7 Phoenix Down     (0-7: Potion .. Phoenix Down)
+                  cure       after 19 Vaccine         (8-19: Antidote .. Vaccine)
+                  battle     after 61 Cauldron        (20-61: Grenade .. Cauldron)
+                  greens     after 69 Gysahl Greens   (62-69: the greens)
+                  source     after 76 Luck Source     (70-76: the Tent and the Sources)
+                  nut        after 84 Pepio Nut       (77-84: the nuts)
+                  manual     after 94 Highwind        (87-94: the limit manuals)
+                  other      after 104 Guide Book     (the end of the game's items)
+                  weapon     after 255 Masamune       (the last of the game's weapons)
+                  armour     after 287 Chocobracelet  (the last of the game's armour)
+                  accessory  after 319 HypnoCrown     (the last of the game's accessories)
+                Any kind of thing may take any word: it is only a place.
+                'battle' is a group of the game's items (those used on
+                enemies in battle); it has nothing to do with Arrange's own
+                "Battle" mode, which these keys do not change.
+sort_after      One of the game's numbers: right after that thing. 0 to 104
+                (items) or 128 to 319 (weapons 128-255, armour 256-287,
+                accessories 288-319); hex is allowed (0x13). 105 to 127 and
+                anything from 320 up are refused with a line: only the game's
+                own things can be named, because only they never move.
+
+    [448]
+    name = Test Draught
+    base = 3
+    sort_type = restore          ; Arrange > Type: right after Phoenix Down
+
+- Several things after the same game thing go by number among themselves
+  ([448] and [450] both with sort_type = restore: Phoenix Down, 448, 450,
+  Antidote).
+- Both keys in one section: sort_after is used (one line in the log).
+- Without either key the item keeps its place by number, as before. With no
+  key anywhere, Arrange > Type gives exactly the order it always gave (one
+  difference: an empty row now always comes last, also when you hold an item
+  511).
+- Only "Arrange > Type" follows the keys. Customize, Field, Battle, Throw,
+  Name, Most and Least are unchanged. The box's own list is NOT ordered by
+  these keys. The battle's Item, W-Item and Throw lists show the order the
+  last Arrange left, as always.
+- Taken in the section of a new item ([105]-[127], [448]-[511]) or a wide
+  item ([1024]-[9999]); the weapon, armour and accessory files take the same
+  two keys. A character's limit item (limits file) keeps its place by number.
+- "Re-init .ini files" reads the keys again; the new places show at the next
+  Arrange > Type (rows already arranged do not move by themselves).
+- Nothing is stored in a save: only the order of the rows, as with any
+  Arrange.
+- FF7_SpellExt.log says at start-up
+    item sort by type: Arrange > Type (the comparer pushed at 007146c8) is the DLL's at ...
+  and, at each reading when a key is given, which things go where:
+    item sort by type: 2 thing(s) placed in Arrange > Type right after the game's thing they name:
+    item sort by type:   [448] "Test Draught" after 7 "Phoenix Down" (restore)
+  (the first 16, then "and N more"). A mistake is said with its line:
+    item file line 16: sort_type = potions is not a group (restore cure battle ...): [448] keeps its place by number
+  If another mod holds that part of the game's code, a line with *** says so
+  at start-up; the keys are then read but not used and Arrange > Type sorts
+  by number, as before.
+  (Read from the code; not yet seen in the game.)
+
+
 Testing aid
 -----------
 give_on_load    yes = whenever a save is loaded, one is put in the stock
@@ -203,6 +270,7 @@ Drops, steals and sorting of new IDs (items, weapons, armour, accessories)
   in three spots, such as "HP Shout" before "Hairpin": a new name goes where the fewest of the game's names
   are on the wrong side of it, and of equal places the latest.) An item 105-127 that nothing defines keeps its
   place at the end.
+- "Arrange > Type": by number, unless the section gives sort_type or sort_after (see "Arrange > Type" above).
 
 
 Testing aids for drops and steals (keys of FF7_SpellExt_Game.ini)

@@ -3,7 +3,8 @@ FF7 SpellExt - Breaking Limits
 
 Breaking Limits lifts limits that are built into the game's engine itself, not into its
 data. Each lift is an "item" with its own key. The first item is wide battle skeletons;
-the second, model skinning, is off unless its own key says on.
+the second, model skinning, and the third, more enemies, are off unless their own key
+says on.
 
 Nothing of this is done unless the game file says breaking_limits = on. Without that line
 the game runs exactly as without SpellExt: no code of the game is changed.
@@ -23,6 +24,14 @@ the game runs exactly as without SpellExt: no code of the game is changed.
 ;                         SpellExtConfig\skins can give single vertices another
 ;                         bone (see "Model skinning" below). Needs breaking_limits
 ;                         = on and wide_skeletons on or all.
+;
+; more_enemies            off, moved or on (default off). Needs breaking_limits = on.
+;                         on: a scene of your own (FF7_SpellExt_Enemies_README.txt)
+;                         may have up to 11 enemies (the game: 3 types, 6 enemies),
+;                         each of a different type, and list up to 44 (11 in one
+;                         battle); see "More enemies" below. moved: a TESTING AID: the battle's
+;                         tables are moved into the DLL's memory and nothing is raised.
+;                         Read when the game starts: a change needs a restart.
 ;
 ; All are read at start-up only: a change needs a restart of the game
 ; (Re-init .ini files says so in the log and changes nothing).
@@ -112,6 +121,72 @@ Seen in the code only so far. It relies on FFNx drawing a part from the vertices
 memory; a new FFNx could change that.
 
 
+--- More enemies ----------------------------------------------------------------------
+
+The game's battle holds ten actors: three party members, a gap, and six enemies (actors
+4 to 9). Its tables, masks and loops are built for ten. With more_enemies a scene of
+your own (FF7_SpellExt_Enemies_README.txt) can have up to 11 enemies: its formation's
+`rows` takes 1 to 11 rows, and the enemies in rows 7 to 11 are actors 10 to 14.
+
+More enemy types. The game loads three enemy types for a battle, from a list of three in
+the scene. Under on, a scene of your own may list up to 44 (`enemies =`), and each battle
+loads only the ones its own formation's rows use: up to 11 different enemies in one
+battle, with up to 127 attack records (the game: 32) and its enemy AI in a block of the
+DLL's (up to 65535 bytes). The rules and the words of each refusal are in
+FF7_SpellExt_Enemies_README.txt, "More enemy types". A scene of 1 to 3 names builds as it
+always did, the key on or off.
+
+more_enemies = off, moved or on (FF7_SpellExt_Game.ini; needs breaking_limits = on;
+read when the game starts):
+  - off (the default): nothing is changed.
+  - moved: a TESTING AID. The battle's tables move into memory kept by SpellExt (they
+    are 15 actors wide, with room for the larger record counts below; the enemy type
+    tables have room for 11 types and 127 attacks), and no limit is raised: a battle
+    plays as without it. If it does, the move is sound.
+  - on: moved, and the limits raised: a scene of 7 to 11 rows builds, its enemies 7 to
+    11 appear, can be aimed at and hit, act and die, and the game's own actions
+    (magic, summons, limits) reach them. SpellExt's own features (the effects player,
+    split beams, effect copies, the FF8 cameras, stage effects, the AI) take the
+    battle's actor count too.
+
+Why 11: the game keeps "several targets" as a 16-bit mask with one bit per actor, and
+actor 3 and actor 15 are taken (the design notes, tools/work/more_enemies/DESIGN.md). That
+leaves actors 4 to 14.
+11 is also the count of the battle model numbers SpellExt can lend to your enemies' folders:
+365 to 375, the numbers left below the game's own model tables (376 entries).
+
+Without a scene of 7 or more rows, or of 4 or more names, nothing about a battle is different
+under on, apart from the tables having moved. A scene.bin scene (the game's own and other
+mods') keeps six enemies and three types.
+
+What stays as in the game (Read from the code; not seen in the game):
+  - the first four different drops are given as the game gives them; a fifth or later
+    different drop goes straight to the inventory with the spoils (the log says so, below);
+  - one action can show up to 255 results (the game: 128) and 127 display records (the
+    game: 64); the log's headroom line says how close a battle came;
+  - a disintegrate death normally takes a slot of the game's list of ten; past that
+    list's reserve of 4 free slots the actor plays the plain death instead (one log line
+    a battle);
+  - Knights of the Round and the other summons, and every magic routine, reach all 11.
+
+What it changes in the game's code. Every place is checked byte for byte against the
+game's exe before anything is written; if any is not as the exe has it (another mod's
+patch), none is changed, the log names it, and battles keep the game's tables:
+  - the battle's tables move at start-up (those FFNx takes the addresses of from the game's
+    code) and at the first kernel load (the rest): every operand that names one is
+    rewritten to name the DLL's table (no instruction changes length);
+  - with `on`, the loop bounds, masks and index checks of the battle's core, menu, flow,
+    set-up, targeting, cursor, hit loops, magic and summon routines are raised from 10 to
+    15 actors (the "several targets" mask from 0x3ff to 0x7ff0 for enemies);
+  - the AI interpreter and its runner are DLL copies, 16 actors wide;
+  - FFNx's own code is not changed: it reads the DLL's tables where the game's code names
+    them. FFNx names an attacker's external sounds and voices only for actors 4 to 9 (see
+    "Beside FFNx" in FF7_SpellExt_Enemies_README.txt).
+
+Testing: put a scene of 7 to 11 rows in your SpellExtConfig\scenes folder (Enemies
+readme), set enemies = on, breaking_limits = on and more_enemies = on, start the game and
+use test_battle. Start with moved: the game's own battles must play as before.
+
 --- Testing it ------------------------------------------------------------------------
 
 wide_skeletons = all sends EVERY battle model and animation through the new code. A
@@ -151,3 +226,23 @@ In a battle (at most 64 of the first three kinds a run):
       of N; S draws skipped (determinant near 0); the largest move from a vertex's place
       in its file was U units
 The last is one line a battle, at its end.
+
+With more_enemies asked for, at start-up, some of:
+  more enemies (moved): start-up half: N of M rows written (...): the DLL's tables at A-B;
+      the rest at the first kernel load
+  breaking limits: more_enemies on: R rows checked, W written: ... (actors 0-14, enemy rows
+      0-10) ...
+  more enemies: NOT moved: <why> ... battles keep the game's tables
+  breaking limits: on; more_enemies off: battles keep the game's tables
+  breaking limits: off (breaking_limits is not on): more_enemies is not taken; battles keep
+      the game's tables
+  breaking limits: the game file now asks for more_enemies on; it is off for this run
+      (taken at start-up): restart the game for the change      (at a later reading)
+In a battle and at its end:
+  more enemies: spoils: item N is a different drop past the battle's 4: it goes to the
+      inventory with the spoils
+  more enemies: death held to plain (battle N): actor A's disintegrate death found F of S
+      slots of the 10-list free (4 kept for fades and moves): it plays the plain death
+  more enemies: battle N headroom (...): results in one action R (room 256; the game's 128),
+      display records in one action D (room 128; the game's 64), ... canary: ...
+The wording is the DLL's own; the numbers vary. Read from the code; not seen in the game.
