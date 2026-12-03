@@ -213,7 +213,7 @@ export class Session {
                   source: text.toString('latin1'), script: s, ok: !!(s.usable && !s.refusals) };
     if (!out.ok) return out;
     out.assets = s.file.map((f, i) => this.file_assets(s, i));
-    const targets = Math.max(1, Math.min(6, o.targets || 1));
+    const targets = Math.max(1, Math.min(11, o.targets || 1));
     const mask = ((1 << targets) - 1) << 4, caster = 0;
     this.sx.scriptFor(text, k);                       // the wasm keeps the last script read: read again for its frames
     out.assets.forEach((a, i) => { if (!a.model && a.pages) this.sx.setPages(i, a.pages); });
@@ -341,7 +341,7 @@ export class Session {
       for (const l of a.muted) if (l >= 1 && l <= parts.length) parts[l - 1] = parts[l - 1].replace(/[^\r]/g, ' ');
       text = parts.join('\n');
     }
-    const targets = Math.max(1, Math.min(6, a.targets || 1));
+    const targets = Math.max(1, Math.min(11, a.targets || 1));
     const mask = ((1 << targets) - 1) << 4, caster = 0;
     const s2 = this.sx.scriptEd(Buffer.from(text, 'latin1'));
     if (!(s2.usable && !s2.refusals)) { out.ok = false; out.refused = 'the muted lines leave a script the reader refuses'; return out; }

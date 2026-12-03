@@ -19,7 +19,7 @@ import { pyCmp, pyJoin, pyLexists, pyScandir } from './py.js';
 
 export const EN_FILE_MAX = 0x10000;
 export const EN_ARENA_SIZE = 0x80000;
-export const EN_FILES_MAX = 16;
+export const EN_FILES_MAX = 48;   // (more types) a build reads the scene's 2 files and 4 per enemy type (generated.ini, enemy.ini, the AI, model\aa): 2 + 4 x 11 = 46
 export const EN_SECTIONS_MAX = 64;
 export const EN_KEYS_MAX = 1024;
 export const EN_SECTION_KEYS_MAX = 48;

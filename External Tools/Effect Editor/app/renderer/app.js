@@ -67,7 +67,7 @@ async function refresh() {
   const s = r.ok.state;
   $('#folder').textContent = s.open ? s.config_dir : (r.ok.start_problem || 'no folder open');
   $('#folder').title = $('#folder').textContent;
-  st.rate = r.ok.settings.rate || 15; st.targets = Math.max(1, Math.min(6, r.ok.settings.targets || 1));
+  st.rate = r.ok.settings.rate || 15; st.targets = Math.max(1, Math.min(11, r.ok.settings.targets || 1));
   $('#rate').value = String(st.rate); $('#targets').value = String(st.targets);
   // (S4) the Fighters menu's choice: the settings' (a saved project's own wins when it is opened)
   if (!(st.project && st.project.meta.preview && st.project.meta.preview.fighters)) st.fighters = FG.clean(r.ok.settings.fighters);
@@ -193,7 +193,7 @@ async function open_project() {
   const pv = s.meta.preview || {};
   if (pv.loop_passes) st.loopPasses = pv.loop_passes;
   if (pv.fighters) { st.fighters = FG.clean(pv.fighters); fighters_ui(); }
-  if (Number.isInteger(pv.targets) && pv.targets >= 1 && pv.targets <= 6) { st.targets = pv.targets; $('#targets').value = String(st.targets); }
+  if (Number.isInteger(pv.targets) && pv.targets >= 1 && pv.targets <= 11) { st.targets = pv.targets; $('#targets').value = String(st.targets); }
   const fp = fingerprints(st.fx.script), want = new Set(((s.meta.view || {})['scripts/' + st.fx.name + '.txt'] || {}).muted || []);
   st.muted = new Set(fp.map((f, i) => (want.has(f) ? i : -1)).filter(i => i >= 0));
   st.sel.clear();
@@ -552,7 +552,7 @@ function hits_now(u) {
   if (!st.sec || !st.sec.frames) return out;
   for (let f = Math.max(0, u - 3); f <= u && f < st.sec.frames.length; f++) {
     const fr = st.sec.frames[f];
-    for (let t = 0; t < 10; t++) { if (fr.h >> t & 1) out.push({ actor: t, age: u - f, end: false }); if (fr.e >> t & 1) out.push({ actor: t, age: u - f, end: true }); }
+    for (let t = 0; t < 15; t++) { if (fr.h >> t & 1) out.push({ actor: t, age: u - f, end: false }); if (fr.e >> t & 1) out.push({ actor: t, age: u - f, end: true }); }
   }
   return out;
 }

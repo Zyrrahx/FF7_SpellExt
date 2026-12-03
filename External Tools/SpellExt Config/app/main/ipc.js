@@ -94,8 +94,8 @@ function check_field(name, spec, v) {
     case 'obj':
       check_shape(spec.shape, v, name + '.');
       return;
-    case 'mrefs':           // (3D formation view, stage 2) 1 to 3 model references: {folder, slot, dll} (dll optional) or {number}
-      if (!Array.isArray(v) || v.length < 1 || v.length > 3) throw new BadRequest(name + ' must be a list of 1 to 3 model references');
+    case 'mrefs':           // (3D formation view, stage 2) 1 to 11 model references (more types: a battle's 11 types): {folder, slot, dll} (dll optional) or {number}
+      if (!Array.isArray(v) || v.length < 1 || v.length > 11) throw new BadRequest(name + ' must be a list of 1 to 11 model references');
       v.forEach((x, i) => {
         const at = name + '[' + i + ']';
         if (!plain_object(x)) throw new BadRequest(at + ' must be {folder, slot, dll} or {number}');
@@ -104,7 +104,7 @@ function check_field(name, spec, v) {
           check_field(at + '.number', int(0, 65535), x.number);
         } else if (ks === 'folder,slot' || ks === 'dll,folder,slot') {
           check_field(at + '.folder', str(64), x.folder);
-          check_field(at + '.slot', int(0, 2), x.slot);
+          check_field(at + '.slot', int(0, 10), x.slot);
           if (ks !== 'folder,slot' && typeof x.dll !== 'boolean') throw new BadRequest(at + '.dll must be true or false');
         } else {
           throw new BadRequest(at + ' must be {folder, slot, dll} or {number}');
@@ -281,8 +281,8 @@ export const SHAPES = {
   'game.formation': { battle: str(16, true) },
   // (model preview, stage 4) the Model block of an enemy file's form, read only (server.py's /api/enemy/model)
   'enemy.model': { name: str(64, true), have: str(64) },
-  // (3D formation view, stage 2) the models of ONE scene for the 3D view, read only (server.py's /api/formation/models): 1 to 3
-  // references ({folder, slot} a listed enemy folder and its pool slot 0-2, or {number} 0-65535: 0-369 are models), `have` a digest
+  // (3D formation view, stage 2) the models of ONE scene for the 3D view, read only (server.py's /api/formation/models): 1 to 11
+  // references ({folder, slot} a listed enemy folder and its pool slot 0-10, or {number} 0-65535: 0-369 are models), `have` a digest
   'formation.models': { refs: { t: 'mrefs', req: true }, have: str(64) },
   // (portrait panel, stage 1) the Portrait block of a character's page, read only (server.py's /api/character/portrait):
   // `id` two decimal digits (12 to 43), `have` a digest

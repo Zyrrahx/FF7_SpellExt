@@ -16,7 +16,7 @@ import { EditRefused } from './document.js';
 import { pyJoin, pyExists, pyIsfile, pyIsdir, pyCmp, pyStrip } from './py.js';
 
 export const POOL_FIRST = 365;
-export const POOL_COUNT = 5;
+export const POOL_COUNT = 11;   // (more types) 365-375
 export const CODE = 'read from the code';
 export const MOD_READ = 'read from 7th Heaven 4.6.1\'s code';   // (review F2, minor 3) the IL, read by review F2
 const B_SET = p => 'the battle.lgp chosen in place of the game folder\'s, ' + p + ',';
@@ -495,7 +495,7 @@ export function model_check(ws, real) {
 // (3D formation view, stage 2) 'slot 1 (ob..)': the pool slot `slot` (0-based) as the words give it, 1-based
 export const slot_words = slot => 'slot ' + (slot + 1) + ' (' + model_letters(POOL_FIRST + slot) + '..)';
 
-// (3D formation view, stage 2) `slot` (0-2, the index in a scene's `enemies`): a folder whose key is `pool` is the pool model
+// (3D formation view, stage 2) `slot` (0-10, the index in a scene's `enemies`; with 12-44 names, in the battle's own enemies): a folder whose key is `pool` is the pool model
 // 365 + slot, and the words name that slot; slot 0 gives the words and numbers the Model panel has always had. (Review T2, M1)
 // `as_pool` (a DLL scene's enemy: scene number 256 and over): the pool branch is taken whatever the folder's model key says, as the
 // DLL does (slot i is model 365 + i; the key is read only for a scene.bin scene), with one line saying the key is ignored.
@@ -534,10 +534,10 @@ export function describe(ws, target, src, resolved, caches, slot = 0, as_pool = 
       } else if (served) {
         pool = val;
         L.push('model = pool: the DLL serves enemies\\' + val + '\\model\\ as the pool model of the enemy\'s slot (365 + slot: ob.., ' +
-               'oc.., od..); shown as ' + slot_words(slot));
+               'oc.., ... ol..); shown as ' + slot_words(slot));
       } else {
         L.push('enemies\\' + val + '\\model\\ has no aa (the skeleton): the DLL serves nothing from this folder; in a battle the game ' +
-               'draws the archive\'s model of the enemy\'s slot (ob.., oc.. or od..: models 365-367); shown as ' + slot_words(slot));
+               'draws the archive\'s model of the enemy\'s slot (ob.., oc.., ... ol..: models 365-375); shown as ' + slot_words(slot));
       }
     } else {
       try {
@@ -624,7 +624,7 @@ export const R_COUNT = n => 'at most ' + SCENE_MODELS + ' models in one call (' 
 export const R_FORM = 'a model reference is {folder, slot, dll} or {number}';
 export const R_DLL = 'dll is true or false (a DLL scene: its number is 256 or more)';
 export const R_FOLDER = 'an enemy folder\'s name is 1 to 64 characters';
-export const R_SLOT = 'slot is 0, 1 or 2 (the index in the scene\'s enemies)';
+export const R_SLOT = 'slot is 0 to ' + (SCENE_MODELS - 1) + ' (the index in the scene\'s enemies, or with 12 to 44 names in the battle\'s)';
 export const R_NUMBER = 'a model number is 0 to 369';
 export const R_MOD_IDS = n => 'model ' + n + ': an id of 370 and above is not an enemy\'s model (a mod\'s scene.bin names the battle ' +
                               'stages\' files there): not drawn';
@@ -632,7 +632,7 @@ const thousands = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const pl = (n, one, many) => thousands(n) + ' ' + (n === 1 ? one : many);
 const is_obj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// The model references of one call, checked and made exact: [{folder: real name, slot: 0-2}, {number: 0-369}]. A reference is
+// The model references of one call, checked and made exact: [{folder: real name, slot: 0-10}, {number: 0-369}]. A reference is
 // {folder, slot} (`resolve(name)` gives the folder's real name or throws: only a listed enemy folder) or {number}; 1 to
 // SCENE_MODELS of them, identical ones folded (the same folder in two slots is two). A reference that cannot be drawn is refused
 // with its words (EditRefused).

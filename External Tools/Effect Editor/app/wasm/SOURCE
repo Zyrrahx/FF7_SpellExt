@@ -1,4 +1,4 @@
-spellext.c md5 b11fa85751103dd9e4c4b2f530dc1df6
-extracted.inc md5 b8e825da63ae0d4abd641bfed13cf127
-sxfx_core.c md5 40777c7bf41f3b4b259aabd06b40c55f
-sxfx.wasm sha256 f7603bfb119fd896f0ed60c7e1385865782fa2249ff2b65e0f3d8aaabab8f906
+spellext.c md5 100ab1a0e2018bbdcf7d9165811c8031 (stage 7 merged source: stage 6 + atb_dex_always + item_sort_type)
+extracted.inc md5 cfe5f98b849b8c3f24d380317d8bb0f9
+sxfx_core.c md5 4f2e426145c63cd6b7a62f34ccf46b17
+sxfx.wasm sha256 e5619563f6ff0f7821db5b71aad162c05e512f607f0775f93f15438d359ec654

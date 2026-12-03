@@ -7,7 +7,11 @@
 //   2 atan(120 / H) with H 512 on a 320 x 240 screen (4:3) or its 16:9 widening, the near plane 250
 export const H = 512, NEAR = 250, FAR = 200000;
 export const CASTER_Z = 1700, TARGET_Z = -1700, TARGET_GAP = 1100;
-export const PASS_CENTRE = 10, PASS_SCREEN = 11, PASS_ARENA = 12;
+export const PASS_CENTRE = 10, PASS_SCREEN = 11, PASS_ARENA = 12;     // with 10 actors; (stage 7) they follow the actors' end: see ctx_pass
+// (more enemies, stage 7) the actors' passes end at 10, or the highest target bit + 1 when a target is actor 10-14 (the DLL's
+// nfx_actor_end_now, and sxfx_core.c's frames_begin); the centre, screen and arena passes come right after
+export const actor_end = mask => { let top = 10; while (top < 15 && (mask >> top) !== 0) top++; return top; };
+const ctx_pass = (ctx, k) => actor_end(ctx.mask || 0) + k;
 export const F_DEPTH_MODEL = 1, F_MATRIX = 2, F_FACE = 0x40, F_COLOUR = 0x20;
 export const BONE_RANDOM = -1, BONE_GROUND = -2;
 
@@ -26,7 +30,13 @@ export function actors(party, targets, extras) {
     return { pos, turn, tr, bones: local.map(tr), local_bones: local, height: party && party.height ? party.height : 1000 };
   };
   out[0] = place([0, 0, CASTER_Z], 0);
-  for (let i = 0; i < targets; i++) out[4 + i] = place([(i - (targets - 1) / 2) * TARGET_GAP, 0, TARGET_Z], Math.PI);
+  // (stage 7) targets 7-11 stand in a second line behind the first six (z - 900; a GUESS at a sensible look, as a DLL
+  // scene lays them in depth); 1-6 targets are placed as before
+  const line1 = Math.min(targets, 6), line2 = targets - line1;
+  for (let i = 0; i < targets; i++) {
+    out[4 + i] = i < 6 ? place([(i - (line1 - 1) / 2) * TARGET_GAP, 0, TARGET_Z], Math.PI)
+                       : place([(i - 6 - (line2 - 1) / 2) * TARGET_GAP, 0, TARGET_Z - 900], Math.PI);
+  }
   // (S1, APPROXIMATE formation) two more of the party (slots 1, 2) beside the caster, and one enemy that is not a
   // target, so who=allies, others and bystanders show
   if (extras) {
@@ -58,7 +68,7 @@ export function bone_place(actor, bone, item, t, rnd) {
 // at=centre (FUN_005bfec9 GUESS): the targets' middle x, z; y their mean bone height (0 on the ground)
 export function centre_place(acts, mask, bone, rnd, item) {
   let n = 0, x = 0, y = 0, z = 0, h = 0;
-  for (let t = 0; t < 10; t++) if ((mask >> t & 1) && acts[t]) {
+  for (let t = 0; t < 15; t++) if ((mask >> t & 1) && acts[t]) {
     const a = acts[t]; n++; x += a.pos[0]; z += a.pos[2]; h += a.height;
     if (bone !== BONE_GROUND) y += bone_place(a, bone < 0 ? 0 : bone, item, t, rnd)[1];
   }
@@ -103,17 +113,17 @@ export function sprite_place(d, ctx) {
   const t = d[S.pass], flags = d[S.flags];
   let c, depth = d[S.depth], A;
   const m = d.slice(S.m, S.m + 9);
-  if (t === PASS_SCREEN) {
+  if (t === ctx_pass(ctx, 1)) {
     c = [d[S.x], d[S.y], d[S.depth]];
     A = [m[0] / 4096, m[1] / 4096, m[3] / 4096, m[4] / 4096];
   } else {
     let place;
-    if (t === PASS_ARENA) { place = [d[S.x], d[S.y], d[S.depth]]; depth = 0; }
-    else if (t === PASS_CENTRE) { const cp = centre_place(ctx.actors, ctx.mask, d[S.bone], ctx.rnd, d[S.item]); if (!cp) return null; place = cp.place; if (flags & F_DEPTH_MODEL) depth = -cp.height; }
+    if (t === ctx_pass(ctx, 2)) { place = [d[S.x], d[S.y], d[S.depth]]; depth = 0; }
+    else if (t === ctx_pass(ctx, 0)) { const cp = centre_place(ctx.actors, ctx.mask, d[S.bone], ctx.rnd, d[S.item]); if (!cp) return null; place = cp.place; if (flags & F_DEPTH_MODEL) depth = -cp.height; }
     else { const a = ctx.actors[t]; if (!a) return null; place = bone_place(a, d[S.bone], d[S.item], t, ctx.rnd); if (flags & F_DEPTH_MODEL) depth = -a.height; }
     c = to_cam(ctx.cam, place);
     c[2] += depth;
-    if (flags & F_MATRIX) { A = [m[0] / 4096, m[1] / 4096, m[3] / 4096, m[4] / 4096]; if (t !== PASS_ARENA) { c[0] += d[S.x]; c[1] += d[S.y]; } }
+    if (flags & F_MATRIX) { A = [m[0] / 4096, m[1] / 4096, m[3] / 4096, m[4] / 4096]; if (t !== ctx_pass(ctx, 2)) { c[0] += d[S.x]; c[1] += d[S.y]; } }
     else { const k = d[S.sx] / 100; A = [k, 0, 0, k]; }
   }
   const w = d[S.colour] >>> 0;
@@ -140,11 +150,11 @@ export function model_place(d, ctx) {
   const Rc = [].concat(ctx.cam.R[0], ctx.cam.R[1], ctx.cam.R[2]);
   let Mc, tc;
   const off = [d[M.x], d[M.y], d[M.z]];
-  if (t === PASS_SCREEN) { Mc = m; tc = off; }
+  if (t === ctx_pass(ctx, 1)) { Mc = m; tc = off; }
   else {
     let place;
-    if (t === PASS_ARENA) { place = off; off[0] = off[1] = off[2] = 0; }
-    else if (t === PASS_CENTRE) { const cp = centre_place(ctx.actors, ctx.mask, d[M.bone], ctx.rnd, d[M.item]); if (!cp) return null; place = cp.place; }
+    if (t === ctx_pass(ctx, 2)) { place = off; off[0] = off[1] = off[2] = 0; }
+    else if (t === ctx_pass(ctx, 0)) { const cp = centre_place(ctx.actors, ctx.mask, d[M.bone], ctx.rnd, d[M.item]); if (!cp) return null; place = cp.place; }
     else { const a = ctx.actors[t]; if (!a) return null; place = bone_place(a, d[M.bone], d[M.item], t, ctx.rnd); }
     if (flags & F_FACE) { Mc = m; tc = to_cam(ctx.cam, place); tc[2] += off[2]; tc[0] += off[0]; tc[1] += off[1]; }
     else if (d[M.face] & 1) { const W = yaw_frame(ctx.cam.R); Mc = mat3(Rc, mat3(W, m)); tc = to_cam(ctx.cam, add(place, mat3v(W, off))); }

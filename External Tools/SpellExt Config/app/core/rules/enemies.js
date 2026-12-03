@@ -18,7 +18,7 @@
 //
 // Not forecast (runtime_only): the [models] lines of enemies_read_registry (the folder's model\aa served or MISSING, a
 // path too long) and the summary line (its count is the problems this port reports).
-import { lines, trim } from '../grammar.js';
+import { lines, trim, word_is } from '../grammar.js';
 import { register } from '../validate.js';
 import { pyFind, pyLower } from '../py.js';
 import * as game_rules from './game.js';
@@ -32,7 +32,9 @@ export const EN_REG_ATTACKS_MAX = 256;
 export const EN_BATTLE_FIRST = 256 * 4;
 export const EN_BATTLE_LAST = 4095 * 4 + 3;
 export const ENEMIES_POOL_FIRST = 365;
-export const ENEMIES_POOL_COUNT = 5;
+export const ENEMIES_POOL_COUNT = 11;   // (more types) 365-375: the eleven numbers below the game's 376-entry model tables
+export const ENEMIES_MODELS_KEY_COUNT = 5;   // (more types, review M1) [models] keeps 365-369: 370-375 are also battle
+                                             // stages 0-5's files (og-ol), and [models] serves its numbers in every battle
 export const ENEMIES_NAME_MAX = 31;
 export const NO_FILE = 'enemies: no %s: every enemy folder and scene file is registered, no battle of the game is mapped, no pool ' +
   'model is assigned for the run';
@@ -188,7 +190,7 @@ export function enemies_models_entry(s, key, key_end, value, stop) {
       digits += 1;
     }
   }
-  if (!digits || c !== key_end || number < ENEMIES_POOL_FIRST || number >= ENEMIES_POOL_FIRST + ENEMIES_POOL_COUNT) {
+  if (!digits || c !== key_end || number < ENEMIES_POOL_FIRST || number >= ENEMIES_POOL_FIRST + ENEMIES_MODELS_KEY_COUNT) {
     return [-1, 'the key must be a model number of the pool, 365 to 369', null];
   }
   if (enemies_part_is(s, value, stop, 'none') || enemies_part_is(s, value, stop, 'off')) {
@@ -416,6 +418,26 @@ export function enemies_on(text) {
   return Boolean(on);
 }
 
+// (more enemies) The most rows a formation may hold, as blim_peek (battle_limits_dll.inc) reads the game file: 11 when
+// breaking_limits is on (or yes) and the last more_enemies line says on (or yes); else 6 (moved raises nothing).
+export function rows_most_of(text) {
+  let breaking = false;
+  let asked = false;
+  for (const ln of lines(text || '')) {
+    const s = text;
+    const start = ln.start;
+    const stop = ln.stop;
+    if (start === stop || s[start] === '[') continue;
+    let equals = pyFind(s, '=', start, stop);
+    if (equals < 0) equals = stop;
+    const [key, key_end] = trim(s, start, equals);
+    const [value, vstop] = trim(s, equals < stop ? equals + 1 : stop, stop);
+    if (word_is(s, key, key_end, 'breaking_limits')) breaking = word_is(s, value, vstop, 'on') || word_is(s, value, vstop, 'yes');
+    else if (word_is(s, key, key_end, 'more_enemies')) asked = word_is(s, value, vstop, 'on') || word_is(s, value, vstop, 'yes');
+  }
+  return breaking && asked ? 11 : 6;
+}
+
 function registry_map(g) {
   return new Map([['enemies_all', g.get('enemies_all')], ['enemies_load', g.get('enemies_load').slice()],
     ['scenes_all', g.get('scenes_all')], ['scenes_load', g.get('scenes_load').slice()]]);
@@ -440,6 +462,7 @@ export function check(r) {
   } else {
     g = en_registry_parse(r, r.text);
   }
+  r.shared.set('rows_most', rows_most_of(game));       // (more enemies) the builds' row limit: 11 or 6
   r.shared.set('enemies_registry', registry_map(g));
 }
 

@@ -26,7 +26,17 @@ export const EN_BATTLE_LAST = EN_SCENE_LAST * 4 + 3;
 export const EN_SECTIONS_MAX = 64;
 export const EN_NAME_MAX = 31;
 export const EN_ITEM_NAMES = 128;
-export const EN_TABLE_MAX = 3 * EN_SECTIONS_MAX;
+export const EN_TYPES_GAME = 3;     // (more types) a battle's types: 3 (the image), 11 with more_enemies = on;
+export const EN_TYPES_MOST = 11;
+export const EN_LIST_MOST = 44;     // ... a scene's `enemies` list: 1-3, or 1-44 with more_enemies = on
+export const EN_ATTACKS_GAME = 32;  // (more types) a battle's attack records: 32 in the image; 127 with `on`
+export const EN_ATTACKS_MOST = 127;
+export const EN_AI_AREA = 0x1000;   // (more types) the image's AI area; the DLL's AI block of a battle (`on`)
+export const EN_AI_BLOCK_MAX = 0xffff;
+export const EN_TABLE_MAX = EN_TYPES_MOST * EN_SECTIONS_MAX;
+export const EN_STAGE_FILES_FIRST = 370;  // (more types, review M1) STAGEnn is battle model 370 + nn (005e2460): pool models 370-375
+                                          // are battle stages 0-5's files (letters og-ol)
+export const EN_PROBLEM_MAX = 1024;
 export const EN_NATIVE_BASE = 0x94;
 export const ENEMIES_POOL_FIRST = 365;
 export const AI_FILE_MAX = 0xffff;
@@ -61,6 +71,8 @@ export const EN_SUR_RADIUS_DEFAULT = 600;
 export const EN_SUR_RADIUS_MIN = 200;
 export const EN_SUR_RADIUS_MAX = 3000;
 export const EN_SUR_PER_PLACE = 2;
+export const EN_ROWS_GAME = 6;
+export const EN_ROWS_MOST = 11;   // (more enemies) the rows in the image, and the most a DLL scene may hold (rows 7-11 beside it)
 
 // the build's problems (en_fail formats), its notes and the AI check's words: the same strings as scenebuild.py's
 export const F_NAME = "scene \"%.320s\": a scene file's name is 1 to %d letters, digits, _ or -";
@@ -71,12 +83,20 @@ export const F_255 = "%.320s: scene 255 is never reached by the game's lookup (0
 export const F_MISMATCH = "%.320s: the scene's number is %d now, not %d";
 export const F_NO_ENEMIES = "scene %.320s [scene]: key \"enemies\" missing";
 export const F_ENEMY_COUNT = "%.320s: 1 to 3 enemies";
+export const F_ENEMY_COUNT_ON = "%.320s: 1 to %d enemies (at most 11 different ones in a formation)";
+export const F_TYPES_NEED = "%.320s: 4 to %d enemies need more_enemies = on in FF7_SpellExt_Game.ini (1 to 3 without it)";
+export const F_TYPES_DLL = "%.320s: 4 to %d enemies work in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene";
+export const F_LISTED_TWICE = "%.320s: enemy %.320s is listed twice (a list of 4 to %d names each once)";
+export const F_FORM_TYPES = "%.320s: formation %d names %d different enemies: a battle holds at most %d";
+export const F_STAGE_FILES = "%.320s: stage %d uses the same files as pool model %d (letters %c%c..), and enemy %.320s is that model in this formation's battle: use another stage, or move the enemy up the `enemies =` list so that it is model 365-369";
+export const F_NO_MODEL_STAGE = "enemy %.320s has no model\\aa: as model %d (letters %c%c..) the game would load battle stage %d's files; give it a model, or move it up the `enemies =` list so that it is model 365-369";
 export const F_FOLDER_NAME = "enemy \"%.320s\": a folder name of enemies\\ is 1 to %d letters, digits, _ or -";
 export const F_POOL = "%.320s: \"model = pool\" works in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene";
 export const F_MODEL_TWICE = "enemy %.320s: model %d is already enemy slot %d";
 export const F_TWO_RECORDS = "attack ID %04x is given two different records in this scene (%.320s)";
 export const F_TABLE_MAX = "the scene has more than %d attack records: FF7 holds 32";
 export const F_TABLE_32 = "the scene has %d attack records: FF7 holds 32";
+export const F_TABLE_127 = "the battle has %d attack records: at most %d (%d without more_enemies = on)";
 export const F_NO_FORMATION = "scene %.320s: no [formation 0]";
 export const F_FORM_KEY = "%.320s: unknown key \"%.320s\" (keys: %.320s)";
 export const F_FORM_MISSING = "scene %.320s [formation %d]: key \"%.320s\" missing";
@@ -84,11 +104,15 @@ export const F_CAMERA_FORM = "%.320s: camera is scene:formation (like 79:2)";
 export const F_CAMERA_RANGE = "%.320s: camera %d:%d is no scene:formation of the game's scene.bin (scene 0-%d, formation 0-3)";
 export const F_KIND = "%.320s: kind is one of %.320s";
 export const F_NEXT = "%.320s: next is none, a battle 0-1019 (the game's scenes 0-254) or 1024-16383 (a DLL scene's)";
-export const F_ROWS = "%.320s: 1 to 6 rows";
+export const F_ROWS_NEED = "%.320s: 1 to 6 rows (7 to 11 need more_enemies = on in FF7_SpellExt_Game.ini)";
+export const F_ROWS = "%.320s: 1 to %d rows";
+export const F_SUR_TOTAL = "%.320s: kind = surrounded keeps at most %d enemies in front of each party member (%d in all): %d rows";
 export const F_ROW_ENEMY = "%.320s: \"%.320s\" is not one of the scene's enemies (%.320s)";
 export const F_ROW_XYZ = "%.320s: \"%.320s\" needs x,y,z";
 export const F_SURROUNDED = "scene %.320s [formation %d]: kind = surrounded: party place %d has %d enemies in front of it (at most %d)";
 export const F_AI_FIT = "the AI does not fit in the scene's 4090 bytes";
+export const F_AI_BLOCK_FIT = "the battle's enemy AI (%d types) does not fit in %d bytes";
+export const F_AI_BLOCK_CHECK = "the battle's enemy AI fails the AI check: %.320s (entry %d, section %d, at %04lx)";
 export const F_AI_AREA = "the scene's AI area fails the AI check: %.320s (entry %d, section %d, at %04lx)";
 export const F_NOT_KNOWN = "enemy %.320s is not registered: no enemy.ini or generated.ini in enemies\\%.320s, or [enemies] load of FF7_SpellExt_Enemies.ini leaves it out";
 export const F_NO_FILES = "enemy %.320s: no generated.ini or enemy.ini in enemies\\%.320s";
@@ -132,6 +156,7 @@ export const F_NOT_NUMBER = "%.320s: \"%.320s\" is not a number";
 export const F_OUTSIDE = "%.320s: %.320s is outside %.320s..%.320s";
 export const N_SCRIPT3 = "enemies: %.95s: [attack %.31s] has effect %04x and script 3: a converted monster's script 3 shows its result with f7 and has no effect step, so the effect is never played (script 4 is the cast)";
 export const N_OLDER = "enemies: %.31s: %.63s is older than %.63s: assemble it (tools/ai_tool.py asm); the block is used as it is";
+export const N_UNUSED = "enemies: scene %.31s: listed but used by no formation, so never loaded (%d): %.700s";
 export const A_PAST = "runs past the end of the block (no end, 73)";
 export const A_OPERAND = "an operand runs past the end of the block";
 export const A_TEXT = "a text (93) has no ff before the end of the block";
@@ -147,8 +172,8 @@ export const A_ODD = "the entry starts at an odd offset";
 export const A_SECTIONS = "the entry's 16 section offsets run past the end of the block";
 export const A_SCRIPT_PAST = "the script starts past the end of the block";
 
-export const BUILD_FORMATS = [F_255, F_AA_BAD, F_AA_FIXED, F_AA_LISTS, F_AA_SHORT, F_ACTIONS_16, F_AI_AREA, F_AI_ASSEMBLE, F_AI_ATTACKS, F_AI_CHECK, F_AI_ENTRY, F_AI_FIT, F_AI_MISSING, F_AI_NAME, F_AI_NONE, F_ATTACK_KEY, F_ATTACK_NAME, F_BASE_NAME, F_BITS, F_CAMERA_FORM, F_CAMERA_MULTI, F_CAMERA_RANGE, F_EFFECT_ALL, F_ELEMENTS_8, F_ELEMENT_RATE, F_ENCODE, F_ENEMY_COUNT, F_ENEMY_KEY, F_ENEMY_MISSING, F_FOLDER_NAME, F_FORM_KEY, F_FORM_MISSING, F_ID_RANGE, F_ITEMS_4, F_KERNEL_EFFECT, F_KERNEL_ID, F_KERNEL_KEY, F_KIND, F_MANIPULATE, F_MANIPULATE_3, F_MISMATCH, F_MODEL_TWICE, F_NAME, F_NEXT, F_NOT_KNOWN, F_NOT_NUMBER, F_NO_BASE, F_NO_ELEMENT, F_NO_ENEMIES, F_NO_ENEMY, F_NO_FILES, F_NO_FORMATION, F_NO_ID, F_NO_NUMBER, F_NO_RATE, F_NO_SCENE, F_OUTSIDE, F_POOL, F_ROWS, F_ROW_ENEMY, F_ROW_XYZ, F_SCENE_KEY, F_SCRIPT, F_SURROUNDED, F_TABLE_32, F_TABLE_MAX, F_TWO_RECORDS];
-export const NOTE_FORMATS = [N_SCRIPT3, N_OLDER];
+export const BUILD_FORMATS = [F_255, F_AA_BAD, F_AA_FIXED, F_AA_LISTS, F_AA_SHORT, F_ACTIONS_16, F_AI_AREA, F_AI_ASSEMBLE, F_AI_ATTACKS, F_AI_BLOCK_CHECK, F_AI_BLOCK_FIT, F_AI_CHECK, F_AI_ENTRY, F_AI_FIT, F_AI_MISSING, F_AI_NAME, F_AI_NONE, F_ATTACK_KEY, F_ATTACK_NAME, F_BASE_NAME, F_BITS, F_CAMERA_FORM, F_CAMERA_MULTI, F_CAMERA_RANGE, F_EFFECT_ALL, F_ELEMENTS_8, F_ELEMENT_RATE, F_ENCODE, F_ENEMY_COUNT, F_ENEMY_COUNT_ON, F_ENEMY_KEY, F_ENEMY_MISSING, F_FOLDER_NAME, F_FORM_KEY, F_FORM_MISSING, F_FORM_TYPES, F_ID_RANGE, F_ITEMS_4, F_KERNEL_EFFECT, F_KERNEL_ID, F_KERNEL_KEY, F_KIND, F_LISTED_TWICE, F_MANIPULATE, F_MANIPULATE_3, F_MISMATCH, F_MODEL_TWICE, F_NAME, F_NEXT, F_NOT_KNOWN, F_NOT_NUMBER, F_NO_BASE, F_NO_ELEMENT, F_NO_ENEMIES, F_NO_ENEMY, F_NO_FILES, F_NO_FORMATION, F_NO_ID, F_NO_MODEL_STAGE, F_NO_NUMBER, F_NO_RATE, F_NO_SCENE, F_OUTSIDE, F_POOL, F_ROWS, F_ROWS_NEED, F_ROW_ENEMY, F_ROW_XYZ, F_SCENE_KEY, F_SCRIPT, F_STAGE_FILES, F_SURROUNDED, F_SUR_TOTAL, F_TABLE_127, F_TABLE_32, F_TABLE_MAX, F_TWO_RECORDS, F_TYPES_DLL, F_TYPES_NEED];
+export const NOTE_FORMATS = [N_SCRIPT3, N_OLDER, N_UNUSED];
 export const AI_WORDS = [A_DEBUG_END, A_DEBUG_PAST, A_JUMP, A_LARGE, A_NO_ENTRY, A_ODD, A_OPCODE, A_OPERAND, A_PAST, A_SCRIPT_PAST, A_SECTIONS, A_SMALL, A_TABLE_END, A_TEXT];
 export const NF_BASE = "%s: base %04x is looked up in the game's scene.bin: %s";
 export const NF_ITEM = "%s: \"%s\" may be one of the kernel's item names, which are not known here: %s";
@@ -281,12 +306,12 @@ export function en_sur_sector(x, z, front) {
 }
 
 export function en_sur_assign(n, xs, zs, front) {
-  const place = [0, 0, 0, 0, 0, 0];
-  const side = [0, 0, 0, 0, 0, 0];
-  const along = [0, 0, 0, 0, 0, 0];
-  const across = [0, 0, 0, 0, 0, 0];
+  const place = new Array(EN_ROWS_MOST).fill(0);
+  const side = new Array(EN_ROWS_MOST).fill(0);
+  const along = new Array(EN_ROWS_MOST).fill(0);
+  const across = new Array(EN_ROWS_MOST).fill(0);
   const count = [0, 0, 0];
-  const m = Math.min(n, 6);
+  const m = Math.min(n, EN_ROWS_MOST);
   for (let i = 0; i < m; i++) {
     [place[i], along[i], across[i]] = en_sur_sector(xs[i], zs[i], front);
     count[place[i]] += 1;
@@ -448,13 +473,14 @@ export function item_names(game, shared) {
 
 // en_env: the config folder (enemyscan.Folder), the registered enemy folders, the game data and the item names
 export class Env {
-  constructor(folder, known, game, items, items_why) {
+  constructor(folder, known, game, items, items_why, rows_most) {
     this.folder = folder;
     this.known = new Set(known.map(x => ascii_lower(x)));
     this.game = game || null;
     this.items = items === undefined ? null : items;
     this.items_why = items_why === undefined ? null : items_why;
     this.scene_count = this.game ? this.game.scenes : 0;
+    this.rows_most = rows_most || 0;   // (more enemies) the rows a formation may hold: 6 (0 counts as 6), or 11
     this.pool_first = ENEMIES_POOL_FIRST;
   }
 
@@ -532,11 +558,20 @@ export class Result {
     this.formation = 0;
     this.dll = 0;
     this.scene_name = '';
-    this.enemies = 0;
-    this.folder = ['', '', ''];
+    this.enemies = 0;                  // the battle's types (1-3; up to 11 with more_enemies = on)
+    this.folder = ['', '', ''];        // ... per battle type: its folder, name, model served, no model\aa, model number
     this.name = ['', '', ''];
     this.served = [0, 0, 0];
     this.no_model = [0, 0, 0];
+    this.models = [];
+    this.list = [];                    // (more types) the scene's `enemies` list (1-44 names), and its count
+    this.list_count = 0;
+    this.types = [];                   // ... the battle's types as indexes into the list (1-3 names: all of them)
+    this.form_models = [new Map(), new Map(), new Map(), new Map()];   // ... per formation: model number -> list index
+    this.extra_ids = [];               // ... types 4-11: their model numbers, records (0xb8 each), beside the image
+    this.extra_types = [];
+    this.extra_attacks = [];           // ... attack records 33-127 beside the image: [id, record 28, name 32]
+    this.ai_block = null;              // ... the battle's AI when it does not stay in the image's area (more_enemies = on)
     this.stand_in = 0;
     this.stand_bytes = 0;
     this.ai_bytes = 0;
@@ -544,6 +579,8 @@ export class Result {
     this.kernel_attacks = 0;
     this.fx = [[], [], []];
     this.surrounded = [0, 0, 0, 0];
+    this.extra_count = [0, 0, 0, 0];     // (more enemies) a formation's rows past the six: 0-5
+    this.extra_rows = [[], [], [], []];  // ... those rows (16 bytes each, as the image's), beside the image
     this.party_radius = [0, 0, 0, 0];
     this.party_front = [0, 0, 0, 0];
     this.image = Buffer.alloc(EN_IMAGE_SIZE, 0xff);
@@ -1013,39 +1050,106 @@ export class Builder {
     r.scene_name = name.slice(0, EN_NAME_MAX);
     k = Doc.get(sc, 'enemies');
     if (k === null) fail(here, F_NO_ENEMIES, name);
-    const [count, w] = words_of(k[1], true, 8);
-    if (count < 1 || count > 3) fail(where_of(k), F_ENEMY_COUNT, at(k));
+    // (more types) 1-3 names: every battle gets all of them, as the game's scenes (the image is today's byte for byte);
+    // 4-44 names (more_enemies = on): each battle gets only the names its own formation's rows use, in list order
+    const on = env.rows_most >= EN_ROWS_MOST;
+    const [count, w] = words_of(k[1], true, EN_LIST_MOST);
+    if (count > EN_TYPES_GAME && count <= EN_LIST_MOST && !on) fail(where_of(k), F_TYPES_NEED, at(k), EN_LIST_MOST);
+    if (count < 1 || count > EN_LIST_MOST) {
+      if (on) fail(where_of(k), F_ENEMY_COUNT_ON, at(k), EN_LIST_MOST);
+      fail(where_of(k), F_ENEMY_COUNT, at(k));
+    }
+    if (count > EN_TYPES_GAME && !dll) fail(where_of(k), F_TYPES_DLL, at(k), EN_LIST_MOST, number_);
     const enemies_key = k;
-    r.enemies = count;
+    r.list_count = count;
+    r.list = [];
+    for (let i = 0; i < count; i++) r.list.push(en_copy(w[i], EN_NAME_MAX + 1));
+    let forms = null;
+    let lists = null;
+    const used = [[], [], [], []];
+    let types;
+    if (count <= EN_TYPES_GAME) {
+      types = [];
+      for (let i = 0; i < count; i++) types.push(i);
+    } else {
+      // 4-44: every name once; each formation's names (at most 11 different); the battle's types are its own formation's, in
+      // the list's order (the DLL's pre-pass, text only, before anything is loaded)
+      for (let i = 0; i < count; i++) {
+        if (w[i].length > EN_NAME_MAX) fail(where_of(enemies_key), F_FOLDER_NAME, r.list[i], EN_NAME_MAX);
+        if (r.list.slice(0, i).includes(r.list[i])) fail(where_of(k), F_LISTED_TWICE, at(k), r.list[i], EN_LIST_MOST);
+      }
+      const zero = doc.sec('formation 0');
+      for (let f = 0; f < 4; f++) {
+        const own = doc.sec('formation ' + f);
+        let rows_key = own !== null ? Doc.get(own, 'rows') : null;
+        if (rows_key === null && f && zero !== null) rows_key = Doc.get(zero, 'rows');
+        used[f] = rows_key !== null ? rows_types(rows_key[1], r.list) : [];
+        if (used[f].length > EN_TYPES_MOST) fail(where_of(rows_key), F_FORM_TYPES, at(rows_key), f, used[f].length, EN_TYPES_MOST);
+      }
+      const seen = new Set();
+      for (let f = 0; f < 4; f++) for (const x of used[f]) seen.add(x);
+      let unused = '';
+      let n_unused = 0;
+      for (let i = 0; i < count; i++) {
+        if (!seen.has(i) && unused.length < EN_PROBLEM_MAX - EN_NAME_MAX - 8) {
+          unused += (n_unused ? ', ' : '') + r.list[i];
+          n_unused += 1;
+        }
+      }
+      if (n_unused) this.note(cfmt(N_UNUSED, name, n_unused, unused), enemies_key[2], enemies_key[3]);
+      types = used[r.formation];
+    }
+    r.types = types;
+    const n_types = types.length;
+    r.enemies = n_types;
+    const width = Math.max(n_types, 3);
+    r.folder = new Array(width).fill('');
+    r.name = new Array(width).fill('');
+    r.served = new Array(width).fill(0);
+    r.no_model = new Array(width).fill(0);
+    r.fx = [];
+    for (let i = 0; i < width; i++) r.fx.push([]);
     const E = [];
-    for (let i = 0; i < count; i++) E.push(new Enemy());
-    for (let i = 0; i < count; i++) {
-      r.folder[i] = en_copy(w[i], EN_NAME_MAX + 1);
-      if (w[i].length > EN_NAME_MAX) fail(where_of(enemies_key), F_FOLDER_NAME, r.folder[i], EN_NAME_MAX);
+    for (let i = 0; i < n_types; i++) E.push(new Enemy());
+    types.forEach((li, i) => {
+      r.folder[i] = r.list[li];
+      if (w[li].length > EN_NAME_MAX) fail(where_of(enemies_key), F_FOLDER_NAME, r.folder[i], EN_NAME_MAX);
       try {
         this.load_enemy(r.folder[i], E[i]);
       } catch (ex) {
         if (ex instanceof EnFail && ex.label === null) throw new EnFail(ex.text, enemies_key[2], enemies_key[3]);
         throw ex;
       }
-    }
+    });
+    // (more types) the model number list entry li has in formation f's battle: 365 + its place in the list (1-11 names),
+    // or 365 + its place among formation f's types (12-44 names)
+    const model_of = (f, li) => (count <= EN_TYPES_MOST ? env.pool_first + li : env.pool_first + used[f].indexOf(li));
     const img = r.image;
     const models = [];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < n_types; i++) {
       const e = E[i];
       k = Doc.get(e.enemy, 'model');
       let model;
-      if (dll) model = env.pool_first + i;
+      if (count > EN_TYPES_GAME) model = model_of(r.formation, types[i]);
+      else if (dll) model = env.pool_first + i;
       else {
         if (en_lower_is(k[1], 'pool')) fail(where_of(k), F_POOL, at(k), number_);
         model = number(k[1], at(k), 0, 369, k);
       }
       for (let j = 0; j < i; j++) if (models[j] === model) fail({ label: e.label, line: 0 }, F_MODEL_TWICE, e.folder, model, j);
       models.push(model);
-      put16(img, EN_O_IDS + 2 * i, model);
+      if (i < EN_TYPES_GAME) put16(img, EN_O_IDS + 2 * i, model);
+      else r.extra_ids.push(model);
+    }
+    r.models = models;
+    for (let f = 0; f < 4; f++) {
+      const m = new Map();
+      if (count > EN_TYPES_GAME) for (const li of used[f]) m.set(model_of(f, li), li);
+      else for (let i = 0; i < n_types; i++) m.set(models[i], i);
+      r.form_models[f] = m;
     }
     const table = [];
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < n_types; i++) {
       const e = E[i];
       this.enemy_label = e.label;
       for (const a of e.actions) {
@@ -1059,19 +1163,25 @@ export class Builder {
         table.push([rid, rec, nm]);
       }
     }
-    if (table.length > 32) fail(here, F_TABLE_32, table.length);
+    if (table.length > EN_ATTACKS_GAME && !on) fail(here, F_TABLE_32, table.length);
+    if (table.length > EN_ATTACKS_MOST) fail(here, F_TABLE_127, table.length, EN_ATTACKS_MOST, EN_ATTACKS_GAME);
     table.sort((x, y) => x[0] - y[0]);
     r.attacks = table.length;
     r.kernel_attacks = 0;
     table.forEach(([rid, rec, nm], i) => {
-      rec.copy(img, EN_O_ATTACK + 28 * i, 0, 28);
-      put16(img, EN_O_ATTACK_ID + 2 * i, rid);
-      nm.copy(img, EN_O_ATTACK_NAME + 32 * i, 0, 32);
+      if (i < EN_ATTACKS_GAME) {
+        rec.copy(img, EN_O_ATTACK + 28 * i, 0, 28);
+        put16(img, EN_O_ATTACK_ID + 2 * i, rid);
+        nm.copy(img, EN_O_ATTACK_NAME + 32 * i, 0, 32);
+      } else {
+        r.extra_attacks.push([rid, Buffer.from(rec.subarray(0, 28)), Buffer.from(nm.subarray(0, 32))]);   // beside the image (more types)
+      }
       if (rid < 0x100) r.kernel_attacks += 1;
     });
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < n_types; i++) {
       const rec = this.enemy_record(E[i]);
-      rec.copy(img, EN_O_ENEMY + 0xb8 * i, 0, 0xb8);
+      if (i < EN_TYPES_GAME) rec.copy(img, EN_O_ENEMY + 0xb8 * i, 0, 0xb8);
+      else r.extra_types.push(Buffer.from(rec.subarray(0, 0xb8)));              // beside the image (more types)
       r.fx[i] = E[i].actions.slice(0, 16).map(a => [a.id, a.effect, a.effect_all, a.camera_multi]);
       let j = 0;
       let nm = '';
@@ -1081,24 +1191,7 @@ export class Builder {
       }
       r.name[i] = nm.replace(/ +$/, '');
     }
-    const forms = [];
-    for (let f = 0; f < 4; f++) {
-      forms.push(doc.sec('formation ' + f));
-      if (!f && forms[0] === null) fail(here, F_NO_FORMATION, name);
-    }
-    const lists = [];
-    for (let f = 0; f < 4; f++) {
-      const lst = forms[0][1].slice();
-      if (f && forms[f] !== null) {
-        for (const kk of forms[f][1]) {
-          let j = null;
-          for (let jj = 0; jj < forms[0][1].length; jj++) if (lst[jj][0] === kk[0]) { j = jj; break; }
-          if (j !== null) lst[j] = kk;
-          else lst.push(kk);
-        }
-      }
-      lists.push(lst);
-    }
+    if (forms === null) [forms, lists] = this.formation_lists(doc, name, here);
     for (let f = 0; f < 4; f++) {
       const keyed = [null, null, null, null, null, null, null, null, null];
       for (const kk of lists[f]) {
@@ -1160,27 +1253,44 @@ export class Builder {
         if (f === r.formation) r.stand_bytes = 1;
       }
       const kr = keyed[2];
-      const [rows, rw] = words_of(kr[1], false, 8);
-      if (rows < 1 || rows > 6) fail(where_of(kr), F_ROWS, at(kr));
-      const row_x = [0, 0, 0, 0, 0, 0];
-      const row_z = [0, 0, 0, 0, 0, 0];
+      const [rows, rw] = words_of(kr[1], false, EN_ROWS_MOST);
+      const rows_most = env.rows_most > EN_ROWS_GAME ? Math.min(env.rows_most, EN_ROWS_MOST) : EN_ROWS_GAME;
+      if (rows > EN_ROWS_GAME && rows <= EN_ROWS_MOST && rows_most === EN_ROWS_GAME) fail(where_of(kr), F_ROWS_NEED, at(kr));
+      if (rows < 1 || rows > rows_most) fail(where_of(kr), F_ROWS, at(kr), rows_most);
+      if (r.surrounded[f] && rows > 3 * EN_SUR_PER_PLACE) fail(where_of(kr), F_SUR_TOTAL, at(kr), EN_SUR_PER_PLACE, 3 * EN_SUR_PER_PLACE, rows);
+      r.extra_count[f] = rows > EN_ROWS_GAME ? rows - EN_ROWS_GAME : 0;
+      r.extra_rows[f] = [];
+      const row_x = new Array(EN_ROWS_MOST).fill(0);
+      const row_z = new Array(EN_ROWS_MOST).fill(0);
       for (let i = 0; i < rows; i++) {
         const token = en_copy(rw[i], 128);
         const piece = token.split(':');
         let slot = 0;
-        while (slot < count && piece[0] !== r.folder[slot]) slot += 1;
-        if (slot === count || rw[i].length >= 128) fail(where_of(kr), F_ROW_ENEMY, at(kr), piece[0], r.folder.slice(0, count).join(', '));
+        while (slot < count && piece[0] !== r.list[slot]) slot += 1;
+        if (slot === count || rw[i].length >= 128) fail(where_of(kr), F_ROW_ENEMY, at(kr), piece[0], r.list.slice(0, count).join(', '));
         const xyz = [];
         if (piece.length > 1) for (const part of piece[1].split(',')) xyz.push(number(en_copy(part, 64), at(kr), -32768, 32767, kr));
         if (xyz.length !== 3) fail(where_of(kr), F_ROW_XYZ, at(kr), en_copy(rw[i], 128));
         const row_number = piece.length > 2 ? number(piece[2], at(kr), 0, 0xffff, kr) : 1;
         const cover = piece.length > 3 ? number(piece[3], at(kr), 0, 0xffff, kr) : 0;
-        const ro = EN_O_ROWS + 0x60 * f + 16 * i;
-        put16(img, ro, models[slot]);
-        for (let j = 0; j < 3; j++) put16(img, ro + 2 + 2 * j, xyz[j]);
-        put16(img, ro + 8, row_number);
-        put16(img, ro + 10, cover);
-        img[ro + 12] = img[ro + 13] = img[ro + 14] = img[ro + 15] = 0xff;
+        const model = count <= EN_TYPES_GAME ? models[slot] : model_of(f, slot);
+        // (more types, review M1) pool model 370 + S has the letters of battle stage S: refused in every formation
+        if (dll && model >= EN_STAGE_FILES_FIRST && model === EN_STAGE_FILES_FIRST + (img[so] | img[so + 1] << 8)) {
+          fail(where_of(keyed[0]), F_STAGE_FILES, at(keyed[0]), model - EN_STAGE_FILES_FIRST, model,
+            String.fromCharCode(97 + Math.floor(model / 26) % 26), String.fromCharCode(97 + model % 26), piece[0]);
+        }
+        let row = img;
+        let ro = EN_O_ROWS + 0x60 * f + 16 * i;
+        if (i >= EN_ROWS_GAME) {          // beside the image (en_result.extra_rows)
+          row = Buffer.alloc(16);
+          ro = 0;
+          r.extra_rows[f].push(row);
+        }
+        put16(row, ro, model);
+        for (let j = 0; j < 3; j++) put16(row, ro + 2 + 2 * j, xyz[j]);
+        put16(row, ro + 8, row_number);
+        put16(row, ro + 10, cover);
+        row[ro + 12] = row[ro + 13] = row[ro + 14] = row[ro + 15] = 0xff;
         row_x[i] = xyz[0];
         row_z[i] = xyz[2];
       }
@@ -1189,40 +1299,118 @@ export class Builder {
         for (let i = 0; i < 3; i++) if (count_at[i] > EN_SUR_PER_PLACE) fail(where_of(kr), F_SURROUNDED, name, f, i, count_at[i], EN_SUR_PER_PLACE);
       }
     }
+    // the AI: the image's area (three entry offsets, then each type's entry at an even offset), as the game's scenes;
+    // (more types) under more_enemies = on a battle of 4-11 types, or whose AI does not fit the area's 4090 bytes, keeps it
+    // in the DLL's AI block of the battle (an entry offset per type, then the entries; at most 65534 bytes), and the
+    // image's area stays ff
     let pos = 6;
-    for (let i = 0; i < count; i++) {
+    let block = n_types > EN_TYPES_GAME;
+    const entries = [];
+    for (let i = 0; i < n_types; i++) {
       const e = E[i];
       this.enemy_label = e.label;
       const entry = this.enemy_ai(e);
       this.ai_attacks(e, entry);
-      if (pos + entry.length > 0x1000) fail(where_of(Doc.get(e.enemy, 'ai')), F_AI_FIT);
-      put16(img, EN_O_ENEMY_AI + 2 * i, pos);
-      Buffer.from(entry).copy(img, EN_O_ENEMY_AI + pos);
+      entries.push(entry);
+      if (pos + entry.length > EN_AI_AREA) {
+        if (!on) fail(where_of(Doc.get(e.enemy, 'ai')), F_AI_FIT);
+        block = true;
+      }
+      if (!block) {
+        put16(img, EN_O_ENEMY_AI + 2 * i, pos);
+        Buffer.from(entry).copy(img, EN_O_ENEMY_AI + pos);
+      }
       pos = (pos + entry.length + 1) & ~1;
     }
-    const area = Buffer.from(img.subarray(EN_O_ENEMY_AI, EN_O_ENEMY_AI + 0x1000));
-    const [bad, , be, bs, wh] = ai_block_check(area, 0x1000);
-    if (bad) fail(here, F_AI_AREA, bad, be, bs, wh);
-    r.ai_bytes = pos;
+    if (!block) {
+      const area = Buffer.from(img.subarray(EN_O_ENEMY_AI, EN_O_ENEMY_AI + EN_AI_AREA));
+      const [bad, , be, bs, wh] = ai_block_check(area, EN_AI_AREA);
+      if (bad) fail(here, F_AI_AREA, bad, be, bs, wh);
+      r.ai_bytes = pos;
+    } else {
+      img.fill(0xff, EN_O_ENEMY_AI, EN_O_ENEMY_AI + EN_AI_AREA);
+      let blk = Buffer.alloc(2 * n_types, 0xff);
+      pos = 2 * n_types;
+      entries.forEach((entry, i) => {
+        if (((pos + entry.length + 1) & ~1) > EN_AI_BLOCK_MAX) fail(here, F_AI_BLOCK_FIT, n_types, EN_AI_BLOCK_MAX);
+        put16(blk, 2 * i, pos);
+        const end = (pos + entry.length + 1) & ~1;
+        if (blk.length < end) blk = Buffer.concat([blk, Buffer.alloc(end - blk.length, 0xff)]);
+        Buffer.from(entry).copy(blk, pos);
+        pos = end;
+      });
+      const [bad, , be, bs, wh] = ai_block_check(blk, pos);
+      if (bad) fail(here, F_AI_BLOCK_CHECK, bad, be, bs, wh);
+      r.ai_block = blk;
+      r.ai_bytes = pos;
+    }
     if (dll) {
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < n_types; i++) {
         let j = null;
         for (let jj = 0; jj < i; jj++) if (r.folder[jj] === r.folder[i]) { j = jj; break; }
         if (j !== null) {
           r.served[i] = r.served[j];
           r.no_model[i] = r.no_model[j];
-          continue;
+        } else {
+          const served = this.model_check(r.folder[i], E[i].label);
+          r.served[i] = served ? 1 : 0;
+          r.no_model[i] = served ? 0 : 1;
         }
-        const served = this.model_check(r.folder[i], E[i].label);
-        r.served[i] = served ? 1 : 0;
-        r.no_model[i] = served ? 0 : 1;
+        // (more types, review M1) without model\aa the game loads the archive's files of the number: 370-375 are stages'
+        if (r.no_model[i] && models[i] >= EN_STAGE_FILES_FIRST) {
+          const m = models[i];
+          fail({ label: E[i].label, line: 0 }, F_NO_MODEL_STAGE, r.folder[i], m, String.fromCharCode(97 + Math.floor(m / 26) % 26),
+            String.fromCharCode(97 + m % 26), m - EN_STAGE_FILES_FIRST);
+        }
       }
     }
+  }
+
+  // The four formations' sections and their key lists: [formation 0], and 1-3 a copy of it changed by their own keys
+  formation_lists(doc, name, here) {
+    const forms = [];
+    for (let f = 0; f < 4; f++) {
+      forms.push(doc.sec('formation ' + f));
+      if (!f && forms[0] === null) fail(here, F_NO_FORMATION, name);
+    }
+    const lists = [];
+    for (let f = 0; f < 4; f++) {
+      const lst = forms[0][1].slice();
+      if (f && forms[f] !== null) {
+        for (const kk of forms[f][1]) {
+          let j = null;
+          for (let jj = 0; jj < forms[0][1].length; jj++) if (lst[jj][0] === kk[0]) { j = jj; break; }
+          if (j !== null) lst[j] = kk;
+          else lst.push(kk);
+        }
+      }
+      lists.push(lst);
+    }
+    return [forms, lists];
+  }
+}
+
+// (more types) The list indexes (into `names`, the scene's enemies) a rows value names, ascending: the battle's types in
+// list order (the DLL's en_rows_use: every token, however many; the 3D view's references of a formation) (scenebuild.py)
+export function rows_types(value, names) {
+  const v = cstr(value);
+  const out = new Set();
+  let i = 0;
+  const n = v.length;
+  for (;;) {
+    while (i < n && en_space(v[i])) i += 1;
+    if (i >= n) return [...out].sort((a, b) => a - b);
+    let w = i;
+    while (w < n && !en_space(v[w])) w += 1;
+    const slot = names.indexOf(v.slice(i, w).split(':')[0]);
+    if (slot >= 0) out.add(slot);
+    i = w;
   }
 }
 
 // ---- the editor's side: the check's lines, and a cache of builds ----------------------------------------------------
 export const BUILD_REFUSED = "enemies: battles %d-%d (DLL scene %d '%.31s', forecast) refused: %s";
+export const BUILD_REFUSED_ONE = "enemies: battle %d (DLL scene %d '%.31s' formation %d, forecast) refused: %s";
 export const BUILD_NOT_FORECAST = "DLL scene %d '%.31s': not forecast: %s";
 export const BUILD_QUIET = '; the %d scene(s) not forecast are not listed one by one: without the game\'s data each stops at its first ' +
   'base or item name (Check this scene, or the scene command, says where)';
@@ -1297,6 +1485,11 @@ export function lines_of(number, name, r) {
   const line = p.label && r.paths.get(p.label) ? p.line : 0;
   if (p instanceof NotForecast) {
     out.push({ file: f, line, text: cfmt(BUILD_NOT_FORECAST, number, name, p.text), kind: 'tool', fmt: BUILD_NOT_FORECAST, match: null });
+  } else if (r.list_count > EN_TYPES_GAME && !r.all_four) {
+    // (more types) 4-44 names: each battle loads its own formation's enemies, so a refusal is the battle's (unless all four
+    // battles are refused with the same words: then it is the scene's, as before)
+    out.push({ file: f, line, text: cfmt(BUILD_REFUSED_ONE, number * 4 + r.formation, number, name, r.formation, p.text),
+      kind: 'problem', fmt: BUILD_REFUSED_ONE, match: p.text });
   } else {
     out.push({ file: f, line, text: cfmt(BUILD_REFUSED, number * 4, number * 4 + 3, number, name, p.text), kind: 'problem',
       fmt: BUILD_REFUSED, match: p.text });
@@ -1311,7 +1504,8 @@ export class Cache {
   builds(folder, scan, game, shared, only) {
     const [items, why] = item_names(game, shared);
     const known = scan.enemies;
-    const world = JSON.stringify([known.map(k => ascii_lower(k)), game ? game.stamp() : null, items, why]);
+    const rows_most = sget(shared, 'rows_most') || 0;
+    const world = JSON.stringify([known.map(k => ascii_lower(k)), game ? game.stamp() : null, items, why, rows_most]);
     const out = [];
     for (const [number, name] of scan.scenes) {
       if (only && !only.has(name)) continue;
@@ -1321,7 +1515,20 @@ export class Cache {
         continue;
       }
       const rec = new Recorder(folder);
-      const r = new Builder(new Env(rec, known, game, items, why)).build(name, number, number * 4);
+      let r = new Builder(new Env(rec, known, game, items, why, rows_most)).build(name, number, number * 4);
+      if (r.list_count > EN_TYPES_GAME) {
+        // (more types) 4-44 names: every battle of the scene is built as the DLL builds it at its own load (each loads
+        // only its formation's enemies); the first refusal is the scene's answer, else formation 0's build with the
+        // other three beside it (r.battles)
+        r.battles = [r];
+        for (let f = 1; f < 4; f++) r.battles.push(new Builder(new Env(rec, known, game, items, why, rows_most)).build(name, number, number * 4 + f));
+        const bad = r.battles.find(x => !x.ok);
+        if (bad !== undefined) {
+          bad.battles = r.battles;
+          bad.all_four = r.battles.every(x => !x.ok && x.problem.constructor === bad.problem.constructor && x.problem.text === bad.problem.text);
+          r = bad;
+        }
+      }
       this.kept.set(name, [number + '\n' + world, rec.signature(), r]);
       out.push([number, name, r]);
     }
@@ -1348,6 +1555,7 @@ export function summary(results, known, game) {
     else if (r.problem instanceof NotForecast) nf += 1;
     else refused += 1;
     for (const x of r.folder.slice(0, r.enemies)) if (x) named.add(ascii_lower(x));
+    if (r.list_count > EN_TYPES_GAME) for (const x of r.list) if (x) named.add(ascii_lower(x));   // (more types) the other battles'
   }
   const unused = known.filter(k => !named.has(ascii_lower(k))).length;
   let text = cfmt(BUILD_SUMMARY, built, results.length, refused, nf, unused, game ? game.summary() : 'the game folder is not known');
@@ -1355,13 +1563,21 @@ export function summary(results, known, game) {
   return text;
 }
 
-// What a built scene's hand-over line would say of it (enemies_hand_over's middle part)
+// What a built scene's hand-over line would say of it (enemies_hand_over's middle part). (More types) a scene of 4-44
+// names: each of its four battles, one after the other
 export function built_text(r) {
+  if (r.battles && r.battles.length > 1) return r.battles.map(x => 'battle ' + x.battle + ': ' + built_one(x)).join(' | ');
+  return built_one(r);
+}
+
+export function built_one(r) {
   const parts = [];
   for (let i = 0; i < r.enemies; i++) {
-    parts.push(cfmt("%d '%.31s' (%.31s%s)", r.dll ? ENEMIES_POOL_FIRST + i : -1, r.name[i], r.folder[i],
-      r.no_model[i] ? ": no model\\aa, the archive's own model of the number is drawn" : ''));
+    parts.push(cfmt("%d '%.31s' (%.31s%s)", r.dll ? r.models[i] : -1, r.name[i], r.folder[i],
+      !r.no_model[i] ? '' : r.enemies > EN_TYPES_GAME ? ': no model\\aa' : ": no model\\aa, the archive's own model of the number is drawn"));
   }
-  return cfmt('enemies %s; stand-in battle %d (scene %d:%d); AI %d of 4096 bytes; %d attacks (%d of the kernel)',
-    parts.join(', '), r.stand_in, r.stand_in >> 2, r.stand_in & 3, r.ai_bytes, r.attacks, r.kernel_attacks);
+  return cfmt('enemies %s; stand-in battle %d (scene %d:%d); AI %d of %d bytes%s; %d attacks (%d of the kernel%s)',
+    parts.join(', '), r.stand_in, r.stand_in >> 2, r.stand_in & 3, r.ai_bytes, r.ai_block === null ? 4096 : EN_AI_BLOCK_MAX,
+    r.ai_block === null ? '' : " (this DLL's block)", r.attacks, r.kernel_attacks,
+    r.attacks > EN_ATTACKS_GAME ? ', 32 in the scene, the rest beside it' : '');
 }

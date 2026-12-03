@@ -43,7 +43,7 @@
   MV.MAX_SIDE = 1024;
   MV.MAX_TRIANGLES = 200000;
   MV.MAX_VERTICES = 600000;
-  MV.MAX_TEXTURES = 64;
+  MV.MAX_TEXTURES = 192;               // (more types) a composed scene: 11 models' texture slots (11 x 16) and the floor's
   MV.MAX_TEXTURE_SIDE = 4096;
   MV.MAX_COORD = 1000000;
   MV.BUDGET = 14;                      // pixels and rows visited per pixel of the canvas (review F3: real models at most 11.0)
@@ -619,10 +619,12 @@
   // Several posed models placed in one scene: MV.compose gives a description MV.prepare accepts; MV.scene* are the pure
   // functions of the camera and its controls; MV.attachScene is the canvas widget. The game's own numbers are the integers
   // of the formation (up is -y, 4096 to a turn, a facing f looks along (-sin f, -cos f)); nothing here names a character.
-  MV.SCENE_MAX_TRIANGLES = 60000;      // the composed mesh's caps (the plan's D4): 3.3 times the worst real formation
+  MV.SCENE_MAX_TRIANGLES = 60000;      // the composed mesh's caps (the plan's D4): 3.3 times the worst real formation; (more
+                                       // types, MEASURED over the 173 installed enemy folders) the 11 largest models together
+                                       // are 41,686 triangles and 73,668 vertices: within the caps less the reserve
   MV.SCENE_MAX_VERTICES = 120000;
   MV.SCENE_RESERVE = 4000;             // kept of each cap for the markers, shadows, placeholders and floor
-  MV.SCENE_MAX_MODELS = 3;
+  MV.SCENE_MAX_MODELS = 11;            // (more types) a battle's enemy types: 1-11
   MV.GAME_TAN = 240 / 1024;            // FUN_006619ee: fov = 2 atan(240 / (2 x 512)), about 26.4 deg, on the picture's HEIGHT (review T1 M1)
   MV.GAME_NEAR = 250;                  // the game's near plane
   MV.DROP_MIN = 50;                    // a drop line and a height label from |y| of 50
@@ -633,7 +635,7 @@
   MV.SCENE_HEAVY_TRIANGLES = 10000;
   MV.ASPECT = [480, 360];              // the canvas of the page: 4:3, the game's picture
   const TEX_STRIDE = 16;               // a model's texture i is the scene's texture slot * 16 + i
-  const FLOOR_TEX = 3 * TEX_STRIDE;
+  const FLOOR_TEX = MV.SCENE_MAX_MODELS * TEX_STRIDE;
   const FLOOR_PIXELS = (function () {
     const px = new Uint8Array(16 * 16 * 4);
     for (let y = 0; y < 16; y++) {

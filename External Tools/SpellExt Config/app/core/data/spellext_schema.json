@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
- "dll_source_sha1": "b82c45d642dccdd9431641a959467061e4dd96d5",
- "dll_source_lines": 63812,
+ "dll_source_sha1": "86c5448642860b83fcf5b00159d58ac884529aba",
+ "dll_source_lines": 80258,
  "note": "Hand-written from FF7_SpellExt/src/spellext.c and the readmes in SpellExtConfig/Readme; held to the source by `spellext_config.py schema-check`.",
  "files": {
   "FF7_SpellExt_Game.ini": {
@@ -12,6 +12,7 @@
     "fields_key_line",
     "fields_parse_signed",
     "bl_key_line",
+    "blim_key_line",
     "test_battle_value",
     "test_party_damage_value",
     "enemies_key_line",
@@ -362,6 +363,30 @@
         "breaking_limits must be on or off: off is used"
        ],
        "source_line": 37676
+      },
+      {
+       "name": "more_enemies",
+       "type": "enum",
+       "values": [
+        [
+         "off",
+         "no"
+        ],
+        [
+         "moved"
+        ],
+        [
+         "on",
+         "yes"
+        ]
+       ],
+       "default": "off",
+       "restart": "first_reading",
+       "group": "Breaking limits",
+       "help": "off | moved | on (default off; needs breaking_limits = on): more enemies in a battle. on: a DLL scene may have up to 11 enemies (rows 7 to 11 of a formation; enemies 7 to 11 are actors 10 to 14), each of a different type, and list up to 44 (11 in one battle: FF7_SpellExt_Enemies_README.txt, \"More enemy types\"). moved: the battle's tables are moved into the DLL's memory and nothing is raised (a testing aid). Read at start-up only. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "messages": [
+        "more_enemies must be off, moved or on: off is used"
+       ]
       },
       {
        "name": "model_skinning",
@@ -3287,7 +3312,9 @@
     "slot_word",
     "parse_flags",
     "parse_yes_no",
-    "gear_wide_sections"
+    "gear_wide_sections",
+    "type_sort_key_is",
+    "type_sort_key"
    ],
    "log_prefix": "weapon file line %d: ",
    "grammar": "sections",
@@ -3602,6 +3629,63 @@
         "expected a number from 0 to 255"
        ],
        "source_line": 35294
+      },
+      {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
       },
       {
        "name": "byte_",
@@ -4283,6 +4367,63 @@
        "source_line": 35294
       },
       {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
+      },
+      {
        "name": "byte_",
        "type": "raw",
        "default": "",
@@ -4453,7 +4594,9 @@
     "parse_flags",
     "parse_yes_no",
     "gear_wide_sections",
-    "new_item_slot"
+    "new_item_slot",
+    "type_sort_key_is",
+    "type_sort_key"
    ],
    "log_prefix": "armour file line %d: ",
    "grammar": "sections",
@@ -4756,6 +4899,63 @@
         "expected yes or no"
        ],
        "source_line": 35815
+      },
+      {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
       },
       {
        "name": "byte_",
@@ -5374,6 +5574,63 @@
        "source_line": 35815
       },
       {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
+      },
+      {
        "name": "byte_",
        "type": "raw",
        "default": "",
@@ -5531,7 +5788,9 @@
     "parse_flags",
     "parse_yes_no",
     "gear_wide_sections",
-    "new_item_slot"
+    "new_item_slot",
+    "type_sort_key_is",
+    "type_sort_key"
    ],
    "log_prefix": "accessory file line %d: ",
    "grammar": "sections",
@@ -5771,6 +6030,63 @@
         "expected yes or no"
        ],
        "source_line": 35815
+      },
+      {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
       },
       {
        "name": "byte_",
@@ -6263,6 +6579,63 @@
        "source_line": 35815
       },
       {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
+      },
+      {
        "name": "byte_",
        "type": "raw",
        "default": "",
@@ -6417,7 +6790,9 @@
     "parse_flags",
     "parse_yes_no",
     "gear_wide_sections",
-    "new_item_slot"
+    "new_item_slot",
+    "type_sort_key_is",
+    "type_sort_key"
    ],
    "log_prefix": "item file line %d: ",
    "grammar": "sections",
@@ -6688,6 +7063,63 @@
         "expected yes or no"
        ],
        "source_line": 35815
+      },
+      {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
       },
       {
        "name": "byte_",
@@ -6981,6 +7413,63 @@
         "expected yes or no"
        ],
        "source_line": 35815
+      },
+      {
+       "name": "sort_type",
+       "type": "enum",
+       "values": [
+        [
+         "restore"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "battle"
+        ],
+        [
+         "greens"
+        ],
+        [
+         "source"
+        ],
+        [
+         "nut"
+        ],
+        [
+         "manual"
+        ],
+        [
+         "other"
+        ],
+        [
+         "weapon"
+        ],
+        [
+         "armour"
+        ],
+        [
+         "accessory"
+        ]
+       ],
+       "default": "",
+       "restart": "hot",
+       "group": "In the Item menu",
+       "help": "Where this thing sits in Arrange > Type: right after the last of the game's things of this group (restore 0-7, cure 8-19, battle 20-61, greens 62-69, source 70-76, nut 77-84, manual 87-94, other 99-104, weapon, armour, accessory). Only Arrange > Type follows it. 'battle' here is the item group, not Arrange's Battle mode. Without a key the thing keeps its place by number.",
+       "messages": []
+      },
+      {
+       "name": "sort_after",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "min": 0,
+       "max": 319,
+       "group": "In the Item menu",
+       "help": "Arrange > Type: put this thing right after the game's thing with this number (0-104 items, 128-319 gear). Wins over sort_type if both are given. Without a key the thing keeps its place by number.",
+       "messages": [
+        "sort_after = %s: give one of the game's numbers, 0 to 104 or 128 to 319 (items 0-104, weapons 128-255, armour 256-287, accessories 288-319): %s%d%s"
+       ]
       },
       {
        "name": "byte_",
@@ -9213,7 +9702,7 @@
    "readmes": [
     "FF7_SpellExt_Enemies_README.txt"
    ],
-   "help": "A scene of yours: up to three enemies, where they stand, and up to four formations (battle = scene x 4 + formation). The generated file is the converter's; a key of your file (scenes\\NAME.ini) wins, a section only in yours is added. Only ; starts a comment (# is text). The first mistake refuses every battle of the scene, with one line naming the file and the line; the game's own battle plays. (FF7_SpellExt_Enemies_README.txt)",
+   "help": "A scene of yours: up to three enemies (up to 44 with more_enemies = on, 11 in one battle), where they stand, and up to four formations (battle = scene x 4 + formation). The generated file is the converter's; a key of your file (scenes\\NAME.ini) wins, a section only in yours is added. Only ; starts a comment (# is text). The first mistake refuses every battle of the scene, with one line naming the file and the line; the game's own battle plays. (FF7_SpellExt_Enemies_README.txt)",
    "sections": [
     {
      "kind": "scene",
@@ -9240,13 +9729,17 @@
        "type": "list",
        "default": "",
        "restart": "next_battle",
-       "help": "One to three enemy folder names (SpellExtConfig\\enemies\\<folder>), split at spaces or commas: enemy slots 0-2, drawn as models 365, 366, 367 in a DLL scene. Each a registered folder (1 to 31 letters, digits, _ or -). Required. (FF7_SpellExt_Enemies_README.txt)",
+       "help": "One to three enemy folder names (SpellExtConfig\\enemies\\<folder>), split at spaces or commas: enemy slots 0-2, drawn as models 365, 366, 367 in a DLL scene. Each a registered folder (1 to 31 letters, digits, _ or -). Required. With more_enemies = on and breaking_limits = on in FF7_SpellExt_Game.ini, up to 44 names: each battle then loads only the names its own formation's rows use (11 at most), in this list's order; with 1 to 11 names the n-th name is model 364 + n in every battle, with 12 to 44 the n-th enemy a battle uses is model 364 + n. A name no formation uses is never loaded (a note in the log). (FF7_SpellExt_Enemies_README.txt)",
        "item": "name",
-       "max_entries": 3,
+       "max_entries": 44,
        "required": true,
        "messages": [
         "scene %.320s [scene]: key \"enemies\" missing",
         "%.320s: 1 to 3 enemies",
+        "%.320s: 1 to %d enemies (at most 11 different ones in a formation)",
+        "%.320s: 4 to %d enemies need more_enemies = on in FF7_SpellExt_Game.ini (1 to 3 without it)",
+        "%.320s: 4 to %d enemies work in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene",
+        "%.320s: enemy %.320s is listed twice (a list of 4 to %d names each once)",
         "enemy \"%.320s\": a folder name of enemies\\ is 1 to %d letters, digits, _ or -",
         "enemy %.320s is not registered: no enemy.ini or generated.ini in enemies\\%.320s, or [enemies] load of FF7_SpellExt_Enemies.ini leaves it out",
         "enemy %.320s: no generated.ini or enemy.ini in enemies\\%.320s"
@@ -9273,7 +9766,8 @@
        "max": 89,
        "required": true,
        "messages": [
-        "scene %.320s [formation %d]: key \"%.320s\" missing"
+        "scene %.320s [formation %d]: key \"%.320s\" missing",
+        "%.320s: stage %d uses the same files as pool model %d (letters %c%c..), and enemy %.320s is that model in this formation's battle: use another stage, or move the enemy up the `enemies =` list so that it is model 365-369"
        ]
       },
       {
@@ -9294,14 +9788,18 @@
        "type": "list",
        "default": "",
        "restart": "next_battle",
-       "help": "One to six enemy:x,y,z, optionally :row and :cover (x, y, z -32768 to 32767; row 0 to 65535, 1 if not given; cover 0 to 65535, 0 if not given), split at spaces only. The enemy is one of the scene's `enemies` names, exactly. Required. (FF7_SpellExt_Enemies_README.txt)",
+       "help": "One to eleven enemy:x,y,z, optionally :row and :cover (x, y, z -32768 to 32767; row 0 to 65535, 1 if not given; cover 0 to 65535, 0 if not given), split at spaces only. The enemy is one of the scene's `enemies` names, exactly. Required. Rows 7 to 11 (more than the game's six) need more_enemies = on and breaking_limits = on in FF7_SpellExt_Game.ini; they are kept beside the scene's image, and a formation with 7 or more rows takes kind = surrounded only up to 2 enemies in front of each party member (6 in all). (FF7_SpellExt_Enemies_README.txt)",
        "item": "row",
-       "max_entries": 6,
+       "max_entries": 11,
        "required": true,
        "messages": [
-        "%.320s: 1 to 6 rows",
+        "%.320s: 1 to %d rows",
+        "%.320s: formation %d names %d different enemies: a battle holds at most %d",
+        "%.320s: 1 to 6 rows (7 to 11 need more_enemies = on in FF7_SpellExt_Game.ini)",
+        "%.320s: kind = surrounded keeps at most %d enemies in front of each party member (%d in all): %d rows",
         "%.320s: \"%.320s\" is not one of the scene's enemies (%.320s)",
-        "%.320s: \"%.320s\" needs x,y,z"
+        "%.320s: \"%.320s\" needs x,y,z",
+        "%.320s: rows = %d: a formation of more than %d rows cannot be reached by next yet (from battle %lu; the next battle's set-up is not traced for rows 7-11)"
        ]
       },
       {
@@ -9309,7 +9807,7 @@
        "type": "enum",
        "default": "normal",
        "restart": "next_battle",
-       "help": "normal, preemptive, back, side, pincer or surrounded (any case). surrounded: a normal battle to the game whose actors the DLL turns: the party at party_radius round the arena's origin, party_front the leader's direction; at most 2 enemies in front of each party place. (FF7_SpellExt_Enemies_README.txt)",
+       "help": "normal, preemptive, back, side, pincer or surrounded (any case). surrounded: a normal battle to the game whose actors the DLL turns: the party at party_radius round the arena's origin, party_front the leader's direction; at most 2 enemies in front of each party place, so at most 6 rows in all. (FF7_SpellExt_Enemies_README.txt)",
        "values": [
         "normal",
         "preemptive",
@@ -9320,7 +9818,8 @@
        ],
        "messages": [
         "%.320s: kind is one of %.320s",
-        "scene %.320s [formation %d]: kind = surrounded: party place %d has %d enemies in front of it (at most %d)"
+        "scene %.320s [formation %d]: kind = surrounded: party place %d has %d enemies in front of it (at most %d)",
+        "%.320s: kind = surrounded keeps at most %d enemies in front of each party member (%d in all): %d rows"
        ]
       },
       {
@@ -9353,7 +9852,9 @@
        "min": 0,
        "max": 16383,
        "messages": [
-        "%.320s: next is none, a battle 0-1019 (the game's scenes 0-254) or 1024-16383 (a DLL scene's)"
+        "%.320s: next is none, a battle 0-1019 (the game's scenes 0-254) or 1024-16383 (a DLL scene's)",
+        "%.320s: next = %d on a formation of %d rows: a formation with more than %d rows takes next = none (a next battle from rows 7-11 is not traced yet)",
+        "%.320s: next = %lu is formation %lu of this scene, which has %d rows: a formation of more than %d rows cannot be reached by next yet"
        ]
       },
       {
@@ -9392,12 +9893,17 @@
     "%.320s: the scene's number is %d now, not %d",
     "scene %.320s [scene]: key \"enemies\" missing",
     "%.320s: 1 to 3 enemies",
+    "%.320s: 1 to %d enemies (at most 11 different ones in a formation)",
+    "%.320s: 4 to %d enemies need more_enemies = on in FF7_SpellExt_Game.ini (1 to 3 without it)",
+    "%.320s: 4 to %d enemies work in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene",
+    "%.320s: enemy %.320s is listed twice (a list of 4 to %d names each once)",
     "enemy \"%.320s\": a folder name of enemies\\ is 1 to %d letters, digits, _ or -",
     "%.320s: \"model = pool\" works in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene",
     "enemy %.320s: model %d is already enemy slot %d",
     "attack ID %04x is given two different records in this scene (%.320s)",
     "the scene has more than %d attack records: FF7 holds 32",
     "the scene has %d attack records: FF7 holds 32",
+    "the battle has %d attack records: at most %d (%d without more_enemies = on)",
     "scene %.320s: no [formation 0]",
     "%.320s: unknown key \"%.320s\" (keys: %.320s)",
     "scene %.320s [formation %d]: key \"%.320s\" missing",
@@ -9405,12 +9911,21 @@
     "%.320s: camera %d:%d is no scene:formation of the game's scene.bin (scene 0-%d, formation 0-3)",
     "%.320s: kind is one of %.320s",
     "%.320s: next is none, a battle 0-1019 (the game's scenes 0-254) or 1024-16383 (a DLL scene's)",
-    "%.320s: 1 to 6 rows",
+    "%.320s: 1 to %d rows",
+    "%.320s: formation %d names %d different enemies: a battle holds at most %d",
+    "%.320s: stage %d uses the same files as pool model %d (letters %c%c..), and enemy %.320s is that model in this formation's battle: use another stage, or move the enemy up the `enemies =` list so that it is model 365-369",
+    "%.320s: 1 to 6 rows (7 to 11 need more_enemies = on in FF7_SpellExt_Game.ini)",
+    "%.320s: kind = surrounded keeps at most %d enemies in front of each party member (%d in all): %d rows",
+    "%.320s: next = %d on a formation of %d rows: a formation with more than %d rows takes next = none (a next battle from rows 7-11 is not traced yet)",
+    "%.320s: next = %lu is formation %lu of this scene, which has %d rows: a formation of more than %d rows cannot be reached by next yet",
+    "%.320s: rows = %d: a formation of more than %d rows cannot be reached by next yet (from battle %lu; the next battle's set-up is not traced for rows 7-11)",
     "%.320s: \"%.320s\" is not one of the scene's enemies (%.320s)",
     "%.320s: \"%.320s\" needs x,y,z",
     "scene %.320s [formation %d]: kind = surrounded: party place %d has %d enemies in front of it (at most %d)",
     "the AI does not fit in the scene's 4090 bytes",
+    "the battle's enemy AI (%d types) does not fit in %d bytes",
     "the scene's AI area fails the AI check: %.320s (entry %d, section %d, at %04lx)",
+    "the battle's enemy AI fails the AI check: %.320s (entry %d, section %d, at %04lx)",
     "%.320s: too many files for one scene",
     "%.320s: cannot be read (or it is larger than %d bytes)",
     "%.320s line %d: section [%.320s] appears twice",
@@ -9429,8 +9944,12 @@
    ],
    "notes": [
     "Every battle of a scene reads all four formations: a mistake in any refuses them all, with the same line.",
-    "Not reachable from files (the C keeps them as guards): \"the scene has more than %d attack records: FF7 holds 32\" (63 attack sections an enemy at most, so 189 records) and \"the scene's AI area fails the AI check: %.320s (entry %d, section %d, at %04lx)\" (each entry is checked alone first, at the same relative offsets).",
+    "A scene of 4 to 44 names (more_enemies = on): each battle loads only its own formation's enemies, so a mistake in one enemy's folder refuses only the battles whose rows name it, at that battle's load; the tool's check builds all four battles.",
+    "Not reachable from files (the C keeps them as guards): \"the scene has more than %d attack records: FF7 holds 32\" (63 attack sections an enemy at most, so 693 records with 11 enemies) and \"the scene's AI area fails the AI check: %.320s (entry %d, section %d, at %04lx)\" (each entry is checked alone first, at the same relative offsets).",
     "The tool forecasts with the game folder's data/lang-en/battle/scene.bin and kernel2.bin; without them a scene attack's base and an item by name are \"not forecast\" (a tool line), never passed."
+   ],
+   "logged_notes": [
+    "enemies: scene %.31s: listed but used by no formation, so never loaded (%d): %.700s"
    ]
   },
   "enemy": {
@@ -9501,7 +10020,8 @@
        "required": true,
        "messages": [
         "%.320s: \"model = pool\" works in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene",
-        "enemy %.320s: model %d is already enemy slot %d"
+        "enemy %.320s: model %d is already enemy slot %d",
+        "enemy %.320s has no model\\aa: as model %d (letters %c%c..) the game would load battle stage %d's files; give it a model, or move it up the `enemies =` list so that it is model 365-369"
        ]
       },
       {
@@ -9715,7 +10235,8 @@
         "enemies\\%.320s\\%.320s fails the AI check: %.320s (entry %d, section %d, at %04lx)",
         "enemies\\%.320s\\%.320s: an enemy's AI is one entry (table 1, entry 0)",
         "%.320s/%.63s: the AI uses attack(s) %.320s that %.320s does not have",
-        "the AI does not fit in the scene's 4090 bytes"
+        "the AI does not fit in the scene's 4090 bytes",
+        "the battle's enemy AI (%d types) does not fit in %d bytes"
        ]
       }
      ]
@@ -9976,6 +10497,7 @@
     "enemies\\%.320s\\model\\aa: %d bytes, not a battle skeleton (its header is 52)",
     "enemies\\%.320s\\model\\aa: not a battle skeleton the game can read (%lu bones, %lu textures, %lu weapons, %d bytes)",
     "enemies\\%.320s\\model\\ has aa but not %.320s (%.320s): the archive's file of the same name would be taken with it; the scene is refused",
+    "enemy %.320s has no model\\aa: as model %d (letters %c%c..) the game would load battle stage %d's files; give it a model, or move it up the `enemies =` list so that it is model 365-369",
     "enemies\\%.320s\\model\\aa lists %c%c (%.320s %lu) and the folder has no such file: the archive's file of the same name would be taken with it; the scene is refused",
     "%.320s: \"model = pool\" works in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene",
     "enemy %.320s: model %d is already enemy slot %d",

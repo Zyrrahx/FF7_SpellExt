@@ -159,8 +159,8 @@ export function layout(fm) {
   const rows = fm.rows;
   const n = rows.filter(r => r.model !== 0xffff).length;
   out.count = n;
-  const xs = [0, 0, 0, 0, 0, 0];
-  const zs = [0, 0, 0, 0, 0, 0];
+  const xs = new Array(sb.EN_ROWS_MOST).fill(0);       // (more enemies) up to 11 rows
+  const zs = new Array(sb.EN_ROWS_MOST).fill(0);
   for (let k = 0; k < n; k++) {
     xs[k] = rows[k].x;
     zs[k] = rows[k].z;
@@ -229,22 +229,25 @@ export function camera_of(block) {
 }
 
 export function from_image(image, f, battle = null, names = null, surrounded = 0, radius = sb.EN_SUR_RADIUS_DEFAULT, front = 0,
-  camera_from = null, camera_why = null) {
+  camera_from = null, camera_why = null, extra_rows = [], who_by_model = null) {
   const so = O_SETUP + 0x14 * f;
   const co = O_CAMERA + 0x30 * f;
   const ro = O_ROWS + 0x60 * f;
   const ids = [0, 1, 2].map(i => u16(image, O_IDS + 2 * i));
   const rows = [];
-  for (let i = 0; i < 6; i++) {
-    const o = ro + 16 * i;
-    const model = u16(image, o);
+  for (let i = 0; i < 6 + extra_rows.length; i++) {
+    const src = i < 6 ? image : extra_rows[i - 6];     // (more enemies) rows 7-11 sit beside the image
+    const o = i < 6 ? ro + 16 * i : 0;
+    const model = u16(src, o);
     let who = null;
     if (model !== 0xffff) {
       const hit = ids.indexOf(model);
-      who = hit >= 0 && names && names.length ? names[hit] : 'model ' + model;
+      // (more types) the formation's own enemies first (a DLL scene of 4-44 names: types 4-11 are beside the image)
+      if (who_by_model && who_by_model.has(model)) who = who_by_model.get(model);
+      else who = hit >= 0 && names && names.length ? names[hit] : 'model ' + model;
     }
-    rows.push({ who, model, x: s16(u16(image, o + 2)), y: s16(u16(image, o + 4)), z: s16(u16(image, o + 6)),
-                row: u16(image, o + 8), cover: u16(image, o + 10), flags: u32(image, o + 12) });
+    rows.push({ who, model, x: s16(u16(src, o + 2)), y: s16(u16(src, o + 4)), z: s16(u16(src, o + 6)),
+                row: u16(src, o + 8), cover: u16(src, o + 10), flags: u32(src, o + 12) });
   }
   const cam = camera_of(image.subarray(co, co + 0x30));
   return { kind: image[so + 0x12], surrounded: surrounded ? 1 : 0, radius, front, battle, flags: u16(image, so + 0x10), rows,
@@ -254,6 +257,7 @@ export function from_image(image, f, battle = null, names = null, surrounded = 0
 
 export function of_result(r, f, camera_why = null) {
   const names = [0, 1, 2].map(i => (i < r.enemies ? r.folder[i] : null));
+  const who = r.list_count > sb.EN_TYPES_GAME ? new Map([...r.form_models[f]].map(([m, li]) => [m, r.list[li]])) : null;
   return layout(from_image(r.image, f, r.scene * 4 + f, names, r.surrounded[f], r.party_radius[f], r.party_front[f], null,
-    camera_why));
+    camera_why, r.extra_rows[f], who));
 }

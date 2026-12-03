@@ -554,9 +554,11 @@
     return box;
   };
 
-  // the scene's whole enemy list for the 3D block (the core gives it: scene_refs, and scene_refs_why when there is none)
-  const sceneRefs = (v) => {
-    const r = Array.isArray(v.en.scene_refs) ? v.en.scene_refs.slice() : [];
+  // the scene's whole enemy list for the 3D block (the core gives it: scene_refs, and scene_refs_why when there is none);
+  // (more types) a scene of 4-44 names: formation f's own enemies (scene_refs_by_formation), as its battle loads them
+  const sceneRefs = (v, f) => {
+    const by = v.en.scene_refs_by_formation;
+    const r = Array.isArray(by) && Array.isArray(by[f]) ? by[f].slice() : Array.isArray(v.en.scene_refs) ? v.en.scene_refs.slice() : [];
     r.why = v.en.scene_refs_why || null;
     return r;
   };
@@ -575,7 +577,7 @@
       const box = h("details", { class: "enfm", open: "" }, h("summary", { text: "Where everyone stands at the start: " + (L && L.name ? L.name : x.kind) + copy }));
       if (x.keys_given.length) box.appendChild(h("div", { class: "ennote", text: "kind is " + x.kind + copy + ": " + x.keys_given.join(" and ") +
         " are read and checked for every kind, and used only with kind = surrounded." }));
-      if (L) box.appendChild(EN.layoutView(H, L, sceneRefs(v)));
+      if (L) box.appendChild(EN.layoutView(H, L, sceneRefs(v, f)));
       return box;
     }
     const t = x.triangle;
@@ -586,7 +588,7 @@
       " degrees; 0 is the stage's front, -z), facing out. Each enemy belongs to the place nearest its bearing (a tie: the lower place) and faces it; " +
       "a place takes at most 2 (the DLL refuses the scene otherwise)." }));
     if (t.problem) { box.appendChild(h("div", { class: "err", text: "Not drawn: " + t.problem + " (see the problems)" })); return box; }
-    if (L) box.appendChild(EN.layoutView(H, L, sceneRefs(v)));
+    if (L) box.appendChild(EN.layoutView(H, L, sceneRefs(v, f)));
     const list = h("div", { class: "ensurlist" });
     for (const p of t.places) {
       const names = p.rows.map((i) => "row " + (i + 1) + " " + t.rows[i].enemy).join(", ");

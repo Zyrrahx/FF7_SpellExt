@@ -1,7 +1,7 @@
 {
 "from": "native/out/extracted.inc (the cut of spellext.c)",
-"reference_dll_md5": "f115562a",
-"count": 366,
+"reference_dll_md5": null,
+"count": 367,
 "literals": [
 "# line(s) past the length (#) are not played: the loop is off, the effect plays as a cast only",
 "#hhhh is a reference word of one to four hex digits (FF8 reads its low byte)",
@@ -289,6 +289,7 @@
 "the dword FFNx reads for it is outside the game's image",
 "the effect has no file line (file 0 = NAME.TIM SHEET.SPT, or NAME.RSD)",
 "the first name of a file line is its texture, NAME.TIM (the game asks for NAME.TEX; a PNG may stand in for it), or a model, NAME.RSD",
+"the game's loader index table cannot be read",
 "the game's table has no routine for it",
 "the jump is too far for its byte: write jmp.w (and so on) for a 16-bit jump",
 "the limit case reads a set-up table that is neither the game's nor this DLL's (another DLL moved it?)",
@@ -370,7 +371,5 @@
 "zoom=fixed is for at=screen (a layer fixed to the camera): a line at a target, the caster or the centre is seen through the camera's zoom",
 "zoom=fixed is for at=screen (a layer fixed to the camera): a line in the arena is seen through the camera's zoom"
 ],
-"not_in_reference_build": [
-"the game's loader index table cannot be read"
-]
+"not_in_reference_build": []
 }

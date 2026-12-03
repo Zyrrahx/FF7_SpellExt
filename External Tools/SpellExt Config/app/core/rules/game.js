@@ -183,6 +183,10 @@ export function bl_key_line(s, start, key_end, value, stop) {
     if (['on', 'yes', 'off', 'no', 'all'].some(w => word_is(s, value, stop, w))) return [1, null];
     return [-1, 'wide_skeletons must be on, off or all (all: a testing aid, every battle model through the wide path): off is used'];
   }
+  if (word_is(s, start, key_end, 'more_enemies')) {      // blim_key_line (battle_limits_dll.inc): off, moved or on
+    if (['on', 'yes', 'off', 'no', 'moved'].some(w => word_is(s, value, stop, w))) return [1, null];
+    return [-1, 'more_enemies must be off, moved or on: off is used'];
+  }
   return [0, null];
 }
 

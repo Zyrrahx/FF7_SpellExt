@@ -212,14 +212,17 @@ static void summary_json(int size)
     o_s(",\"arena\":"); o_i(scr.arena); o_c(',');
 }
 
-/* the validator's targets table (sxr_check script_check): sprites, models and hits for 1-6 targets */
+/* the validator's targets table (sxr_check script_check): sprites, models and hits for 1-6 targets; (more enemies, stage 7)
+   and for 7-11, in a battle of 4 + targets actors (nfx_actor_end, as the DLL's nfx_actor_end_now sets it): entries 1-6 are
+   what they were */
+#define TARGETS_MOST    11
 static void targets_json(void)
 {
-    static const int counts[6] = { 1, 2, 3, 4, 5, 6 };
-    int k, n, fr, i, t;
+    int k, n, fr, i, t, saved = nfx_actor_end;
     o_s(",\"targets\":[");
-    for (k = 0; k < 6; k++) {
-        int targets = counts[k], mask = 0, caster = 0, done = 0, hits = 0, twice = 0;
+    for (k = 0; k < TARGETS_MOST; k++) {
+        int targets = k + 1, mask = 0, caster = 0, done = 0, hits = 0, twice = 0;
+        nfx_actor_end = targets > 6 ? 4 + targets : NFX_ACTORS_GAME;
         int peak = 0, peak_at = 0, mpeak = 0, mpeak_at = 0;
         for (n = 0; n < targets; n++) mask |= 1 << (4 + n);
         for (fr = 0; fr < scr.length; fr++) {
@@ -239,12 +242,13 @@ static void targets_json(void)
             if (due & done) twice++;
             done |= due;
         }
-        for (n = 0; n < 10; n++) hits += (done >> n) & 1;
+        for (n = 0; n < NFX_ACTORS_MOST; n++) hits += (done >> n) & 1;
         if (k) o_c(',');
         o_s("{\"n\":"); o_i(targets); o_s(",\"mask\":"); o_i(mask); o_s(",\"sprites\":"); o_i(peak); o_s(",\"sprite_frame\":"); o_i(peak_at);
         o_s(",\"models\":"); o_i(mpeak); o_s(",\"model_frame\":"); o_i(mpeak_at); o_s(",\"hit\":"); o_i(hits); o_s(",\"twice\":"); o_i(twice); o_c('}');
     }
     o_c(']');
+    nfx_actor_end = saved;
 }
 
 static struct nfx_loop_keys loop_now;   /* a copy of the section's keys: the reader may settle them (nfx_loop_check) */
@@ -342,7 +346,16 @@ SXFX_EXPORT("set_pages") int set_pages(int k, int p) { if (k < 0 || k >= NFX_FIL
    f), for a cast by `caster` on `mask` with every actor having a model. Draws past the budgets (128 sprites, then 256
    models) are kept in the table and marked cut, as the DLL leaves them undrawn. ---- */
 static int fr_mask, fr_caster, fr_done;
-SXFX_EXPORT("frames_begin") int frames_begin(int mask, int caster) { fr_mask = mask; fr_caster = caster; fr_done = 0; return scr_ok ? scr.length : 0; }
+/* (more enemies, stage 7) the actors' passes follow the mask as the DLL's nfx_actor_end_now does: 10, or the highest target
+   bit + 1 when a target is actor 10-14 (nfx_actors_end holds it to 10-15) */
+SXFX_EXPORT("frames_begin") int frames_begin(int mask, int caster)
+{
+    int top = NFX_ACTORS_GAME;
+    while (top < NFX_ACTORS_MOST && (mask >> top) != 0) top++;
+    nfx_actor_end = top;
+    fr_mask = mask; fr_caster = caster; fr_done = 0;
+    return scr_ok ? scr.length : 0;
+}
 /* (ABI 2) the frames frame() answers: the cast's, and with the loop on the intro's and the loop's past the length */
 static int fr_end(void)
 {
@@ -397,12 +410,12 @@ static void fx_json(const struct nfx_item *items, int f)
         o_s(",\"sh\":["); o_i(on); o_c(','); o_i(v[0]); o_c(','); o_i(v[1]); o_c(','); o_i(v[2]); o_c(']');
     }
     if (scr.actors) {
-        struct nfx_actor_state a[10];
+        struct nfx_actor_state a[NFX_ACTORS_MOST];
         int t;
         nfx_actors_at(items, scr.count, f, fr_caster, fr_mask, a);
         o_s(",\"ac\":[");
         first = 1;
-        for (t = 0; t < 10; t++) {
+        for (t = 0; t < nfx_actors_end(); t++) {
             const struct nfx_actor_state *x = &a[t];
             if (!(x->hide | x->hide_target | x->look_on | x->move | x->turn | x->move_target)) continue;
             if (!first) o_c(',');
@@ -423,7 +436,7 @@ static void mat_json(const short *m) { int k; for (k = 0; k < 9; k++) { o_c(',')
 SXFX_EXPORT("frame") int frame(int f)
 {
     const struct nfx_item *items = pool + scr.first;
-    int i, t, n, k, pans[10], due, drawn = 0, models = 0, full = 0, first = 1;
+    int i, t, n, k, pans[NFX_ACTORS_MOST], due, drawn = 0, models = 0, full = 0, first = 1;
     DWORD pinned = 0;
     short m[16];
     BYTE sm[0x20];

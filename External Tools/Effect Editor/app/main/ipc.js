@@ -165,7 +165,7 @@ export class Host {
         case 'app.open_default': return this.default_folder ? this.open(this.default_folder) : { refused: 'no default folder' };
         case 'app.settings': {
           const v = {};
-          if ([1, 2, 3, 4, 5, 6].includes(b.targets)) v.targets = b.targets;        // (S4) 1-6 (0.4.0 kept only 1-3)
+          if ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(b.targets)) v.targets = b.targets;        // (S4) 1-6 (0.4.0 kept only 1-3); (stage 7) 1-11
           if (b.fighters && typeof b.fighters === 'object') v.fighters = clean_fighters(b.fighters);
           if ([15, 30, 60].includes(b.rate)) v.rate = b.rate;
           this.store.set(v);
@@ -174,7 +174,7 @@ export class Host {
         case 'fx.sections': return this.fx.call('sections');
         case 'fx.section': {
           if (!Number.isInteger(b.k) || b.k < 0 || b.k > 4096) return { refused: 'no section ' + b.k };
-          const t = Number.isInteger(b.targets) && b.targets >= 1 && b.targets <= 6 ? b.targets : 1;
+          const t = Number.isInteger(b.targets) && b.targets >= 1 && b.targets <= 11 ? b.targets : 1;
           return this.fx.call('section', { k: b.k, targets: t });
         }
         case 'fx.sound': {
@@ -294,7 +294,7 @@ export class Host {
           if (!isText(b.script, TEXT_MAX) || !isText(b.section, SECTION_MAX)) return { refused: 'no texts (or a character above 255)' };
           const number = Number.isInteger(b.number) && b.number >= 0x100 && b.number <= 0xffff ? b.number : 0x600;
           if (route === 'fx.read_text') return this.fx.call('read_texts', { script: b.script, section: b.section, number });
-          const t = Number.isInteger(b.targets) && b.targets >= 1 && b.targets <= 6 ? b.targets : 1;
+          const t = Number.isInteger(b.targets) && b.targets >= 1 && b.targets <= 11 ? b.targets : 1;
           const passes = Number.isInteger(b.loop_passes) && b.loop_passes >= 1 && b.loop_passes <= 20 ? b.loop_passes : 2;
           const muted = Array.isArray(b.muted) ? b.muted.filter(x => Number.isInteger(x) && x > 0 && x <= 12000).slice(0, 4096) : [];
           return this.fx.call('preview', { script: b.script, section: b.section, number, targets: t, loop_passes: passes, muted });

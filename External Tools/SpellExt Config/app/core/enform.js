@@ -188,6 +188,7 @@ export function view(folder, rel, text, partner_text, game = null) {
     out.surrounded = surround_all(secs);
     out.formations = formations_all(secs, game);
     [out.scene_refs, out.scene_refs_why] = scene_refs(secs);
+    out.scene_refs_by_formation = scene_refs_by_formation(secs);
   }
   else out.ai = ai_of(secs);
   return out;
@@ -201,22 +202,46 @@ export function view(folder, rel, text, partner_text, game = null) {
 // _ or -); `slot` is the word's index i, the slot whose pool model is 365 + i in a DLL scene. A key the build refuses gives
 // [[], the words]: the 3D view says so. (enform.py scene_refs)
 export const REFS_NO_KEY = 'enemies: the [scene] section has no enemies key';
-export const REFS_COUNT = n => 'enemies: 1 to 3 enemy folders (it names ' + n + ')';
-export function scene_refs(secs) {
+export const REFS_COUNT = n => 'enemies: 1 to 44 enemy folders (it names ' + n + ')';
+// [folders, dll, why] of the scene's `enemies` cut into words as the build cuts it (at most 44); [[], false, the words] when the
+// build would refuse the key (enform.py scene_list)
+export function scene_list(secs) {
   const sec = secs.find(s => s.name === 'scene');
   const k = sec ? sec.keys.find(x => x.key === 'enemies') : undefined;
-  if (k === undefined) return [[], REFS_NO_KEY];
-  const [count, words] = sb.words_of(cstr(k.value), true, 8);
-  if (count < 1 || count > 3) return [[], REFS_COUNT(count)];
+  if (k === undefined) return [[], false, REFS_NO_KEY];
+  const [count, words] = sb.words_of(cstr(k.value), true, sb.EN_LIST_MOST);
+  if (count < 1 || count > sb.EN_LIST_MOST) return [[], false, REFS_COUNT(count)];
   const out = [];
   const number = scene_number(secs);
   const dll = number !== null && number >= sb.EN_SCENE_FIRST;
   for (let i = 0; i < count; i++) {
     const folder = sb.en_copy(words[i], sb.EN_NAME_MAX + 1);
-    if (words[i].length > sb.EN_NAME_MAX || !es.en_name_ok(folder)) return [[], cfmt(sb.F_FOLDER_NAME, folder, sb.EN_NAME_MAX)];
-    out.push({ folder, slot: i, dll });
+    if (words[i].length > sb.EN_NAME_MAX || !es.en_name_ok(folder)) return [[], false, cfmt(sb.F_FOLDER_NAME, folder, sb.EN_NAME_MAX)];
+    out.push(folder);
   }
-  return [out, null];
+  return [out, dll, null];
+}
+// (more types) 12-44 names: [[], null]: each battle numbers its own enemies, so the references are per formation
+export function scene_refs(secs) {
+  const [folders, dll, why] = scene_list(secs);
+  if (why !== null) return [[], why];
+  if (folders.length > sb.EN_TYPES_MOST) return [[], null];
+  return [folders.map((folder, i) => ({ folder, slot: i, dll })), null];
+}
+// (more types) A scene of 4-44 names: per formation 0-3 the references of the enemies ITS rows name, in list order, each with
+// the slot the DLL gives it (its index in the list for 1-11 names, among the formation's own for 12-44); null for 1-3 names
+// and when the list or the formations cannot be read (enform.py scene_refs_by_formation)
+export function scene_refs_by_formation(secs) {
+  const [folders, dll, why] = scene_list(secs);
+  if (why !== null || folders.length <= sb.EN_TYPES_GAME) return null;
+  const out = [];
+  for (let f = 0; f < 4; f++) {
+    const keys = formation_keys(secs, f);
+    if (keys === null) return null;
+    const used = sb.rows_types(cstr(keys.has('rows') ? keys.get('rows') : ''), folders);
+    out.push(used.map((li, k) => ({ folder: folders[li], slot: folders.length <= sb.EN_TYPES_MOST ? li : k, dll })));
+  }
+  return out;
 }
 
 // (stage D1, review C2 minor 4) {file, line, text} when the file's text holds a CR not followed by LF (enform.py
@@ -253,16 +278,16 @@ export function formation_keys(secs, f) {
 export function surround(keys) {
   const out = { radius: sb.EN_SUR_RADIUS_DEFAULT, front: 0, places: [], rows: [], problem: null };
   let count;
-  const xs = [0, 0, 0, 0, 0, 0];
-  const zs = [0, 0, 0, 0, 0, 0];
+  const xs = new Array(sb.EN_ROWS_MOST).fill(0);
+  const zs = new Array(sb.EN_ROWS_MOST).fill(0);
   try {
     if (keys.has('party_radius')) {
       out.radius = es.en_number(cstr(keys.get('party_radius')), 'party_radius', sb.EN_SUR_RADIUS_MIN, sb.EN_SUR_RADIUS_MAX);
     }
     if (keys.has('party_front')) out.front = es.en_number(cstr(keys.get('party_front')), 'party_front', 0, 359);
     let words;
-    [count, words] = sb.words_of(keys.has('rows') ? keys.get('rows') : '', false, 8);
-    if (count < 1 || count > 6) throw new EnFail('rows: 1 to 6 rows are drawn here (it has ' + count + ')');
+    [count, words] = sb.words_of(keys.has('rows') ? keys.get('rows') : '', false, sb.EN_ROWS_MOST);
+    if (count < 1 || count > sb.EN_ROWS_MOST) throw new EnFail('rows: 1 to 11 rows are drawn here (it has ' + count + ')');
     for (let i = 0; i < count; i++) {
       const piece = words[i].split(':');
       const xyz = piece.length > 1 ? piece[1].split(',').map(p => es.en_number(sb.en_copy(p, 64), 'rows', -32768, 32767)) : [];
@@ -307,7 +332,7 @@ export function surround_all(secs) {
 
 // ---- (formation diagrams, stage 1) every kind's layout, from the keys as the build reads them (enform.py) ------------
 export const F_KIND_DRAWN = 'kind "%s" is not one of %s';
-export const F_ROWS_DRAWN = 'rows: 1 to 6 rows are drawn here (it has %d)';
+export const F_ROWS_DRAWN = 'rows: 1 to 11 rows are drawn here (it has %d)';
 export const F_ROW_DRAWN = 'rows: "%s" is not enemy:x,y,z (:row:cover may follow)';
 export const C_KEY = 'camera "%s" is not scene:formation';
 export const C_NO_GAME = 'the game folder is not known (give the game folder)';
@@ -365,8 +390,8 @@ export function formation_input(keys, battle, game) {
       if (k === sb.EN_SUR_KIND) throw new EnFail(put(F_KIND_DRAWN, kind_v, sb.EN_JOINED_KINDS));
       fm.kind = k;
     }
-    const [count, words] = sb.words_of(keys.has('rows') ? keys.get('rows') : '', false, 8);
-    if (count < 1 || count > 6) throw new EnFail(put(F_ROWS_DRAWN, count));
+    const [count, words] = sb.words_of(keys.has('rows') ? keys.get('rows') : '', false, sb.EN_ROWS_MOST);
+    if (count < 1 || count > sb.EN_ROWS_MOST) throw new EnFail(put(F_ROWS_DRAWN, count));
     for (let i = 0; i < count; i++) {
       const piece = words[i].split(':');
       const xyz = piece.length > 1 ? piece[1].split(',').map(p => es.en_number(sb.en_copy(p, 64), 'rows', -32768, 32767)) : [];
