@@ -369,14 +369,16 @@ struct spell {
     BYTE plain_summon;                  /* `party_vanishes = no`: cast without the summon presentation */
     BYTE order_group;                   /* `order`: 1 restore, 2 attack, 3 indirect; 0 = worked out from the record */
     BYTE script;                        /* `script`: the caster's model script for it (a party member); 0 = not given */
-    BYTE bytes_entry;                   /* `script_bytes`: 1 + its first line in spell_bytes; 0 = not given */
-    BYTE bytes_lines;                   /* and its lines there (consecutive) */
+    BYTE bytes_entry;                   /* `script_bytes`: 1 = given, its lines at spell_bytes_of(its index); 0 = not given */
+    BYTE bytes_lines;                   /* and their number (consecutive) */
     DWORD fixed_damage;                 /* `fixed_damage`: every hit does exactly this much; 0 = not set */
     WORD animation_copy;                /* `animation = 0x100` and up: an effect copy of the effects file (the record
                                            holds its base's number); 0 = none */
     WORD animation_all_copy;            /* the same for `animation_all` */
     WORD battle_mp;                     /* `battle_mp`: MP each landed hit gives (takes, when it hurt) besides its
                                            formula ("Spell battle MP"); 0 = none */
+    BYTE special_effect;                /* `special_effect`: 1 + the entry of special_effect_pairs its effect step starts
+                                           the game's special-effect routine as ("Special effects"); 0 = not given */
 };
 /* index_reaching needs every record 4-byte aligned. */
 typedef char spell_size_is_a_multiple_of_4[sizeof(struct spell) % 4 == 0 ? 1 : -1];
@@ -1908,6 +1910,11 @@ static int start_split_from(unsigned sources, unsigned targets)
 
 /* `animation_all`, per actor: the two effect numbers of the extended spell last set up for it */
 static struct { BYTE set, single, all; } cast_animation[BATTLE_ACTORS];  /* (stage 6) 15 */
+/* `special_effect` ("Special effects", before start_effect_copy): noted for the actor at the set-up of an extended spell
+   with the key (spell -1: forgotten), used at its preload (e8) and effect step (ec) */
+static void special_effect_note(const int *action, int spell);
+static int special_effect_pair_index(unsigned command, unsigned number);
+static int special_effect_value(char *value, char *end, const char **why);
 
 /* Effect copies (`animation = 0x100` and up; see "Effect copies", after the spell file code): the copy
    each actor's action wants, noted at its set-up, and the effect step that loads it */
@@ -2072,6 +2079,7 @@ static void __cdecl action_setup_hook(void)
     if (action[ACT_ACTOR] >= 0 && action[ACT_ACTOR] < battle_limits_actor_cap())     /* (stage 6) the capacity */
         cast_animation[action[ACT_ACTOR]].set = 0;
     effect_copy_note(action, -1);       /* no effect copy, unless an extended spell's below names one */
+    special_effect_note(action, -1);    /* (special_effect) none, unless an extended spell's below has the key */
     if (command_way < 0) {
         /* (new commands) an enemy's action of a new command: script -1, the hit loop does nothing; the game's set-up
            is not run (its ID may name no record: FUN_005c94d3 reads a NULL one for an enemy's ID from 0x80 up) */
@@ -2160,6 +2168,9 @@ static void __cdecl action_setup_hook(void)
            is noted for the actor here and used at the preload (e8) and the effect step (ec) */
         if (spell >= 0 && (spells[spell].animation_copy || spells[spell].animation_all_copy))
             effect_copy_note(action, spell);
+        /* `special_effect`: noted for the preload and the effect step (the summon block above has run) */
+        if (spell >= 0 && spells[spell].special_effect)
+            special_effect_note(action, spell);
     }
     log_line("action setup: attack ID %d, MP cost %d, effect %02x, strength %d, element %04x, slot %d, targets %04x",
              id, action[0xe], action[9], action[0x12], action[0x11], action[ACT_SLOT], action[6] & 0xffff);
@@ -11632,6 +11643,17 @@ static BOOL enemies_driver_answers(const char *full, DWORD access, DWORD disposi
     return bare && enemies_model_file(bare, "the driver", path);
 }
 static void enemies_start(int *ok, int *total);        /* with the game file's keys */
+static void waves_release(const char *why);            /* (Junon stage 5b) the waves: WAVES, after the stage's run */
+static void waves_frame(void);
+static int waves_on;
+static void mv_release(const char *why);                /* (movement M1) the places: PLACES, after the waves */
+static LONG sur_hooks;                                  /* (movement M1) read by enemies_env (surrounded's, defined there) */
+static void mv_party_start(const char *why);
+static BOOL mv_wave(int w);
+static void mw_release(const char *why, BOOL tables);  /* (movement M2) the walks: WALKS, after the places */
+static void mw_frame(void);
+static BOOL mw_after_action(void);
+static BOOL mw_check(void);
 static void enemies_battle_watch(void);                 /* (enemies, scenes) a battle's pool models: given back when it is over */
 static LONG stage_armed;                                /* (stage model) a battle's stage is served (STAGE RUN) */
 static void stage_watch(void);                          /* (stage model) given back when its battle is over */
@@ -12250,6 +12272,12 @@ static void __cdecl load_scene_hook(DWORD number, void *callback)
         surrounded_new_load();          /* (surrounded) a load begins (the loader's state 0): nothing armed until written */
     if (!*(const DWORD *)0x00c069bcu)
         stage_release("a new battle loads");    /* (stage model) a served stage given back before any other is set up */
+    if (!*(const DWORD *)0x00c069bcu)
+        waves_release("a new battle loads");    /* (Junon stage 5b) a `next`'s load too: it replaces every enemy */
+    if (!*(const DWORD *)0x00c069bcu)
+        mw_release("a new battle loads", TRUE); /* (movement M2) a walk still under way: its lends put back */
+    if (!*(const DWORD *)0x00c069bcu)
+        mv_release("a new battle loads");       /* (movement M1) the same: the next formation arms its own */
     if (!*(const DWORD *)0x00c069bcu && !*(const DWORD *)0x009adfd8u)
         stage_move_release("a new battle loads");   /* (stage section) not at a `next`'s load (its 3D data made): the move goes on */
     if (enemies_live && number >= 1024 && number <= 16383) {
@@ -12545,6 +12573,8 @@ static void install_mp_cost_hooks(void)
 
 static void __cdecl materia_check_grid_hook(int *grid, int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k,
                                             int l, int m, int n);  /* ("New commands", stage 9a) */
+static void script_sound_install(void);     /* (script sounds, 2026-12-06: with the sound handles) */
+static void fixed_step_install(void);       /* (fixed step, 2026-12-06: after the sound handles) */
 static void install_hooks(void)
 {
     int ok = 0, total = 31;
@@ -12674,6 +12704,8 @@ static void install_hooks(void)
     battle_frame_factor_read("start-up");   /* (battle frame factor) the marker, before the pool models' files are served */
     if (enemies_on)
         enemies_start(&ok, &total);     /* (enemies) the pool models' files; nothing at all when off */
+    script_sound_install();         /* (script sounds) 00430d77: a d8 of a handle with channel = 2-4 plays there; logs itself */
+    fixed_step_install();           /* (fixed step) 00421349, 00421392: d1 LEN 00 80 FF; logs itself */
     log_line("hooks installed: %d of %d", ok, total);
     /* the one switch of the save work (save_work_on), said at every start */
     log_line("save work: hooks in: prepare %ld, load slot %ld, load accepted %ld, save write %ld: %s", save_prepare_live, load_slot_live,
@@ -12730,15 +12762,13 @@ static const struct flag_name special_flags[] = {
 /* What one [section] of the file has set so far. */
 /* `script_bytes` (see "A spell's caster script bytes", after "A spell's caster script"): the spells' bytes */
 #define SPELL_BYTES_MAX         255          /* bytes of one script_bytes line (the lent buffer keeps one ee after them) */
-#define SPELL_BYTES_SPELLS      64           /* spells that may carry script_bytes */
-#define SPELL_BYTES_SPELL_LINES 8            /* script_bytes lines of one spell */
-#define SPELL_BYTES_LINES       128          /* the lines of all the spells together (the table, about 38 KB) */
-#define SPELL_BYTES_LINE_MODELS 16           /* model codes on one line */
+#define SPELL_BYTES_SPELL_LINES 32           /* script_bytes lines of one spell (the spells and lines in all: memory only, spell_bytes_keep) */
+#define SPELL_BYTES_LINE_MODELS 32           /* model codes on one line */
 #define SPELL_BYTES_BUFFER      256          /* a lent copy: the interpreter's position is a byte, it cannot read past this */
 #define SPELL_BYTES_SLOT_MAGIC  0x1d         /* the command's own script lent: Magic (and `party_vanishes = no`) */
 #define SPELL_BYTES_SLOT_SUMMON 0x1f         /* and Summon with the presentation */
 /* SPELL BYTES TYPES BEGIN  (copied into the native test with the PURE block) */
-/* One script_bytes line. A spell's lines are consecutive in spell_bytes[], in the file's order once settled. */
+/* One script_bytes line. A spell's lines are consecutive in one chunk of the table (spell_bytes_keep), in the file's order once settled. */
 struct spell_bytes_entry {
     WORD id;                            /* its spell */
     BYTE length;
@@ -12755,11 +12785,93 @@ struct spell_bytes_entry {
 #define SPELL_BYTES_LINE_EMPTY    4          /* line `line` names no model an earlier line does not: dropped */
 #define SPELL_BYTES_NOTES         (SPELL_BYTES_SPELL_LINES * (SPELL_BYTES_LINE_MODELS + 1) + 1)   /* the most of one spell */
 struct spell_bytes_note { BYTE kind; char code[2]; int line, earlier; };
-static const char spell_bytes_lines_full[] = "a spell may carry 8 script_bytes lines: this one is not used";   /* (SPELL_BYTES_SPELL_LINES) */
+static const char spell_bytes_lines_full[] = "a spell may carry 32 script_bytes lines: this one is not used";   /* (SPELL_BYTES_SPELL_LINES) */
 /* SPELL BYTES TYPES END */
-static struct spell_bytes_entry spell_bytes[SPELL_BYTES_LINES];
-static int spell_bytes_count;           /* lines taken by this reading of the spell file */
+/* SPELL BYTES TABLE BEGIN  (VirtualAlloc only: tested natively with a fake one, script_bytes_unlimited's test)
+   The spells' lines, grown as the spell file is read: chunks of SPELL_BYTES_CHUNK lines, each one VirtualAlloc (64 KB
+   of address space), allocated when a spell's lines first need one and KEPT from one reading of the file to the next
+   (a reading fills them again from the first: the memory is the most lines a reading has had). A spell's lines are
+   consecutive in one chunk (a spell that does not fit in the rest of a chunk starts the next), its first line's number
+   in spell_bytes_first[spell] (one per spell of the file, allocated at the first spell that keeps lines). The chunk
+   table has room for every spell the file can hold (3000-65534) at 32 lines each: what can run out is memory only, and
+   then the spell's script_bytes is not used (finish_spell's line). A lend copies its bytes: nothing points into a chunk
+   after the cast. */
+#define SPELL_BYTES_CHUNK       192          /* lines in a chunk: 192 x 332 bytes = 63,744, in one 64 KB allocation */
+#define SPELL_BYTES_CHUNK_SPELLS (SPELL_BYTES_CHUNK / SPELL_BYTES_SPELL_LINES)   /* the fewest spells a chunk holds: 6 */
+#define SPELL_BYTES_CHUNKS      ((EXT_LAST_ID - EXT_FIRST_ID + 1 + SPELL_BYTES_CHUNK_SPELLS - 1) / SPELL_BYTES_CHUNK_SPELLS)
+static struct spell_bytes_entry *spell_bytes_chunk[SPELL_BYTES_CHUNKS];   /* 10,423: 41 KB of pointers */
+static int spell_bytes_chunks;          /* chunks allocated (kept) */
+static int spell_bytes_count;           /* the next free line number of this reading of the spell file */
 static int spell_bytes_spells;          /* spells that carry lines */
+static DWORD *spell_bytes_first;        /* per spell (index into spells): its first line's number; NULL until a spell keeps lines */
+static int spell_bytes_first_room;      /* its entries (the file's spell capacity) */
+
+/* Line `n` (a number spell_bytes_keep gave, or one of the lines after it of the same spell). */
+static struct spell_bytes_entry *spell_bytes_at(DWORD n)
+{
+    return &spell_bytes_chunk[n / SPELL_BYTES_CHUNK][n % SPELL_BYTES_CHUNK];
+}
+
+/* A spell's lines (spells[spell].bytes_entry not 0). */
+static struct spell_bytes_entry *spell_bytes_of(int spell)
+{
+    return spell_bytes_at(spell_bytes_first[spell]);
+}
+
+/* A new reading of the spell file: the lines from the first again (the chunks are kept); the per-spell numbers freed
+   (the next reading may hold more spells). */
+static void spell_bytes_restart(void)
+{
+    spell_bytes_count = spell_bytes_spells = 0;
+    if (spell_bytes_first)
+        VirtualFree(spell_bytes_first, 0, MEM_RELEASE);
+    spell_bytes_first = NULL;
+    spell_bytes_first_room = 0;
+}
+
+/* finish_spell: the `kept` (1..SPELL_BYTES_SPELL_LINES) settled `lines` of spell `spell` (an index below `capacity`, the
+   file's spell capacity) copied into the table, its first line's number into spell_bytes_first[spell]. TRUE; FALSE
+   when memory cannot be had (a chunk or the per-spell numbers): nothing kept, the table as it was. */
+static BOOL spell_bytes_keep(const struct spell_bytes_entry *lines, int kept, int spell, int capacity)
+{
+    int n = spell_bytes_count, last, k, i;
+
+    if (kept < 1 || kept > SPELL_BYTES_SPELL_LINES || spell < 0 || spell >= capacity)
+        return FALSE;
+    if (!spell_bytes_first) {
+        spell_bytes_first = (DWORD *)VirtualAlloc(NULL, (SIZE_T)capacity * sizeof(DWORD), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!spell_bytes_first)
+            return FALSE;
+        spell_bytes_first_room = capacity;
+    }
+    if (spell >= spell_bytes_first_room)
+        return FALSE;
+    if (n % SPELL_BYTES_CHUNK + kept > SPELL_BYTES_CHUNK)   /* not across two chunks: the next one */
+        n += SPELL_BYTES_CHUNK - n % SPELL_BYTES_CHUNK;
+    last = (n + kept - 1) / SPELL_BYTES_CHUNK;
+    if (last >= SPELL_BYTES_CHUNKS)
+        return FALSE;
+    while (spell_bytes_chunks <= last) {
+        struct spell_bytes_entry *c = (struct spell_bytes_entry *)VirtualAlloc(NULL, SPELL_BYTES_CHUNK * sizeof *c,
+                                                                                 MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+
+        if (!c)
+            return FALSE;
+        spell_bytes_chunk[spell_bytes_chunks++] = c;
+    }
+    for (k = 0; k < kept; k++) {
+        const BYTE *from = (const BYTE *)&lines[k];
+        BYTE *to = (BYTE *)spell_bytes_at((DWORD)(n + k));
+
+        for (i = 0; i < (int)sizeof lines[k]; i++)
+            to[i] = from[i];
+    }
+    spell_bytes_first[spell] = (DWORD)n;
+    spell_bytes_count = n + kept;
+    spell_bytes_spells++;
+    return TRUE;
+}
+/* SPELL BYTES TABLE END */
 
 struct spell_draft {
     int id, line;
@@ -13731,6 +13843,8 @@ static int native_clock_step(struct native_clock *k, int paused, int group_ok, i
                                                 by turn=X,Y,Z (in turn[]); the same rule */
 #define NFX_ACTORS_AXIS         0x40         /* x=, y= or z= given (only with move) */
 #define NFX_ACTORS_TURNS        0x80         /* turn= given (only with turn) */
+#define NFX_MOVE                9            /* (movement M2) `FRAME move hold`: the cast waits at FRAME while the move it
+                                                carries walks (mw_hold; stage6_movement/PLAN.md 3.4) */
 #define NFX_ACTOR_AMOUNT_MAX    4096         /* 00be118c: 0 the body as it is .. 0x1000 fully its colour (alpha 255 - v / 16) */
 #define NFX_WHO_TARGETS         0            /* an actors line's who= (in page.a): the cast's targets (the default) */
 #define NFX_WHO_CASTER          1            /* the caster */
@@ -13846,6 +13960,9 @@ struct nfx_script {
     int arena;                          /* (arena anchor) its at=arena lines */
     int fill, shake;                    /* (stage fx 2) its fill and flash lines, its shake lines */
     int actors;                         /* (stage fx 3) its actors lines (a backdrop, layer=back, is a fill line) */
+    int move_hold;                      /* (movement M2) the frame of its `move hold` line; -1 none */
+    int move_ask, move_name;            /* (movement M4) the frame of its `move name=NAME` line (-1 none), and NAME's index in
+                                           nfx_move_names */
     struct nfx_file file[NFX_FILES_MAX];
 };
 /* the refusal texts name the limit (32 files, numbers 0 to 31); a file is a bit of the DWORDs sprite_files, model_files,
@@ -14128,7 +14245,10 @@ static const char *nfx_file_line(struct nfx_file *f, char *p, char *end)
        name = my_sound_0        optional: letters, digits and _, not starting with a digit, 1 to 23
        channel = 4            optional, 1-4 (default 4): the channel it plays on (and cuts)
        volume = 100           reserved for stage 3: a note, ignored
-   Scripts say `sound 56780` or `sound my_sound_0`; the game's own sounds 1-751 are played as before. */
+   Scripts say `sound 56780` or `sound my_sound_0`; the game's own sounds 1-751 are played as before.
+   (Script sounds, 2026-12-06) A battle MODEL script's sound (`d8 NN LO HI`, a limit's or a spell's script) of a handle
+   whose section has a `channel = 2`, 3 or 4 line plays on that channel too (script_sound_hook); without the line, or with
+   channel = 1, it plays as before, on channel 1 with the game's effect sounds (each new one there stops the one before). */
 #define SOUND_HANDLE_MAX        1024         /* [sound N] sections (64 before stage 3a, 256 before stage 6b; the refusal text says
                                                 1024) */
 #define SOUND_NAME_MAX          24           /* a name and its 0 */
@@ -14158,7 +14278,28 @@ struct sound_handle {
     BYTE channel, usable;               /* channel 1-4 */
     int line;                           /* of its section */
     char name[SOUND_NAME_MAX];          /* "" = none */
+    BYTE channel_set;                   /* (script sounds, 2026-12-06) 1: the section has a channel = line */
 };
+/* SCRIPT SOUND PURE BEGIN  (no Win32 call: tested natively, tools/work/seph_zanshin/dll_m1/test) */
+#define SCRIPT_SOUND_FIRST_CHANNEL 2    /* a script sound is moved only to channels 2-4: channel 1 is the game's own way */
+#define SCRIPT_SOUND_LAST_CHANNEL  4
+/* The channel the DLL plays a model script's sound on (FUN_00430d32's call of FUN_00745606, whose arguments are
+   pan, id, second, third, fourth): a usable handle numbered id among h[0..count) whose section says channel = 2, 3 or 4:
+   that channel. 0: the game plays it (FUN_00745606, channel 1): the game's sounds, a handle with no channel line or
+   channel = 1, a number that is no usable handle, and a call with a second sound (FUN_00745606 then uses 1-4 itself). */
+static int script_sound_channel(const struct sound_handle *h, int count, int id, int second)
+{
+    int i;
+
+    if (second != 0 || id < SOUND_POOL_FIRST || id > SOUND_POOL_LAST)
+        return 0;
+    for (i = 0; i < count; i++)
+        if (h[i].id == id && h[i].usable)
+            return h[i].channel_set && h[i].channel >= SCRIPT_SOUND_FIRST_CHANNEL && h[i].channel <= SCRIPT_SOUND_LAST_CHANNEL
+                   ? h[i].channel : 0;
+    return 0;
+}
+/* SCRIPT SOUND PURE END */
 /* A section of the exe as its header gives it: [start, end) virtual addresses, the characteristics */
 struct sound_section { DWORD start, end, flags; };
 
@@ -14384,6 +14525,7 @@ static int sound_file_parse(char *text, DWORD size, struct sound_handle *h, int 
             c = &h[count++];
             c->id = (WORD)n;
             c->channel = SOUND_CHANNEL_DEFAULT;
+            c->channel_set = 0;
             c->usable = 1;
             c->line = line_number;
             c->name[0] = 0;
@@ -14412,8 +14554,10 @@ static int sound_file_parse(char *text, DWORD size, struct sound_handle *h, int 
             if (!nfx_int(value, stop, &v) || v < 1 || v > 4) {
                 say(line_number, 1, "channel is 1 to 4 (default 4): the channel the sound plays on, which stops what played there before");
                 c->usable = 0;
-            } else
+            } else {
                 c->channel = (BYTE)v;
+                c->channel_set = 1;
+            }
         } else if (word_is(start, key_end, "volume")) {
             say(line_number, 0, "volume is reserved for a later stage (3): ignored; the sound plays at FFNx's volume (the game's SFX slider)");
         } else {
@@ -14869,6 +15013,44 @@ static const char *nfx_item_key(struct nfx_item *it, char *key, char *key_end, c
 
 /* A timeline line, from its first word: [FRAME[-LAST]] COMMAND [NUMBER] [key=value ...]. NULL, or why not.
    *ignored is set for a reserved command (a note, the line is passed over). */
+/* (movement M4) The move names the effects' `move name=NAME` lines ask for, lower case, each once (the scripts' items keep
+   an index; a re-reading finds the same names again). */
+#define NFX_MOVE_NAMES_MOST     32
+#define NFX_MOVE_NAME_MAX       31           /* as EN_NAME_MAX: a [move NAME]'s name */
+static char nfx_move_names[NFX_MOVE_NAMES_MOST][NFX_MOVE_NAME_MAX + 1];
+static int nfx_move_name_count;
+
+/* NAME's index (p .. e): added when new. -1: not a name (1-31 letters, digits, _ or -); -2: the table is full. */
+static int nfx_move_name_index(const char *p, const char *e)
+{
+    char name[NFX_MOVE_NAME_MAX + 1];
+    int n = (int)(e - p), i, k;
+
+    if (n < 1 || n > NFX_MOVE_NAME_MAX)
+        return -1;
+    for (i = 0; i < n; i++) {
+        char c = p[i];
+
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+            return -1;
+        name[i] = c;
+    }
+    name[n] = 0;
+    for (k = 0; k < nfx_move_name_count; k++) {
+        for (i = 0; i <= n && nfx_move_names[k][i] == name[i]; i++)
+            ;
+        if (i > n)
+            return k;
+    }
+    if (nfx_move_name_count == NFX_MOVE_NAMES_MOST)
+        return -2;
+    for (i = 0; i <= n; i++)
+        nfx_move_names[nfx_move_name_count][i] = name[i];
+    return nfx_move_name_count++;
+}
+
 static const char *nfx_timeline_line(struct nfx_item *it, char *p, char *end, nfx_say_fn say, int line, int *ignored, int *notes)
 {
     char *word_end;
@@ -14947,14 +15129,53 @@ static const char *nfx_timeline_line(struct nfx_item *it, char *p, char *end, nf
         it->page = nfx_pair(NFX_WHO_TARGETS, NFX_WHO_TARGETS);
         it->fade = nfx_pair(NFX_ACTOR_AMOUNT_MAX, NFX_ACTOR_AMOUNT_MAX);
         it->r = it->g = it->b = nfx_pair(0, 0);
+    } else if (word_is(p, word_end, "move")) {
+        /* (movement M2) `FRAME move hold`: the carrier's line. The cast waits before FRAME while the move it carries walks;
+           it ends, at the latest one frame later, at the arrival, when no move is walking, or at its own cap (mw_hold).
+           (movement M4) `FRAME move name=NAME`: at FRAME the cast ASKS for the move NAME (an enemy's AI attack, a party
+           member's spell, limit or skill alike). It moves nothing itself: after the action, at H4, the after attack wave
+           whose move NAME is comes (TRIGGERS); else one line and nothing */
+        char *q;
+
+        it->kind = NFX_MOVE;
+        it->flags &= NFX_F_NOFRAME;
+        if (it->from != it->to)
+            return "move hold is at one frame: FRAME move hold (the cast waits there while the move it carries walks); so is FRAME move name=NAME";
+        for (p = word_end; p < end && is_space(*p); p++)
+            ;
+        for (q = p; q < end && !is_space(*q); q++)
+            ;
+        if (q - p >= 5 && word_is(p, p + 5, "name=")) {     /* (movement M4) */
+            int k = nfx_move_name_index(p + 5, q);
+
+            if (k == -1)
+                return "move name=NAME: a [move NAME]'s name, 1 to 31 letters, digits, _ or -";
+            if (k == -2)
+                return "move name=NAME: the effects ask for more than 32 different moves";
+            for (p = q; p < end && is_space(*p); p++)
+                ;
+            if (p != end)
+                return "move name=NAME takes nothing after it";
+            it->entry = 2;
+            it->sound = (WORD)k;
+            return NULL;
+        }
+        if (!word_is(p, q, "hold"))
+            return "move takes the word hold: FRAME move hold (the carrier's line), or name=NAME: FRAME move name=NAME (asks for a move)";
+        for (p = q; p < end && is_space(*p); p++)
+            ;
+        if (p != end)
+            return "move hold takes nothing after it";
+        it->entry = 1;
+        return NULL;
     } else if (word_is(p, word_end, "fade") || word_is(p, word_end, "camera")) {
         say(line, 0, "fade and camera are reserved for a later stage: line ignored");
         ++*notes;
         *ignored = 1;
         return NULL;
     } else
-        return p == word_end ? "a frame needs a command after it: sprite, model, hit, sound, stage, fill, flash, shake or actors"
-                             : "unknown command: a timeline line is sprite, model, hit, sound, stage, fill, flash, shake or actors (fade and camera are reserved)";
+        return p == word_end ? "a frame needs a command after it: sprite, model, hit, sound, stage, fill, flash, shake, actors or move"
+                             : "unknown command: a timeline line is sprite, model, hit, sound, stage, fill, flash, shake, actors or move (fade and camera are reserved)";
     if (it->kind != NFX_SPRITE && it->kind != NFX_MODEL && it->kind != NFX_STAGE && it->kind != NFX_FILL && it->kind != NFX_SHAKE &&
         it->kind != NFX_ACTORS && it->from != it->to)
         return "a hit or a sound happens at one frame: give FRAME, not FIRST-LAST";
@@ -15635,6 +15856,9 @@ static int nfx_parse_loop(char *text, DWORD size, struct nfx_script *s, struct n
     s->file_count = s->length = s->count = s->sprite_files = s->model_files = s->centre = s->stage = s->screen = 0;
     s->fill = s->shake = 0;
     s->actors = 0;                      /* (stage fx 3) */
+    s->move_hold = -1;                  /* (movement M2) */
+    s->move_ask = -1;                   /* (movement M4) */
+    s->move_name = 0;
     s->arena = 0;                       /* (arena anchor) */
     s->first = used;
     for (i = 0; "MAGIC/FIRE"[i]; i++)        /* stage 0's folder (it matters only for a name the archive holds in several) */
@@ -15817,6 +16041,23 @@ static int nfx_parse_loop(char *text, DWORD size, struct nfx_script *s, struct n
             s->fill += it->kind == NFX_FILL;    /* (stage fx 2) */
             s->shake += it->kind == NFX_SHAKE;
             s->actors += it->kind == NFX_ACTORS;    /* (stage fx 3) */
+            if (it->kind == NFX_MOVE && it->entry == 2) {   /* (movement M4) one ask a script, never in a carrier's */
+                if (s->move_ask >= 0)
+                    NFX_REFUSE(it->line, "a script holds one move name= line");
+                else if (s->move_hold >= 0)
+                    NFX_REFUSE(it->line, "a carrier's script (move hold) asks for no move: move name= belongs in another attack's effect");
+                else {
+                    s->move_ask = it->from;
+                    s->move_name = it->sound;
+                }
+            } else if (it->kind == NFX_MOVE) {  /* (movement M2) one hold a script */
+                if (s->move_hold >= 0)
+                    NFX_REFUSE(it->line, "a script holds one move hold line");
+                else if (s->move_ask >= 0)
+                    NFX_REFUSE(it->line, "a carrier's script (move hold) asks for no move: move name= belongs in another attack's effect");
+                else
+                    s->move_hold = it->from;
+            }
             if (it->kind == NFX_FILL && (it->entry & NFX_FILL_FLASH) && it->page.a + it->page.b > it->to - it->from + 1)
                 NFX_REFUSE(it->line, "a flash's in= and out= together are more frames than the line has (FIRST-LAST: in frames up, the rest held, out frames down)");
             s->screen += it->at == NFX_AT_SCREEN && (it->kind == NFX_SPRITE || it->kind == NFX_MODEL);
@@ -17016,6 +17257,19 @@ static const char *apply_key(struct spell_draft *draft, char *key, char *key_end
         draft->spell.battle_mp = (WORD)number;
         return NULL;
     }
+    if (word_is(key, key_end, "special_effect")) {
+        /* (special_effect) COMMAND NUMBER: the effect step starts the game's special-effect routine 005c1484 as that
+           pair; only the pairs of special_effect_pairs ("Special effects") */
+        const char *why;
+        int given;
+
+        if (!spell_file_reading)
+            return "special_effect is a spell file key: a limit has none";
+        if ((given = special_effect_value(value, end, &why)) < 0)
+            return why;
+        draft->spell.special_effect = (BYTE)given;
+        return NULL;
+    }
     if (word_is(key, key_end, "party_vanishes")) {
         int yes;
 
@@ -17221,7 +17475,7 @@ static void finish_spell(struct spell_draft *draft)
     spell->bytes_entry = spell->bytes_lines = 0;
     if (draft->line_count) {
         /* (taken here, after the returns above: a skipped spell takes no line) */
-        struct spell_bytes_note notes[SPELL_BYTES_NOTES];
+        static struct spell_bytes_note notes[SPELL_BYTES_NOTES];   /* (12 KB: not on the stack) */
         char code[3], low[3];
         int kept, n, k, shows;
 
@@ -17254,13 +17508,10 @@ static void finish_spell(struct spell_draft *draft)
         }
         if (!kept) {
             ;                           /* every line dropped (logged above) */
-        } else if (spell_bytes_spells >= SPELL_BYTES_SPELLS) {
-            log_line("spell file line %d: spell %d: script_bytes not used: only %d spells may carry it",
-                     draft->line, draft->id, SPELL_BYTES_SPELLS);
-        } else if (spell_bytes_count + kept > SPELL_BYTES_LINES) {
+        } else if (!spell_bytes_keep(draft->lines, kept, spell_count, spell_capacity)) {
             /* all or none: some lines only would give a model the line for every model in place of its own */
-            log_line("spell file line %d: spell %d: script_bytes not used: the spells' script_bytes lines may be %d in all (%d taken, this spell has %d)",
-                     draft->line, draft->id, SPELL_BYTES_LINES, spell_bytes_count, kept);
+            log_line("spell file line %d: spell %d: script_bytes not used: no memory for its %d line(s) (%d spells and %d lines kept so far)",
+                     draft->line, draft->id, kept, spell_bytes_spells, spell_bytes_count);
         } else {
             if (spell->script) {
                 log_line("spell file line %d: spell %d has script_bytes and script: script (0x%x) is not used",
@@ -17268,17 +17519,14 @@ static void finish_spell(struct spell_draft *draft)
                 spell->script = 0;
             }
             for (k = 0; k < kept; k++) {
-                struct spell_bytes_entry *e = &spell_bytes[spell_bytes_count + k];
+                const struct spell_bytes_entry *e = spell_bytes_of(spell_count) + k;
 
-                copy_bytes((BYTE *)e, (const BYTE *)&draft->lines[k], sizeof *e);
                 if ((shows = spell_bytes_shows_results(e->bytes, e->length)) >= 0)
                     log_line("spell file line %d: spell %d: script_bytes: %02x shows the results itself; the spell's effect shows its hits too: each number may show twice (time the hit with the ec or d6 instead)",
                              e->line, draft->id, (unsigned)shows);
             }
-            spell->bytes_entry = (BYTE)(spell_bytes_count + 1);
+            spell->bytes_entry = 1;
             spell->bytes_lines = (BYTE)kept;
-            spell_bytes_count += kept;
-            spell_bytes_spells++;
         }
     } else if (draft->bytes_model[0]) {
         log_line("spell file line %d: spell %d: script_bytes_model is not used: the spell has no script_bytes",
@@ -17442,7 +17690,7 @@ static void load_spell_names(void)
 
 static void load_spells(void)
 {
-    struct spell_draft draft;
+    static struct spell_draft draft;    /* (11 KB with 32 script_bytes lines: not on the stack) */
     char *text, *line, *end, *file_end;
     DWORD size = 0;
     int sections = 0, line_number = 0, errors = 0, character;
@@ -17455,7 +17703,7 @@ static void load_spells(void)
     spells = NULL;
     spell_count = 0;
     spell_script_forget();              /* a re-read value is logged again at its next cast */
-    spell_bytes_count = spell_bytes_spells = 0;   /* script_bytes: the table is filled again (a lend points into a party slot's own copy) */
+    spell_bytes_restart();              /* script_bytes: the table is filled again (a lend points into a party slot's own copy) */
     spell_bytes_forget_log();
     for (character = 0; character < 3; character++) {
         if (spell_list[character])
@@ -17582,7 +17830,7 @@ static void load_spells(void)
             carried++;
             if (full)
                 continue;
-            e = &spell_bytes[spells[i].bytes_entry - 1];
+            e = spell_bytes_of(i);
             p = wsprintfA(piece, "%s %u (", n ? "," : "", spells[i].id);
             if (spells[i].bytes_lines == 1) {
                 p += wsprintfA(piece + p, "%u bytes", (unsigned)e->length);
@@ -17978,6 +18226,179 @@ static void effect_copies_before_routine(int n)
         log_line("effect copies: a limit's spell effect %02x: a copy's files were still loaded: %s", n, freed ? "freed" : "left loaded");
 }
 
+/* ---- Special effects (`special_effect = COMMAND NUMBER`, a spell file key) ----------------------------------------
+   A few effects of the game are not entries of the effect tables: their entry is the game's special-effect routine
+   005c1484 (008fe4b0 entry 7, 8, 0x0c, 0x18, 0xde; 008fe5e8 entry 0x32, 0x90; 008fe588 entry 5, 0x12, 0x14, 0x15), which
+   chooses what to start by the ACTING actor's command type (00be119b) and number (00be119a). It starts nothing for a
+   pair it has no case for (a party Magic cast of effect 0xde: command 2, number 0xde), and at its end it always clears
+   actor 3's finished flag (005c181c), which only the routine's own effect sets again (event 1 -> 005c1b81 -> 005c1c8f):
+   so with nothing started the record never closes. With the key the action stays a Magic cast (command type 2) from
+   set-up to end; only for the e8 preload (FUN_004281b1) and the ec effect step (FUN_00427c22, which reaches 005c1484
+   through the command's table) does the actor show the pair the routine expects, put back as soon as the call returns
+   (005c1484 reads the two bytes once, at 005c14b7 / 005c164d; nothing it starts reads them again). The record's own
+   effect (`animation`) is what plays if the DLL refuses at the step (logged): a safe stand-in is advised.
+   Only pairs traced from a party caster are taken (special_effect_pairs): another pair's routine may read the bytes
+   later, from a task (00561c87, started by 005c1484's case 02:18, reads 00be119b), so each pair is traced before it is
+   listed. An enemy's own attack (command type 0x20)
+   never reaches the note (action_setup_hook takes the game's path for it), so a boss's own use is the game's. */
+
+/* SPECIAL EFFECT PURE BEGIN  (no Win32 call, no game memory: tested natively, tools/work/safer_heartless_angel/test) */
+struct special_effect_pair {
+    BYTE command, number;               /* what 005c1484 is shown */
+    DWORD table;                        /* the table FUN_00427c22 takes the command's routine from: entry `number` must be 005c1484 */
+    DWORD compare_at;                   /* 005c1484's compare for the number, and the bytes there */
+    BYTE compare[6];
+    DWORD call_at, routine;             /* and its call of the pair's routine */
+    const char *name;
+};
+static const struct special_effect_pair special_effect_pairs[] = {
+    /* Safer Sephiroth's Heartless Angel: command 0x20 (enemy attack), number 0x90; 00427c22 case 0x20 calls 008fe5e8[0x90] =
+       005c1484; 005c165c `cmp byte [ebp-0x20],0x90 / je 005c1686`, 005c1692 `call 00564492` (Life's routine 005644b8 with
+       00b74f34 = 1; 005c1484 loads LIMIT/ANGELDAT.DAT, 008fec30 entry 4, as actor 3's model; one hit shown on every target at
+       0056470f's frame 0x28).
+       Its preload (e8, case 0x20): 007c1868[0x90] = 0x54, loader 00564390 (Life's: magic\aleiz). */
+    { 0x20, 0x90, 0x008fe5e8u, 0x005c165cu, { 0x80, 0x7d, 0xe0, 0x90, 0x74, 0x24 }, 0x005c1692u, 0x00564492u, "Heartless Angel" },
+};
+#define SPECIAL_EFFECT_PAIRS    ((int)(sizeof special_effect_pairs / sizeof special_effect_pairs[0]))
+#define SPECIAL_SKIP            0       /* special_effect_decide: the step goes on as it would without the key */
+#define SPECIAL_SWAP            1       /* show the pair for the call */
+#define SPECIAL_NOT_ACTIVE      2       /* the step's actor is not the acting actor 005c1484 reads: refused */
+
+/* The entry of special_effect_pairs for the pair, or -1. */
+static int special_effect_pair_index(unsigned command, unsigned number)
+{
+    int i;
+
+    for (i = 0; i < SPECIAL_EFFECT_PAIRS; i++)
+        if (special_effect_pairs[i].command == command && special_effect_pairs[i].number == number)
+            return i;
+    return -1;
+}
+
+/* The value of `special_effect` (two numbers, decimal or 0x hex, with spaces between; or none): 1 + the pair's entry,
+   0 for none, or -1 with the reason in *why. */
+static int special_effect_value(char *value, char *end, const char **why)
+{
+    static const char form[] = "special_effect must be two numbers, the command type and the number (0x20 0x90: Heartless Angel), or none";
+    char *p = value, *start;
+    DWORD command, number;
+    int k;
+
+    if (word_is(value, end, "none"))
+        return 0;
+    *why = form;
+    /* (at most 4 characters each, 0xff or 255: no number wraps past 0xff in parse_number) */
+    if (!parse_number(&p, end, &command) || p - value > 4 || p == end || command > 0xff || (*p != ' ' && *p != '\t'))
+        return -1;
+    while (p < end && (*p == ' ' || *p == '\t'))
+        p++;
+    start = p;
+    if (!parse_number(&p, end, &number) || p - start > 4 || p != end || number > 0xff)
+        return -1;
+    if ((k = special_effect_pair_index(command, number)) < 0) {
+        *why = "special_effect: that pair is not one the DLL has checked (only 0x20 0x90, Heartless Angel, for now)";
+        return -1;
+    }
+    return k + 1;
+}
+
+/* At a preload (need_active 0) or an effect step (1) of `actor`: whether the note made at its set-up applies. It does only
+   while the actor still shows the cast it was noted for: command type 2 and the record's own effect number (another
+   effect, as `animation_all` on several targets, is left alone). */
+static int special_effect_decide(int set, int noted_number, int command_byte, int number_byte, int actor, int active, int cap,
+                                 int need_active)
+{
+    if (actor < 0 || actor >= cap || !set || command_byte != 2 || number_byte != noted_number)
+        return SPECIAL_SKIP;
+    if (need_active && actor != active)
+        return SPECIAL_NOT_ACTIVE;
+    return SPECIAL_SWAP;
+}
+/* SPECIAL EFFECT PURE END */
+
+#define SPECIAL_EFFECT_LOGS     32      /* the feature's lines a run */
+#define FN_SPECIAL_EFFECT       0x005c1484u     /* battle_start_special_effect: switch on 00be119b / 00be119a of actor 00be1170 */
+static struct { BYTE set, number, pair; } cast_special[BATTLE_ACTORS];
+static LONG special_effect_logs;
+
+static void special_effect_note(const int *action, int spell)
+{
+    int actor = action[ACT_ACTOR];
+
+    if (actor < 0 || actor >= battle_limits_actor_cap())
+        return;
+    cast_special[actor].set = 0;
+    if (spell < 0 || !spells[spell].special_effect)
+        return;
+    if (action[ACT_COMMAND_TYPE] != 2 || summon_show_actor == actor) {
+        /* a summon presentation (or anything not cast as magic) has its own use of actor 3: not taken */
+        if (InterlockedIncrement(&special_effect_logs) <= SPECIAL_EFFECT_LOGS)
+            log_line("special_effect: spell %d by actor %d is not a plain magic cast (command type %02x%s): its own effect %02x plays",
+                     spells[spell].id, actor, action[ACT_COMMAND_TYPE], summon_show_actor == actor ? ", the summon presentation" : "",
+                     spells[spell].record[REC_EFFECT]);
+        return;
+    }
+    cast_special[actor].number = spells[spell].record[REC_EFFECT];
+    cast_special[actor].pair = (BYTE)(spells[spell].special_effect - 1);
+    cast_special[actor].set = 1;
+}
+
+/* The game's code the pair relies on, as the exe has it (read at each use: cheap, and another DLL may come later). */
+static const char *special_effect_code_why(const struct special_effect_pair *e)
+{
+    if (((const DWORD *)e->table)[e->number] != FN_SPECIAL_EFFECT)
+        return "the effect table's entry is not 005c1484";
+    if (!bytes_are(e->compare_at, e->compare, (int)sizeof e->compare))
+        return "005c1484's compare is not the game's bytes";
+    if (*(const BYTE *)e->call_at != 0xe8 || e->call_at + 5 + *(const DWORD *)(e->call_at + 1) != e->routine)
+        return "005c1484's call of the pair's routine is not the game's";
+    return NULL;
+}
+
+/* Before the preload's or the effect step's call: shows the pair (saved[] gets what was there). TRUE: call, then
+   special_effect_end. FALSE: the call goes on as without the key. */
+static BOOL special_effect_begin(int actor, BYTE saved[2], int step)
+{
+    const struct special_effect_pair *e;
+    const char *why;
+    BYTE *command, *number;
+    int d;
+
+    if (actor < 0 || actor >= battle_limits_actor_cap() || !cast_special[actor].set)
+        return FALSE;
+    command = (BYTE *)(ADDR_ACTOR_COMMAND_TYPE + actor * ACTOR_EFFECT_STRIDE);
+    number = (BYTE *)(ADDR_ACTOR_NUMBER + actor * ACTOR_EFFECT_STRIDE);
+    d = special_effect_decide(1, cast_special[actor].number, *command, *number, actor, *(const signed char *)ADDR_EFFECT_ACTOR,
+                              battle_limits_actor_cap(), step);
+    if (d == SPECIAL_SKIP)
+        return FALSE;
+    e = &special_effect_pairs[cast_special[actor].pair];
+    why = d == SPECIAL_NOT_ACTIVE ? "the step's actor is not the acting actor" : special_effect_code_why(e);
+    if (why) {
+        if (InterlockedIncrement(&special_effect_logs) <= SPECIAL_EFFECT_LOGS)
+            log_line("special_effect: actor %d's %s: %s not started (%s): the record's own effect %02x %s", actor,
+                     step ? "effect step" : "preload", e->name, why, *number, step ? "plays" : "is preloaded");
+        if (step)
+            cast_special[actor].set = 0;        /* nothing more for this cast */
+        return FALSE;
+    }
+    saved[0] = *command;
+    saved[1] = *number;
+    *command = e->command;
+    *number = e->number;
+    if (step && InterlockedIncrement(&special_effect_logs) <= SPECIAL_EFFECT_LOGS)
+        log_line("special_effect: actor %d's effect step starts %s (005c1484 as command type %02x, number %02x; targets %04x)%s",
+                 actor, e->name, e->command, e->number, *(const WORD *)ADDR_EFFECT_TARGETS,
+                 effect_preload_live ? "" : "; the preload (e8) is not followed here (effect copies off): the effect loads its files now");
+    return TRUE;
+}
+
+static void special_effect_end(int actor, const BYTE saved[2])
+{
+    *(BYTE *)(ADDR_ACTOR_COMMAND_TYPE + actor * ACTOR_EFFECT_STRIDE) = saved[0];
+    *(BYTE *)(ADDR_ACTOR_NUMBER + actor * ACTOR_EFFECT_STRIDE) = saved[1];
+}
+
 /* The chained call of the script's preload (`e8`). */
 static void __cdecl effect_preload_hook(int actor_arg)
 {
@@ -17998,6 +18419,16 @@ static void __cdecl effect_preload_hook(int actor_arg)
                     log_line("effect copies: preload of actor %d: effect %02x still held a copy's files from an earlier action: %s", actor, n,
                              freed ? "freed" : "left loaded");
             }
+    }
+    /* (special_effect) the cast's pair shown for the call: the game's preload of that pair (no copy's names) */
+    {
+        BYTE saved[2];
+
+        if (special_effect_begin(actor, saved, 0)) {
+            ((void (__cdecl *)(int))effect_preload_next)(actor_arg);
+            special_effect_end(actor, saved);
+            return;
+        }
     }
     /* only a preload that will load (FUN_004281b1: 007c10d8 set; FUN_00427928: no thread of its still
        running, or it loads nothing) is followed: it first frees the group, then loads with the names
@@ -18031,7 +18462,14 @@ static void start_effect_copy(int actor_arg)
 {
     int actor = (BYTE)actor_arg, set = -1, number = 0;
     struct effect_base *b;
+    BYTE saved[2];
 
+    if (special_effect_begin(actor, saved, 1)) {
+        /* (special_effect) the game's step with the cast's pair shown to 005c1484, put back at once */
+        ((void (__cdecl *)(int))FN_START_EFFECT)(actor_arg);
+        special_effect_end(actor, saved);
+        return;
+    }
     if (native_effect_step(actor_arg))  /* a native effect: the DLL's task plays it, not the game's routine */
         return;
     if (limit_effect_step(actor_arg))   /* (limit effects) a game limit's routine played in place of the magic one */
@@ -18104,6 +18542,7 @@ static void effect_copies_battle_start(void)
     for (i = 0; i < BATTLE_ACTORS; i++) {       /* (stage 6) the whole arrays */
         effect_copy_cast[i].single = effect_copy_cast[i].several = effect_copy_cast[i].now = -1;
         enemy_native[i].on = 0;
+        cast_special[i].set = 0;        /* (special_effect) nothing of the last battle's casts */
     }
 }
 
@@ -18297,6 +18736,186 @@ static void sound_handle_play(int id, int pan)
         log_line("sound handle %d%s%s: channel %d, pan %d (%08lx -> %08lx)", id, sound_handles[i].name[0] ? " = " : "", sound_handles[i].name,
                  sound_handles[i].channel, pan, FN_SOUND_CHANNEL_PLAYER, target);
     ((void (__cdecl *)(int, int, int))FN_SOUND_CHANNEL_PLAYER)(pan, id, sound_handles[i].channel);
+}
+
+/* ---- Script sounds on a handle's channel (2026-12-06) ----------------------------------------------------
+   FUN_00430d32(sound, actor, pan) plays the battle model scripts' sounds: `d8` (its 60-list task 00427737, or FFNx's
+   replacement of that task at 30/60 fps, which calls FUN_00430d32 by its address) and a few others of the game's. It
+   ends with a call of FUN_00745606(pan, sound, 0, 0, 0), which plays a small sound on channel 1, where every new
+   sound stops the one before (FFNx ff7_sfx_play_on_channel). The DLL follows that call (00430d77: chained, the bytes
+   before it checked): a handle with a channel = 2-4 line (script_sound_channel) is played by sound_handle_play on its
+   channel; everything else goes on to FUN_00745606 as before. FFNx does not replace or patch FUN_00430d32. */
+#define SITE_SCRIPT_SOUND       0x00430d63u  /* in FUN_00430d32: push 0 x3 / mov edx,[ebp+8] / and edx,ffff / push edx / mov al,[ebp-4] / push eax / call 00745606 */
+#define SITE_SCRIPT_SOUND_CALL  0x00430d77u
+#define FN_SCRIPT_SOUND_PLAY    0x00745606u  /* FUN_00745606(pan, sound, second, third, fourth), cdecl */
+#define SCRIPT_SOUND_LOGS       32           /* lines a run */
+static DWORD script_sound_next = FN_SCRIPT_SOUND_PLAY;
+static LONG script_sound_logs;
+static int script_sound_live;
+
+static void __cdecl script_sound_hook(int pan, int id, int second, int third, int fourth)
+{
+    int channel = script_sound_channel(sound_handles, sound_handle_count, id & 0xffff, second);
+
+    if (!channel) {
+        ((void (__cdecl *)(int, int, int, int, int))script_sound_next)(pan, id, second, third, fourth);
+        return;
+    }
+    if (InterlockedIncrement(&script_sound_logs) <= SCRIPT_SOUND_LOGS)
+        log_line("script sound %d: a handle with channel = %d: played on channel %d, not channel 1%s", id & 0xffff, channel, channel,
+                 script_sound_logs == SCRIPT_SOUND_LOGS ? " (no more of these lines this run)" : "");
+    sound_handle_play(id & 0xffff, pan & 0xff);
+}
+
+static void script_sound_install(void)
+{
+    static const BYTE code[] = { 0x6a, 0x00, 0x6a, 0x00, 0x6a, 0x00, 0x8b, 0x55, 0x08, 0x81, 0xe2, 0xff, 0xff, 0x00, 0x00,
+                                 0x52, 0x8a, 0x45, 0xfc, 0x50 };
+
+    if (!bytes_are(SITE_SCRIPT_SOUND, code, (int)sizeof code)) {
+        log_line("script sounds: NOT hooked: the code at %08lx is not the game's (push 0 x3 / and edx,ffff / push / call 00745606): a script's sound handle plays on channel 1",
+                 SITE_SCRIPT_SOUND);
+        return;
+    }
+    script_sound_live = patch_call(SITE_SCRIPT_SOUND_CALL, FN_SCRIPT_SOUND_PLAY, script_sound_hook);
+    log_line("script sounds: %s", script_sound_live ? "hooked at 00430d77: a model script's sound handle with channel = 2-4 plays on that channel"
+                                                    : "NOT hooked (the call at 00430d77 is not the game's): a script's sound handle plays on channel 1");
+}
+
+/* ---- A fixed-length step: d1 LEN 00 80 FF (2026-12-06) -----------------------------------------------------
+   The game's `d1 DIST W FF` (case 0x43 of FUN_0041fba4) glides the actor to DIST x its scale + the target's size short of
+   the target, over FF frames: FUN_0042519a starts 10-list task 00426a26 with the per-frame steps at +0x0c / +0x0e
+   (x, z) and FF at +0x04; the second word W only goes to +0x10, which the mover never reads. A `d1` whose W is 0x8000
+   (bytes `00 80`, found in no d1 of the game's battle models) is the DLL's fixed step instead: the same task, its steps
+   rewritten so the actor moves LEN (1-0x7fff) along its OWN facing (00be12d8: forward is (-sin f, -cos f), as opcode ed
+   steps; fc sets it toward the target, a back attack included) over FF frames. Height: the game's mover's (none for a
+   party actor). Each step is a multiple of 4: FFNx at 30/60 fps divides a 00426a26 task's steps by its multiplier
+   (2 or 4) and multiplies its frames once, at its first run (animations.cpp execute_effect10_fn), so the glide covers the
+   same distance at 15, 30 and 60 fps; what whole steps of 4 cannot cover (at most 2 x FF on an axis) is added to the
+   place at once, so the actor ends LEN from where it stood (to the nearest unit on each axis) at every rate. Without the DLL (or with its hook
+   refused) the bytes are a plain d1 to DIST from the target. */
+/* FIXED STEP PURE BEGIN  (no Win32 call: tested natively, tools/work/seph_zanshin/dll_m1/test) */
+#define FIXED_STEP_OPCODE       0xd1
+#define FIXED_STEP_MARK         0x8000       /* d1's second word that asks for the fixed step */
+#define FIXED_STEP_BYTES        6            /* d1 LO HI 00 80 FF */
+/* 1 when the 6 bytes before position `at` of a script are a fixed step (d1 LEN 00 80 FF, LEN 1-0x7fff, FF 1-255):
+   *length, *frames set. The interpreter's position is past FF when d1's call of FUN_0042519a runs. */
+static int fixed_step_read(const unsigned char *script, int at, int *length, int *frames)
+{
+    const unsigned char *b;
+    int len;
+
+    if (at < FIXED_STEP_BYTES || at > 255)
+        return 0;
+    b = script + at - FIXED_STEP_BYTES;
+    len = b[1] | b[2] << 8;
+    if (b[0] != FIXED_STEP_OPCODE || (b[3] | b[4] << 8) != FIXED_STEP_MARK || len < 1 || len > 0x7fff || b[5] == 0)
+        return 0;
+    *length = len;
+    *frames = b[5];
+    return 1;
+}
+
+/* The nearest whole number to num / den (den > 0). */
+static int fixed_step_round(int num, int den)
+{
+    return num >= 0 ? (num + den / 2) / den : -((-num + den / 2) / den);
+}
+
+/* One axis of the step: the whole move is the nearest whole number to -trig x length / 4096 (trig = the game's sine
+   or cosine of the facing, 4096 = 1; forward is minus both). Gives the step a frame, the multiple of 4 nearest to
+   move / frames, and *rest = move - frames x step (at most 2 x frames either way), which the DLL adds to the place at
+   once, so that the place after the glide is the whole move at 15, 30 and 60 fps. */
+static short fixed_step_component(int trig, int length, int frames, int *rest)
+{
+    int move, step;                             /* |trig| <= 4096, length <= 0x7fff, frames <= 255: all within an int */
+
+    if (trig > 4096)
+        trig = 4096;
+    if (trig < -4096)
+        trig = -4096;
+    move = fixed_step_round(-trig * length, 4096);
+    step = fixed_step_round(move, 4 * frames) * 4;
+    *rest = move - frames * step;
+    return (short)step;
+}
+/* FIXED STEP PURE END */
+#define SITE_FIXED_STEP_ONE     0x00421330u  /* d1, one target: push 00426a26 ... call 0042519a at 00421349 */
+#define SITE_FIXED_STEP_SEVERAL 0x00421379u  /* d1, several targets: push 00426a26 ... call 0042519a at 00421392 */
+#define FIXED_STEP_CALL_AT      0x19         /* the call's place in each window */
+#define FN_FIXED_STEP_TOWARD    0x0042519au  /* FUN_0042519a(actor, script, dist, mover, frames, place), cdecl */
+#define FN_FIXED_STEP_MOVER     0x00426a26u
+#define FN_GAME_SIN             0x00662538u  /* int (cdecl)(int angle): 4096 a turn, 4096 = 1 */
+#define FN_GAME_COS             0x006624fdu
+#define ADDR_TEN_FN             0x00be10c0u  /* the 10-list's routines, 10 dwords (005becf1) */
+#define ADDR_TEN_DATA           0x00bf2e70u  /* its data, 0x20 a task: +8 actor, +0x0c / +0x0e the steps x / z */
+#define TEN_SLOTS               10
+#define ADDR_FIXED_STEP_POS     BAT(A1, 0x00be11b4u)  /* byte per actor: the running script's position */
+#define ADDR_FIXED_STEP_FACING  BAT(A1, 0x00be12d8u)  /* short per actor: the facing, 4096 a turn */
+#define ADDR_FIXED_STEP_X       BAT(A1, 0x00be12deu)  /* short per actor: the model's place x (00426a26 adds +0x0c to it) */
+#define ADDR_FIXED_STEP_Z       BAT(A1, 0x00be12e2u)  /* short per actor: its place z (+0x0e) */
+#define FIXED_STEP_LOGS         32
+static DWORD fixed_step_next = FN_FIXED_STEP_TOWARD;
+static LONG fixed_step_logs;
+static int fixed_step_live;
+
+static void __cdecl fixed_step_hook(DWORD actor, DWORD script, DWORD dist, DWORD mover, DWORD frames, DWORD place)
+{
+    DWORD before[TEN_SLOTS];
+    int a = (short)actor, length, ff, k, facing, s, c, rx, rz;
+    short sx, sz;
+    BYTE *task;
+
+    for (k = 0; k < TEN_SLOTS; k++)
+        before[k] = ((const DWORD *)ADDR_TEN_FN)[k];
+    ((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD))fixed_step_next)(actor, script, dist, mover, frames, place);
+    if (a < 0 || a >= battle_limits_actor_cap() || !script ||
+        !fixed_step_read((const unsigned char *)script, *(const BYTE *)(ADDR_FIXED_STEP_POS + (DWORD)a * ACTOR_EFFECT_STRIDE), &length, &ff))
+        return;
+    for (k = 0; k < TEN_SLOTS; k++)
+        if (!before[k] && ((const DWORD *)ADDR_TEN_FN)[k] == FN_FIXED_STEP_MOVER &&
+            *(const short *)(ADDR_TEN_DATA + (DWORD)k * 0x20 + 8) == a)
+            break;
+    if (k == TEN_SLOTS) {
+        if (InterlockedIncrement(&fixed_step_logs) <= FIXED_STEP_LOGS)
+            log_line("fixed step: actor %d, d1 %d 00 80 %d: no new glide task found on the 10-list (full?): the game's d1 is left", a, length, ff);
+        return;
+    }
+    facing = *(const short *)(ADDR_FIXED_STEP_FACING + (DWORD)a * ACTOR_EFFECT_STRIDE);
+    s = ((int (__cdecl *)(int))FN_GAME_SIN)(facing);
+    c = ((int (__cdecl *)(int))FN_GAME_COS)(facing);
+    sx = fixed_step_component(s, length, ff, &rx);
+    sz = fixed_step_component(c, length, ff, &rz);
+    task = (BYTE *)(ADDR_TEN_DATA + (DWORD)k * 0x20);
+    if (InterlockedIncrement(&fixed_step_logs) <= FIXED_STEP_LOGS)
+        log_line("fixed step: actor %d, length %d over %d frame(s) along its facing %d: steps x %d z %d a frame (the game's d1 had %d %d), %d %d at once: moves x %d z %d%s",
+                 a, length, ff, facing & 0xfff, sx, sz, *(short *)(task + 0x0c), *(short *)(task + 0x0e), rx, rz, sx * ff + rx, sz * ff + rz,
+                 fixed_step_logs == FIXED_STEP_LOGS ? " (no more of these lines this run)" : "");
+    *(short *)(task + 0x0c) = sx;
+    *(short *)(task + 0x0e) = sz;
+    *(short *)(ADDR_FIXED_STEP_X + (DWORD)a * ACTOR_EFFECT_STRIDE) += (short)rx;    /* the rest (|r| <= 2 x FF) at once */
+    *(short *)(ADDR_FIXED_STEP_Z + (DWORD)a * ACTOR_EFFECT_STRIDE) += (short)rz;
+}
+
+static void fixed_step_install(void)
+{
+    static const BYTE one[FIXED_STEP_CALL_AT] = { 0x68, 0x26, 0x6a, 0x42, 0x00, 0x8b, 0x45, 0xec, 0x66, 0x8b, 0x48, 0x12, 0x51,
+                                                 0x8b, 0x55, 0xec, 0x8b, 0x42, 0x04, 0x50, 0x66, 0x8b, 0x4d, 0x08, 0x51 };
+    static const BYTE several[FIXED_STEP_CALL_AT] = { 0x68, 0x26, 0x6a, 0x42, 0x00, 0x8b, 0x4d, 0xec, 0x66, 0x8b, 0x51, 0x12, 0x52,
+                                                     0x8b, 0x45, 0xec, 0x8b, 0x48, 0x04, 0x51, 0x66, 0x8b, 0x55, 0x08, 0x52 };
+    const BYTE *p = (const BYTE *)SITE_FIXED_STEP_ONE + FIXED_STEP_CALL_AT, *q = (const BYTE *)SITE_FIXED_STEP_SEVERAL + FIXED_STEP_CALL_AT;
+
+    if (!bytes_are(SITE_FIXED_STEP_ONE, one, (int)sizeof one) || !bytes_are(SITE_FIXED_STEP_SEVERAL, several, (int)sizeof several) ||
+        p[0] != 0xe8 || q[0] != 0xe8 || SITE_FIXED_STEP_ONE + FIXED_STEP_CALL_AT + 5 + *(const DWORD *)(p + 1) != FN_FIXED_STEP_TOWARD ||
+        SITE_FIXED_STEP_SEVERAL + FIXED_STEP_CALL_AT + 5 + *(const DWORD *)(q + 1) != FN_FIXED_STEP_TOWARD) {
+        log_line("fixed step: NOT hooked: the code of d1 at %08lx / %08lx is not the game's (push 00426a26 ... call 0042519a): `d1 LEN 00 80 FF` is a plain d1",
+                 SITE_FIXED_STEP_ONE, SITE_FIXED_STEP_SEVERAL);
+        return;
+    }
+    fixed_step_live = patch_call(SITE_FIXED_STEP_ONE + FIXED_STEP_CALL_AT, FN_FIXED_STEP_TOWARD, fixed_step_hook) +
+                      patch_call(SITE_FIXED_STEP_SEVERAL + FIXED_STEP_CALL_AT, FN_FIXED_STEP_TOWARD, fixed_step_hook);
+    log_line("fixed step: %s", fixed_step_live == 2 ? "hooked at 00421349 and 00421392: `d1 LEN 00 80 FF` glides LEN along the facing"
+                                                    : "only partly hooked (see the patch line above): `d1 LEN 00 80 FF` may be a plain d1");
 }
 
 /* Reads FF7_SpellExt_Effects.ini (before the spell file, which names the copies: at start-up and on
@@ -18656,6 +19275,7 @@ struct native_loop;                     /* (persistent effect: "Native effects, 
 struct native_run {
     BYTE running, draw_said, limit_said, model_said, model_limit_said, centre_said, screen_said, zoom_said;
     BYTE arena_said;                    /* (arena anchor) the first at=arena draw logged */
+    BYTE hold;                          /* (movement M2) its move hold: 0 not reached, 1 holding, 2 over */
     BYTE morph_said, morph_bad_said;    /* (fx morph) the first set written logged; a set not written logged */
     WORD serial;                        /* which task this is: an older one ends itself */
     int actor, mask, drawn, undrawn, effect, generation, length, watchdog;
@@ -19368,6 +19988,8 @@ static void native_hits(int mask, int limit_hit)
 }
 
 /* The sounds and hits of frame f (an advancing call). */
+static void tr_ask(const char *name, int actor, DWORD effect);   /* (movement M4) TRIGGERS, after the walks */
+
 static void native_events(int f)
 {
     const struct nfx_script *s = &nfx_scripts[native_play.effect];
@@ -19392,6 +20014,8 @@ static void native_events(int f)
         if (native_say())
             log_line("native effect %04lx: hit queued at frame %d for targets %04x", native_play.number, f, due);
     }
+    if (s->move_ask == f && s->move_name >= 0 && s->move_name < nfx_move_name_count)
+        tr_ask(nfx_move_names[s->move_name], native_play.actor, native_play.number);    /* (movement M4) answered at H4 */
 }
 
 /* (persistent effect) A running loop: what the hand-over held of the cast (its targets' places, their centre), its clock,
@@ -19413,6 +20037,180 @@ struct native_loop {
     struct native_run play;             /* the context native_draw draws it in (native_now while it does) */
 };
 static struct native_loop native_loops[NATIVE_LOOPS_MAX];
+
+static void mf_rot(const int *v, long long a, int *out);   /* (movement M3) FRAMES PURE, with the scene's code */
+static int mf_short(long long v, int *clamped);
+struct mf_xf;
+static void mf_apply(const struct mf_xf *f, const int *x, int *out);
+static BOOL mf_follow_eye(short *eye);                      /* (movement M3, fix r1) FRAMES, in WALKS */
+static BOOL native_loop_say(void);
+
+/* (movement M3) A recentre out of an area (T, Y) (FRAMES): every loop's places held at its targets or actors (at=centre,
+   the targets' bones and floors, loop_at's anchor) carried the same way as the actors, x and z (y less T's); a loop at
+   the arena (loop_at = arena) stays at the origin, with the fight. Kept within the shorts. */
+static void native_loops_recentre(const int *t, int ty)
+{
+    int i, a, b, k, clamped = 0;
+
+    for (i = 0; i < NATIVE_LOOPS_MAX; i++) {
+        struct native_loop *l = &native_loops[i];
+
+        if (!l->on || effect_copies[l->effect].loop.at == NFX_LOOP_AT_ARENA)
+            continue;
+        for (a = 0; a < BATTLE_ACTORS; a++) {
+            for (b = 0; b <= NFX_BONE_MAX; b++) {
+                int p[3] = { l->held[a][b][0] - t[0], l->held[a][b][1] - t[1], l->held[a][b][2] - t[2] }, r[3];
+
+                mf_rot(p, -((long long)ty * 65536), r);
+                for (k = 0; k < 3; k++)
+                    l->held[a][b][k] = (short)mf_short(r[k], &clamped);
+            }
+            {
+                int p[3] = { l->floor[a][0] - t[0], 0, l->floor[a][1] - t[2] }, r[3];
+
+                mf_rot(p, -((long long)ty * 65536), r);
+                l->floor[a][0] = (short)mf_short(r[0], &clamped);
+                l->floor[a][1] = (short)mf_short(r[2], &clamped);
+            }
+        }
+        for (k = 0; k < 3; k++) {
+            short *xz = k == 0 ? l->centre : k == 1 ? l->anchor : l->now;
+            int p[3] = { xz[0] - t[0], 0, xz[1] - t[2] }, r[3];
+
+            mf_rot(p, -((long long)ty * 65536), r);
+            xz[0] = (short)mf_short(r[0], &clamped);
+            xz[1] = (short)mf_short(r[2], &clamped);
+        }
+        for (b = 0; b <= NFX_BONE_MAX; b++)
+            l->centre_y[b] = (short)mf_short((long long)l->centre_y[b] - t[1], &clamped);
+        log_line("native effect %04lx: (movement M3) its loop's places carried out of an area's frame by the recentre (T %d, %d, %d; turn %d/4096)%s",
+                 l->number, t[0], t[1], t[2], ty, clamped ? "; some held at the shorts' edge" : "");
+    }
+}
+
+/* (movement M3, fix r1) A follow move into an area carries the camera by F (FRAMES) and puts the fight back at the origin
+   at the recentre. A loop at the arena (loop_at = arena) rides with the camera meanwhile: its places as they were when
+   the move began, written through F at every camera build (that build's own F), and put back as they were at the
+   recentre (the fight is at the origin again) or when the move is given up. So it neither stays behind during the walk
+   nor jumps into the picture at the recentre. A loop that ends meanwhile stops riding; one begun during the walk does
+   not ride (its places would be the walk's). The loop's own turn is not carried: under a turned area its lines keep
+   their own heading (only their places ride). */
+struct native_ride {
+    int on;                             /* this slot's loop rides (the loop it saved: number and effect) */
+    DWORD number;
+    int effect;
+    short held[BATTLE_ACTORS][NFX_BONE_MAX + 1][3], floor[BATTLE_ACTORS][2];
+    short centre[2], centre_y[NFX_BONE_MAX + 1], anchor[2], now[2];
+};
+static struct native_ride native_rides[NATIVE_LOOPS_MAX];
+
+static void native_ride_copy(short *to, const short *from, int n)
+{
+    int i;
+
+    for (i = 0; i < n; i++)
+        to[i] = from[i];
+}
+
+/* The places of loop l to or from ride r (to_ride: saved). */
+static void native_ride_places(struct native_loop *l, struct native_ride *r, BOOL to_ride)
+{
+    static const int n_held = BATTLE_ACTORS * (NFX_BONE_MAX + 1) * 3, n_floor = BATTLE_ACTORS * 2;
+
+    native_ride_copy(to_ride ? &r->held[0][0][0] : &l->held[0][0][0], to_ride ? &l->held[0][0][0] : &r->held[0][0][0], n_held);
+    native_ride_copy(to_ride ? &r->floor[0][0] : &l->floor[0][0], to_ride ? &l->floor[0][0] : &r->floor[0][0], n_floor);
+    native_ride_copy(to_ride ? r->centre : l->centre, to_ride ? l->centre : r->centre, 2);
+    native_ride_copy(to_ride ? r->centre_y : l->centre_y, to_ride ? l->centre_y : r->centre_y, NFX_BONE_MAX + 1);
+    native_ride_copy(to_ride ? r->anchor : l->anchor, to_ride ? l->anchor : r->anchor, 2);
+    native_ride_copy(to_ride ? r->now : l->now, to_ride ? l->now : r->now, 2);
+}
+
+static BOOL native_ride_same(int i)
+{
+    const struct native_loop *l = &native_loops[i];
+
+    return native_rides[i].on && l->on && l->number == native_rides[i].number && l->effect == native_rides[i].effect;
+}
+
+/* A follow move into an area begins: every running loop at the arena saved. Returns how many ride. */
+static int native_loops_ride_begin(void)
+{
+    int i, n = 0;
+
+    for (i = 0; i < NATIVE_LOOPS_MAX; i++) {
+        struct native_loop *l = &native_loops[i];
+        struct native_ride *r = &native_rides[i];
+
+        r->on = 0;
+        if (!l->on || effect_copies[l->effect].loop.at != NFX_LOOP_AT_ARENA)
+            continue;
+        r->on = 1;
+        r->number = l->number;
+        r->effect = l->effect;
+        native_ride_places(l, r, TRUE);
+        n++;
+        if (native_loop_say())
+            log_line("native effect %04lx: (movement M3) its loop at the arena rides with the follow camera until the recentre", l->number);
+    }
+    return n;
+}
+
+/* At a camera build of the walk: each riding loop's places = F(its saved places), x and z turned and moved, y moved. */
+static void native_loops_ride(const struct mf_xf *f)
+{
+    static const int zero[3] = { 0, 0, 0 };
+    int i, a, b, k, off[3], clamped = 0;
+
+    mf_apply(f, zero, off);
+    for (i = 0; i < NATIVE_LOOPS_MAX; i++) {
+        struct native_loop *l = &native_loops[i];
+        const struct native_ride *r = &native_rides[i];
+
+        if (!native_ride_same(i)) {
+            native_rides[i].on = 0;
+            continue;
+        }
+        for (a = 0; a < BATTLE_ACTORS; a++) {
+            for (b = 0; b <= NFX_BONE_MAX; b++) {
+                int p[3] = { r->held[a][b][0], r->held[a][b][1], r->held[a][b][2] }, q[3];
+
+                mf_apply(f, p, q);
+                for (k = 0; k < 3; k++)
+                    l->held[a][b][k] = (short)mf_short(q[k], &clamped);
+            }
+            {
+                int p[3] = { r->floor[a][0], 0, r->floor[a][1] }, q[3];
+
+                mf_apply(f, p, q);
+                l->floor[a][0] = (short)mf_short(q[0], &clamped);
+                l->floor[a][1] = (short)mf_short(q[2], &clamped);
+            }
+        }
+        for (k = 0; k < 3; k++) {
+            const short *from = k == 0 ? r->centre : k == 1 ? r->anchor : r->now;
+            short *to = k == 0 ? l->centre : k == 1 ? l->anchor : l->now;
+            int p[3] = { from[0], 0, from[1] }, q[3];
+
+            mf_apply(f, p, q);
+            to[0] = (short)mf_short(q[0], &clamped);
+            to[1] = (short)mf_short(q[2], &clamped);
+        }
+        for (b = 0; b <= NFX_BONE_MAX; b++)
+            l->centre_y[b] = (short)mf_short((long long)r->centre_y[b] + off[1], &clamped);
+    }
+}
+
+/* The recentre (or the move given up): each riding loop's places back as they were (the fight is at the origin again). */
+static void native_loops_ride_end(void)
+{
+    int i;
+
+    for (i = 0; i < NATIVE_LOOPS_MAX; i++) {
+        if (native_ride_same(i))
+            native_ride_places(&native_loops[i], &native_rides[i], FALSE);
+        native_rides[i].on = 0;
+    }
+}
 
 /* (persistent effect) Whether pass t of the draw loops draws line it on actor t, and its bones: a cast's (and a loop's
    at=caster) the actor's model now, as always; a loop's at=target the target as the hand-over held it, alive or not. */
@@ -19937,6 +20735,9 @@ static BOOL stage_shake_site_ok(void);
 static BOOL stage_back_site_ok(void);
 static void native_task_actors(WORD serial, const struct nfx_item *items, int count, int frame, DWORD effect, int todo, int caster, int mask);
 
+/* (movement M2) the carrier's hold ("WALKS", after the places) */
+static int mw_hold(WORD serial, int actor, int first, int paused);
+
 /* (persistent effect) "Native effects, the loop" (after native_battle_start) */
 static void native_loop_begin(void);
 static void native_loop_end_effect(int c, const char *why);
@@ -19946,7 +20747,7 @@ static void native_loops_battle_start(void);
 static void __cdecl native_task(void)
 {
     short *task = (short *)(ADDR_NATIVE_TASK_DATA + *(const short *)ADDR_NATIVE_TASK_INDEX * 0x20);
-    int paused = *(const BYTE *)ADDR_NATIVE_PAUSED != 0, todo, frame, rest;
+    int paused = *(const BYTE *)ADDR_NATIVE_PAUSED != 0, todo, frame, rest, held;
     DWORD group;
 
     if (!native_play.running || native_play.serial != (WORD)task[2] || native_play.generation != native_generation) {
@@ -19958,7 +20759,16 @@ static void __cdecl native_task(void)
     }
     group = native_group_now(native_play.effect);
     frame = native_play.clock.frame;    /* this call's frame, before the clock advances */
-    todo = native_clock_step(&native_play.clock, paused, group != 0, native_play.length, native_play.watchdog);
+    held = 0;
+    if (nfx_scripts[native_play.effect].move_hold == frame && native_play.hold < 2 && group) {
+        /* (movement M2) the carrier's hold: while mw_hold says so the call is taken as a paused one (the frame does not
+           advance, its events wait; the draws go on), and is not counted toward the watchdog (the hold has its own cap) */
+        held = mw_hold(native_play.serial, native_play.actor, native_play.hold == 0, paused);
+        native_play.hold = held ? 1 : 2;
+    }
+    todo = native_clock_step(&native_play.clock, paused || held, group != 0, native_play.length, native_play.watchdog);
+    if (held)
+        native_play.clock.calls--;
     if (todo & NATIVE_DO_EVENTS)
         native_events(frame);
     if (todo & NATIVE_DO_DRAW)
@@ -20067,6 +20877,7 @@ static BOOL native_start(int actor, int c, unsigned shown, int number, int limit
     native_play.effect = c;
     native_play.generation = native_generation;
     native_play.length = nfx_scripts[c].length;
+    native_play.hold = 0;               /* (movement M2) */
     native_play.watchdog = native_watchdog(nfx_scripts[c].length);
     native_play.drawn = native_play.undrawn = 0;
     native_play.draw_said = native_play.limit_said = native_play.model_said = native_play.model_limit_said = 0;
@@ -20432,6 +21243,7 @@ static void native_loop_end(struct native_loop *l, const char *why)
         log_line("native effect %04lx: loop ENDED: %s (at frame %d; %d frame(s) played, %d pass(es); drawn on %d update(s), hidden on %d)",
                  l->number, why, l->clock.frame, l->clock.played, l->clock.passes, l->play.drawn, l->hidden_frames);
     l->on = 0;
+    native_rides[l - native_loops].on = 0;      /* (movement M3, fix r1) it rides no more */
 }
 
 /* Effect c's loop ends (a cast of it starts). */
@@ -20533,7 +21345,8 @@ static void __cdecl native_loop_task(void)
 {
     int index = *(const short *)ADDR_HIT_LIST60_INDEX, i, live = 0, found = 0, summon, limit, actor;
     const DWORD *fns100 = (const DWORD *)ADDR_NATIVE_TASK_FNS, *fns60 = (const DWORD *)ADDR_HIT_LIST60_FNS;
-    short *task;
+    short *task, eye_carried[3];
+    const short *eye;
 
     if (index < 0 || index >= NATIVE_LOOP_LIST60)
         return;
@@ -20552,9 +21365,11 @@ static void __cdecl native_loop_task(void)
     actor = *(const signed char *)ADDR_EFFECT_ACTOR;
     limit = actor >= 0 && actor < battle_limits_actor_cap() && *(const BYTE *)(ADDR_ACTOR_COMMAND_TYPE + (DWORD)actor * ACTOR_EFFECT_STRIDE) == 0x14 &&
             *(const short *)ADDR_LOOP_LIST100_COUNT > 0;
+    /* (movement M3, fix r1) the eye a follow camera carried (the picture's own) for the loops' wall fades, else the game's */
+    eye = mf_follow_eye(eye_carried) ? eye_carried : (const short *)ADDR_LOOP_EYE;
     for (i = 0; i < NATIVE_LOOPS_MAX; i++)
         if (native_loops[i].on) {
-            native_loop_step(&native_loops[i], *(const BYTE *)ADDR_NATIVE_PAUSED != 0, summon, limit, (const short *)ADDR_LOOP_EYE);
+            native_loop_step(&native_loops[i], *(const BYTE *)ADDR_NATIVE_PAUSED != 0, summon, limit, eye);
             live += native_loops[i].on;
         }
     if (!live) {
@@ -33115,6 +33930,7 @@ static void __cdecl weapon_setup_hook(void)
     command_weapon_after(saved, lent);      /* (new commands) the record put back at once; a physical command's writes */
     action = current_action();
     actor = action[ACT_ACTOR];
+    special_effect_note(action, -1);    /* (special_effect) a weapon action is no cast of the noted spell (review r1 minor) */
     camera_clock_stop("the next action was set up");   /* (an action's clock, clock = action, ends with the last display) */
     /* a new action is being set up: the display of the last one is over, and with it the need for
        state scripts in anybody's model and for the notes of its records */
@@ -35381,6 +36197,293 @@ __attribute__((naked)) void gt_phs_limits_thunk(void)
 }
 /* ---- GT PHS THUNKS END ---- */
 
+/* ---- Gameplay Tweaks 1.78's "Limit Command Rework" for characters 12-15 ----------------------------------------
+   (other mods' code) With that option GT gives every character command 0x1e: a list of the limits it has learned (7
+   cells: 1-1 1-2 / 2-1 2-2 / 3-1 3-2 / 4-1), each usable when the gauge holds its cost, the cost taken at the pick and
+   the rest kept. Its code (cave 00916a00-00916f3f) reads the limit level (save record +0x0e), the learned word (+0x22)
+   and the four gauge divisors (growth record +0x28) BY RAW CHARACTER ID: for 12-15 that lands in the item and materia
+   stock and the growth curves. Five of its instructions are sent through the thunks below, which for 12-15 return the
+   offset of a small VIEW per seat (in the shape GT reads: level, learned word, four divisors) and for every other ID run
+   GT's own instruction: the nine are read as GT reads them. The views are filled from the sheet and the record at each
+   battle start and In-Battle PHS rebuild (gt_lo_view_fill, from seat_limits_set). A view that cannot be served is
+   CLOSED: level 2, nothing learned, divisors ffff 1 1 1: GT's test never passes, so the character gets the game's
+   Limit list from a full bar, as GT gives Tifa, Cait Sith and Vincent. Installed by gt_lo_install (from
+   omc_chain_limit_calls); limit_command_handler_hook keeps what is left of the gauge after a pick, as GT's 00916c7f
+   does for the nine. Work: tools/work/gt_limit_rework_ext/DESIGN.md. */
+
+/* ---- GT LO PURE BEGIN (no game memory, no Windows: gt_limit_rework_ext/test compiles this block as it is) ---- */
+#define GT_LO_FIRST_ID          12           /* the seat IDs the thunks serve: 12 to 15 */
+#define GT_LO_SEATS             4
+#define GT_LO_CELLS_MASK        0x02dbu      /* positions GT's 7 cells read: 3L+p for L 0-3, p 0-1, cell < 7: 0 1 3 4 6 7 9 */
+#define GT_LO_SITES             5
+
+/* What GT reads, per seat: record +0x0e level 1-4, +0x22 the learned word; divisor[L] as growth record +0x28 + L*4. */
+struct gt_lo_view { BYTE record[0x24]; DWORD divisor[4]; };
+
+/* A seat's sheet as the view needs it. `defined`: bit n = limit position n exists (own: limit_command[n] != ff; borrowed:
+   the game's 005c8684(vessel, n) != 7f). `gauge`: own limit_gauge[], or the vessel's growth +0x28 words. */
+struct gt_lo_sheet { int present, own_limits, limits_like; unsigned defined; DWORD gauge[4]; };
+
+enum { GT_LO_OPEN, GT_LO_NO_LIMITS, GT_LO_NOT_OWN, GT_LO_BAD_LEVEL, GT_LO_ZERO_DIVISOR, GT_LO_LIKE_EMPTIES };
+
+/* GT's own test (00916bd9, 00916c88): these three IDs keep the game's Limit, and their gauge is emptied by a use. */
+static int gt_lo_empties(int id)
+{
+    return id == 2 || id == 6 || id == 7;
+}
+
+static void gt_lo_view_closed(struct gt_lo_view *v)
+{
+    int i;
+
+    for (i = 0; i < 0x24; i++)
+        v->record[i] = 0;
+    v->record[0x0e] = 2;                     /* F_LVL gives 1: the current divisor is divisor[1] = 1 */
+    v->divisor[0] = 0xffff;                  /* gauge*1 >= ffff*255 never: GT's list never opens */
+    v->divisor[1] = v->divisor[2] = v->divisor[3] = 1;
+}
+
+/* The view of seat `id` from its sheet and its record (0x24 bytes at least; NULL = none). GT_LO_OPEN, or why it is CLOSED. */
+static int gt_lo_view_make(const struct gt_lo_sheet *s, int id, const BYTE *record, struct gt_lo_view *v)
+{
+    unsigned learned;
+    int level, i;
+
+    gt_lo_view_closed(v);
+    if (!s || !s->present || !record || (!s->own_limits && (s->limits_like < 0 || s->limits_like > 8)))
+        return GT_LO_NO_LIMITS;
+    if (!s->own_limits && gt_lo_empties(s->limits_like))
+        return GT_LO_LIKE_EMPTIES;
+    if (record[0] != (BYTE)id)
+        return GT_LO_NOT_OWN;
+    level = record[0x0e];
+    if (level < 1 || level > 4)
+        return GT_LO_BAD_LEVEL;
+    for (i = 0; i < 4; i++)
+        if (!(s->gauge[i] & 0xffffu))         /* GT reads the low word, and divides by the current one */
+            return GT_LO_ZERO_DIVISOR;
+    learned = (unsigned)(record[0x22] | record[0x23] << 8) & s->defined & 0x0fffu;
+    v->record[0] = (BYTE)id;
+    v->record[0x0e] = (BYTE)level;
+    v->record[0x22] = (BYTE)learned;
+    v->record[0x23] = (BYTE)(learned >> 8);
+    for (i = 0; i < 4; i++)
+        v->divisor[i] = s->gauge[i] & 0xffffu;
+    return GT_LO_OPEN;
+}
+
+/* 1 when a higher level's divisor is below a lower one's (GT's costs then fall with the level). */
+static int gt_lo_falls(const DWORD gauge[4])
+{
+    int i;
+
+    for (i = 0; i < 3; i++)
+        if ((gauge[i + 1] & 0xffffu) < (gauge[i] & 0xffffu))
+            return 1;
+    return 0;
+}
+
+/* GT 1.78's five instructions SpellExt sends through its thunks, each with the bytes it must find. */
+static const struct gt_lo_site { DWORD at; BYTE length, thunk; BYTE want[11]; const char *what; } gt_lo_sites[GT_LO_SITES] = {
+    { 0x00916a0fu, 11, 0, { 0x6b, 0xc9, 0x38, 0x66, 0x8b, 0x84, 0x81, 0x38, 0xce, 0x99, 0x00 }, "S1 its divisor read" },
+    { 0x00916a29u, 6, 1, { 0x69, 0xc0, 0x84, 0x00, 0x00, 0x00 }, "S2 its limit level read" },
+    { 0x00916a8cu, 6, 2, { 0x69, 0xc9, 0x84, 0x00, 0x00, 0x00 }, "S3 its cell's learned test" },
+    { 0x00916b58u, 6, 2, { 0x69, 0xc9, 0x84, 0x00, 0x00, 0x00 }, "S4 its OK's learned test" },
+    { 0x00916db1u, 6, 2, { 0x69, 0xc9, 0x84, 0x00, 0x00, 0x00 }, "S5 its help line's learned test" },
+};
+struct gt_lo_write { DWORD at; BYTE length; BYTE bytes[11]; };
+
+/* Every site checked, then the writes planned: e8 to thunk[site's thunk], nops to the end of GT's instruction(s).
+   -1 when all hold and `out` is filled; else the index of the first site that differs (nothing planned). */
+static int gt_lo_plan(omc_reader read, const DWORD thunk[3], struct gt_lo_write out[GT_LO_SITES])
+{
+    int i, k;
+
+    for (i = 0; i < GT_LO_SITES; i++) {
+        const BYTE *p = read(gt_lo_sites[i].at, gt_lo_sites[i].length);
+
+        if (!p || !omc_same_bytes(p, gt_lo_sites[i].want, gt_lo_sites[i].length))
+            return i;
+    }
+    for (i = 0; i < GT_LO_SITES; i++) {
+        const struct gt_lo_site *s = &gt_lo_sites[i];
+        DWORD rel = thunk[s->thunk] - (s->at + 5);
+
+        out[i].at = s->at;
+        out[i].length = s->length;
+        for (k = 0; k < s->length; k++)
+            out[i].bytes[k] = 0x90;
+        out[i].bytes[0] = 0xe8;
+        for (k = 0; k < 4; k++)
+            out[i].bytes[1 + k] = (BYTE)(rel >> (8 * k));
+    }
+    return -1;
+}
+
+/* GT's own reads of the limit table (the omc_gt_extras rows of Limit Command Rework, which omc_apply_extras repoints):
+   each row's 4-byte operand lies AT .operand, its .prefix_length opcode bytes before it. 0 when every row's instruction
+   is GT's and its operand points into `new_base` as it did into `old_base`; else the .operand of the first that does
+   not (0xffffffff: no such row). */
+static DWORD gt_lo_table_reads(omc_reader read, DWORD old_base, DWORD new_base)
+{
+    int i, n = 0;
+
+    for (i = 0; i < OMC_GT_EXTRA_COUNT; i++) {
+        const struct omc_operand *e = &omc_gt_extras[i];
+        const BYTE *p;
+
+        if (e->folder != OMC_F_LIMITOVERHAUL || e->table != OMC_T_LIMIT)
+            continue;
+        n++;
+        p = read(e->operand - e->prefix_length, e->prefix_length + 4u);
+        if (!p || !omc_same_bytes(p, e->prefix, e->prefix_length) || omc_dword(p + e->prefix_length) != e->holds - old_base + new_base)
+            return e->operand;
+    }
+    return n ? 0 : 0xffffffffu;
+}
+/* ---- GT LO PURE END ---- */
+typedef char gt_lo_ids_agree[GT_LO_FIRST_ID == NEW_CHARACTER_FIRST_ID && GT_LO_SEATS == SEAT_MAX && GT_LO_FIRST_ID == 12 && GT_LO_SEATS == 4 ? 1 : -1];   /* the thunks' 12, 15 and -48 */
+
+/* ---- GT LO THUNKS BEGIN (gt_limit_rework_ext/test assembles these natively) ----
+   Register work only: no call, no memory written, no stack beyond the return address. In: the ID in the register GT
+   holds it in, zero-extended (READ FROM CODE in each site). Out: that register; flags may change (each site's next
+   flag reader follows an instruction that sets them). The offsets are set by gt_lo_install before any site is written. */
+#define GT_LO_X_DIVISORS        "0x0099ce38"     /* GT's divisor base: growth records 0099ce10 + 0x28 */
+DWORD gt_lo_record_offset[GT_LO_SEATS];         /* (DWORD)gt_lo_views[k].record - 00dbfd8c */
+DWORD gt_lo_divisor_offset[GT_LO_SEATS];        /* (DWORD)gt_lo_views[k].divisor - 0099ce38 */
+
+/* S3-S5 (00916a8c, 00916b58, 00916db1), in place of imul ecx,ecx,84: GT's next is and ax,[ecx+00dbfdae]. */
+__attribute__((naked)) void gt_lo_record_ecx_thunk(void)
+{
+    __asm__(
+        "cmpl $12, %ecx\n"
+        "jb 1f\n"
+        "cmpl $15, %ecx\n"
+        "ja 1f\n"
+        "movl _gt_lo_record_offset-48(,%ecx,4), %ecx\n"
+        "ret\n"
+        "1:\n"
+        "imull $0x84, %ecx, %ecx\n"
+        "ret\n"
+    );
+}
+
+/* S2 (00916a29), in place of imul eax,eax,84: GT's next is mov al,[eax+00dbfd9a]. */
+__attribute__((naked)) void gt_lo_record_eax_thunk(void)
+{
+    __asm__(
+        "cmpl $12, %eax\n"
+        "jb 1f\n"
+        "cmpl $15, %eax\n"
+        "ja 1f\n"
+        "movl _gt_lo_record_offset-48(,%eax,4), %eax\n"
+        "ret\n"
+        "1:\n"
+        "imull $0x84, %eax, %eax\n"
+        "ret\n"
+    );
+}
+
+/* S1 (00916a0f), in place of imul ecx,ecx,38 / mov ax,[ecx+eax*4+0099ce38]: ecx = ID, eax = level index. Out: ax (eax's
+   high half the caller's), ecx changed as GT's own imul changes it (GT's pop ecx follows). */
+__attribute__((naked)) void gt_lo_divisor_thunk(void)
+{
+    __asm__(
+        "cmpl $12, %ecx\n"
+        "jb 1f\n"
+        "cmpl $15, %ecx\n"
+        "ja 1f\n"
+        "movl _gt_lo_divisor_offset-48(,%ecx,4), %ecx\n"
+        "jmp 2f\n"
+        "1:\n"
+        "imull $0x38, %ecx, %ecx\n"
+        "2:\n"
+        "movw " GT_LO_X_DIVISORS "(%ecx,%eax,4), %ax\n"
+        "ret\n"
+    );
+}
+/* ---- GT LO THUNKS END ---- */
+
+static struct gt_lo_view gt_lo_views[GT_LO_SEATS];
+static BOOL gt_lo_served;               /* the five sites written: the views are GT's for 12-15 */
+static DWORD gt_lo_said;                /* the once-a-run lines, by roster index */
+static int gt_lo_fill_lines, gt_lo_pick_lines;
+
+static const char *const gt_lo_closed_why[] = { "", "no limits", "the record is not its own", "its limit level is not 1-4",
+                                                "a gauge divisor is 0", "it borrows the limits of character 2, 6 or 7" };
+
+/* The view of the seat in party slot `slot` (12-15 only), from its sheet and record; first thing in seat_limits_set. */
+static void gt_lo_view_fill(int slot)
+{
+    const BYTE *party = (const BYTE *)ADDR_PARTY;
+    int id = party[slot], seat = id - GT_LO_FIRST_ID, why, i, file_id = id;
+    struct new_character *c;
+    struct gt_lo_sheet s;
+    const BYTE *record = NULL;
+    struct gt_lo_view *v;
+
+    if (!gt_lo_served || slot < 0 || slot > 2 || seat < 0 || seat >= GT_LO_SEATS)
+        return;
+    v = &gt_lo_views[seat];
+    c = new_character(id);
+    s.present = c != NULL;
+    s.own_limits = c ? c->own_limits : 0;
+    s.limits_like = c ? c->limits_like : -1;
+    s.defined = 0;
+    for (i = 0; i < 4; i++)
+        s.gauge[i] = 0;
+    if (c) {
+        file_id = (int)(c - new_characters) + NEW_CHARACTER_FIRST_ID;
+        record = new_character_record(id);
+        if (c->own_limits) {
+            for (i = 0; i < 12; i++)
+                if (c->limit_command[i] != 0xff)
+                    s.defined |= 1u << i;
+            for (i = 0; i < 4; i++)
+                s.gauge[i] = c->limit_gauge[i];
+        } else if (c->limits_like >= 0 && c->limits_like < 9 && !gt_lo_empties(c->limits_like)) {
+            for (i = 0; i < 12; i++)
+                if (((int (__cdecl *)(int, int))FN_LIMIT_COMMAND)(c->limits_like, i) != 0x7f)
+                    s.defined |= 1u << i;
+            for (i = 0; i < 4; i++)
+                s.gauge[i] = *(const DWORD *)(ADDR_GROWTH_TABLE + c->limits_like * GROWTH_RECORD_SIZE + 0x28 + i * 4);
+        }
+    }
+    why = gt_lo_view_make(&s, id, record, v);
+    if (c && !(gt_lo_said & (1u << (file_id - NEW_CHARACTER_FIRST_ID)))) {
+        unsigned outside = s.defined & ~GT_LO_CELLS_MASK & 0x0fffu;
+
+        gt_lo_said |= 1u << (file_id - NEW_CHARACTER_FIRST_ID);
+        if (why == GT_LO_OPEN && outside) {
+            char where[64];
+            int n = 0;
+
+            where[0] = 0;
+            for (i = 0; i < 12; i++)
+                if (outside & (1u << i))
+                    n += wsprintfA(where + n, " %d-%d", i / 3 + 1, i % 3 + 1);
+            log_line("Limit Command Rework: character %d has limits at%s: its menu has 7 cells (1-1 1-2 2-1 2-2 3-1 3-2 4-1): those cannot be used while the option is on (outside the final battle)",
+                     file_id, where);
+        }
+        if (why == GT_LO_OPEN && gt_lo_falls(s.gauge))
+            log_line("Limit Command Rework: character %d's gauge = %lu %lu %lu %lu does not rise: in its menu a higher level's limit costs less than a lower one's",
+                     file_id, s.gauge[0], s.gauge[1], s.gauge[2], s.gauge[3]);
+        if (why == GT_LO_LIKE_EMPTIES)
+            log_line("Limit Command Rework: character %d borrows the limits of character %d (2, 6 or 7): it gets the game's Limit list from a full bar, as that character does",
+                     file_id, c->limits_like);
+    }
+    if (gt_lo_fill_lines >= 64)
+        return;
+    gt_lo_fill_lines++;
+    if (why == GT_LO_OPEN)
+        log_line("Limit Command Rework: slot %d character %d (seat id %d): level %d, learned %04x (defined %04x), gauge divisors %lu %lu %lu %lu",
+                 slot, file_id, id, v->record[0x0e], v->record[0x22] | v->record[0x23] << 8, s.defined, v->divisor[0], v->divisor[1],
+                 v->divisor[2], v->divisor[3]);
+    else
+        log_line("Limit Command Rework: slot %d character %d (seat id %d): its menu stays closed (%s): the game's Limit from a full bar",
+                 slot, file_id, id, gt_lo_closed_why[why]);
+}
+
 static void commands_battle_start(void);       /* ("New commands", after the materia file code) */
 
 /* A new character's limit data in party slot `slot`, from its record: gauge, level, divisor, limit slots (the game's
@@ -35393,6 +36496,7 @@ static void seat_limits_set(int slot, BOOL battle_start)
     BYTE *record;
     int level;
 
+    gt_lo_view_fill(slot);              /* (other mods' code) GT's Limit Command Rework: this seat's view, before any return */
     if (!c || (c->limits_like < 0 && !c->own_limits))
         return;
     record = new_character_record(party[slot]);
@@ -36108,7 +37212,8 @@ static void spell_script_apply(int *action, int spell)
    bones): a body's bones for 34 up (not a weapon track), a0 / af at a bone the model has, enough frames after
    d6, every move over before the last fa, each e2's fade-out over before its e1 / e7 NN
    (spell_bytes_cast_problem); the slot not lent by a state nor played now, the last lend back.
-   A spell may carry up to 8 lines (SPELL_BYTES_SPELL_LINES), each checked at reading on its own; a line may start
+   A spell may carry up to 32 lines (SPELL_BYTES_SPELL_LINES; the spells that carry lines and their lines in all: no
+   limit but memory, spell_bytes_keep), each checked at reading on its own; a line may start
    with model codes and a colon (`xy zw: e8 ...`; `script_bytes_model = XY` makes the line without codes XY's), and
    the caster plays the first line naming its script file's letters (a form's model_script / model_files, a new
    character's battle_files of this battle, else the battle archive's name for the slot's data file; looked up only
@@ -36678,7 +37783,7 @@ static const char *spell_bytes_codes(const char *s, const char *end, char code[]
             ;
         if (k == n) {                   /* (a code given twice counts once) */
             if (n == SPELL_BYTES_LINE_MODELS)
-                return "a line may name up to 16 models";
+                return "a line may name up to 32 models";
             code[n][0] = c0;
             code[n][1] = c1;
             n++;
@@ -37134,7 +38239,7 @@ static void spell_bytes_apply(int *action, int spell)
 
     if (spell < 0 || !spells[spell].bytes_entry || slot < 0)   /* not given, or the game shows nothing (-1) */
         return;
-    lines = &spell_bytes[spells[spell].bytes_entry - 1];
+    lines = spell_bytes_of(spell);
     lines_count = spells[spell].bytes_lines;
     why = spell_bytes_rule(actor, action[ACT_COMMAND_TYPE], slot);
     if (!why && *(const signed char *)(ADDR_SHOWN_MODEL + (DWORD)actor * 0x74) != actor)
@@ -37625,6 +38730,40 @@ static void hook_limit_text_bound(void)
 #define FN_LIMIT_COMMAND_HANDLER 0x005c930fu
 #define FN_QUEUE_ACTION         0x00435139u
 
+/* (other mods' code) GT's Limit Command Rework, at the limit handler. GT took a pick's cost when it was made (00916e3d)
+   and keeps the rest; its 00916c7f empties the gauge only for IDs 2, 6 and 7. A seat whose view is open is kept the
+   same way; a seat whose view is CLOSED reached its limit only from a full bar through the game's list, so its gauge is
+   emptied, as GT does for those three. */
+static BOOL gt_lo_seat_open(int actor)
+{
+    int id, seat;
+
+    if (!gt_lo_served || actor < 0 || actor > 2)
+        return FALSE;
+    id = ((const BYTE *)ADDR_PARTY)[actor];
+    seat = id - GT_LO_FIRST_ID;
+    return seat >= 0 && seat < GT_LO_SEATS && gt_lo_views[seat].record[0] == (BYTE)id && !gt_lo_empties(id);
+}
+
+static BOOL gt_lo_closed_seat(int actor)
+{
+    int seat;
+
+    if (!gt_lo_served || actor < 0 || actor > 2)
+        return FALSE;
+    seat = ((const BYTE *)ADDR_PARTY)[actor] - GT_LO_FIRST_ID;
+    return seat >= 0 && seat < GT_LO_SEATS && !gt_lo_seat_open(actor);
+}
+
+static void gt_lo_kept(int actor, int queued)
+{
+    if (gt_lo_pick_lines >= 64)
+        return;
+    gt_lo_pick_lines++;
+    log_line("Limit Command Rework: slot %d (character id %d) used limit entry %02x: gauge kept at %d (its cost was taken at the pick)",
+             actor, ((const BYTE *)ADDR_PARTY)[actor], queued, (int)*(const WORD *)(0x009a8dc0u + actor * 0x34));
+}
+
 static void __cdecl limit_command_handler_hook(void)
 {
     int *action = current_action();
@@ -37632,10 +38771,15 @@ static void __cdecl limit_command_handler_hook(void)
 
     if (queued < LIMIT_LENT_FIRST || queued >= LIMIT_LENT_FIRST + LIMIT_NEW_COUNT) {
         ((void (__cdecl *)(void))FN_LIMIT_COMMAND_HANDLER)();
+        if (queued < 0x60 && gt_lo_closed_seat(actor))
+            *(WORD *)(0x009a8dc0u + actor * 0x34) = 0;      /* a limit entry of a seat GT's menu does not serve: GT's 00916c7f kept the gauge */
         return;
     }
     action[ACT_ATTACK_ID] = queued + 0x80;
-    *(WORD *)(0x009a8dc0u + actor * 0x34) = 0;
+    if (gt_lo_seat_open(actor))
+        gt_lo_kept(actor, queued);
+    else
+        *(WORD *)(0x009a8dc0u + actor * 0x34) = 0;
     (*(BYTE *)(0x009a8dbcu + actor * 0x34))++;
     if (!(*(const WORD *)0x009ab0ccu & 8))
         ((void (__cdecl *)(int, int, int, int))FN_QUEUE_ACTION)(2, actor, 0x11, 0);
@@ -39469,20 +40613,102 @@ static void load_limits(void)
 
 static BOOL battle_start_install(void);        /* ("New commands": the battle-start call, put in once for whoever needs it) */
 
+/* (other mods' code) From omc_chain_limit_calls, after GT's four calls of 005c8684 are chained: "Limit Command Rework"
+   made to serve characters 12-15 (see "Gameplay Tweaks 1.78's Limit Command Rework" above). Only with the option
+   recognised by all its bytes and gameplay_tweaks_compat = yes, the chains in, the battle-start call in (the views are
+   filled there) and, when the limit table is moved, GT's two reads of it repointed. All five sites compared first, then
+   all written, then read back; a failure puts all five back. `chained`: omc_patch_calls' answer for the four calls. */
+static void gt_lo_install(int chained)
+{
+    DWORD thunk[3] = { (DWORD)gt_lo_divisor_thunk, (DWORD)gt_lo_record_eax_thunk, (DWORD)gt_lo_record_ecx_thunk };
+    struct gt_lo_write w[GT_LO_SITES];
+    DWORD low = 0xffffffffu, high = 0, old_protect;
+    char why[160];
+    int i, k, bad;
+
+    if (!omc_known(OMC_O_LIMITOVERHAUL)) {
+        if (omc_opt_tier[OMC_O_LIMITOVERHAUL] == OMC_KNOWN)
+            log_line("Limit Command Rework (Gameplay Tweaks %s): characters 12-15 NOT served in its menu (gameplay_tweaks_compat = no): its menu reads their limit data from unrelated memory; use their Limit only from a full bar, or turn the option off",
+                     OMC_GT_VERSION);
+        else if (omc_opt_tier[OMC_O_LIMITOVERHAUL] != OMC_NONE)
+            log_line("Limit Command Rework (Gameplay Tweaks, a version this DLL does not know): characters 12-15 are not served in its menu: its menu reads their limit data from unrelated memory");
+        return;
+    }
+    why[0] = 0;
+    if (!chained) {
+        for (i = 0; i < OMC_GT_LO_LIMIT_CALLS_COUNT && !why[0]; i++)
+            if (!command_call_goes_to(omc_gt_lo_limit_calls[i], (const void *)limit_command_hook))
+                wsprintfA(why, "the call at %08lx is not SpellExt's", omc_gt_lo_limit_calls[i]);
+        if (!why[0])
+            wsprintfA(why, "its calls of the limit entry routine are not chained");
+    }
+    if (!why[0] && !battle_start_hooked)
+        wsprintfA(why, "no battle-start hook");
+    if (!why[0] && seat_count < 1)
+        wsprintfA(why, "no seats");
+    if (!why[0] && limit_tables_moved) {
+        DWORD read_at = gt_lo_table_reads(omc_read_memory, ADDR_LIMIT_TABLE, (DWORD)limit_table);
+
+        if (read_at)
+            wsprintfA(why, "the limit table read at %08lx is not SpellExt's", read_at);
+    }
+    if (!why[0] && (bad = gt_lo_plan(omc_read_memory, thunk, w)) >= 0) {
+        static const BYTE none[6];
+        const BYTE *p = omc_read_memory(gt_lo_sites[bad].at, 6);
+
+        p = p ? p : none;
+        wsprintfA(why, "%s at %08lx holds %02x %02x %02x %02x %02x %02x, not Gameplay Tweaks 1.78's", gt_lo_sites[bad].what,
+                  gt_lo_sites[bad].at, p[0], p[1], p[2], p[3], p[4], p[5]);
+    }
+    if (!why[0]) {
+        for (k = 0; k < GT_LO_SEATS; k++) {
+            gt_lo_view_closed(&gt_lo_views[k]);      /* until a battle start fills one: never the stock lists */
+            gt_lo_record_offset[k] = (DWORD)gt_lo_views[k].record - 0x00dbfd8cu;
+            gt_lo_divisor_offset[k] = (DWORD)gt_lo_views[k].divisor - 0x0099ce38u;
+        }
+        for (i = 0; i < GT_LO_SITES; i++) {
+            low = w[i].at < low ? w[i].at : low;
+            high = w[i].at + w[i].length > high ? w[i].at + w[i].length : high;
+        }
+        if (!VirtualProtect((void *)low, high - low, PAGE_EXECUTE_READWRITE, &old_protect))
+            wsprintfA(why, "VirtualProtect error %lu at %08lx", GetLastError(), low);
+    }
+    if (!why[0]) {
+        for (i = 0; i < GT_LO_SITES; i++)
+            copy_bytes((BYTE *)w[i].at, w[i].bytes, w[i].length);
+        for (i = 0, bad = 0; i < GT_LO_SITES; i++)
+            bad |= !bytes_are(w[i].at, w[i].bytes, w[i].length);
+        if (bad) {
+            for (k = 0; k < GT_LO_SITES; k++)
+                copy_bytes((BYTE *)gt_lo_sites[k].at, gt_lo_sites[k].want, gt_lo_sites[k].length);
+            wsprintfA(why, "a written site did not read back: all five put back");
+        }
+        VirtualProtect((void *)low, high - low, old_protect, &old_protect);
+        FlushInstructionCache(GetCurrentProcess(), (void *)low, high - low);
+    }
+    if (why[0]) {
+        log_line("Limit Command Rework (Gameplay Tweaks %s): characters 12-15 NOT served in its menu (%s): its menu reads their limit data from unrelated memory; use their Limit only from a full bar, or turn the option off",
+                 OMC_GT_VERSION, why);
+        return;
+    }
+    gt_lo_served = TRUE;
+    log_line("Limit Command Rework (Gameplay Tweaks %s): characters 12-15 are served in its menu: their limit level, learned limits and gauge costs are SpellExt's (%08lx %08lx %08lx %08lx %08lx written, each compared first and read back); a pick keeps what is left of the gauge, as for the nine",
+             OMC_GT_VERSION, gt_lo_sites[0].at, gt_lo_sites[1].at, gt_lo_sites[2].at, gt_lo_sites[3].at, gt_lo_sites[4].at);
+}
+
 /* (other mods' code) From install_limit_hooks (new characters on): Gameplay Tweaks 1.78's own calls of the game's limit
    routines, which the game's call sites above do not cover. Limit Command Rework calls 005c8684 four times from its
    code cave (the same cdecl (index, n) as the game's sites); In-Battle PHS calls 005cf650 after a swap (009a7d6e).
    Each only when that option is recognised (all its bytes as 1.78 writes them) and gameplay_tweaks_compat = yes. */
 static void omc_chain_limit_calls(void)
 {
-    int t;
+    int t, lo_chained = 0;
 
     if (omc_known(OMC_O_LIMITOVERHAUL) &&
-        omc_patch_calls(omc_gt_lo_limit_calls, OMC_GT_LO_LIMIT_CALLS_COUNT, FN_LIMIT_COMMAND, limit_command_hook, "Limit Command Rework (Gameplay Tweaks)"))
+        (lo_chained = omc_patch_calls(omc_gt_lo_limit_calls, OMC_GT_LO_LIMIT_CALLS_COUNT, FN_LIMIT_COMMAND, limit_command_hook, "Limit Command Rework (Gameplay Tweaks)")))
         log_line("Limit Command Rework (Gameplay Tweaks %s): its %d calls of the limit entry routine (%08lx, %08lx, %08lx, %08lx) are followed: a new character's limit entries answer there as at the game's own calls",
                  OMC_GT_VERSION, OMC_GT_LO_LIMIT_CALLS_COUNT, omc_gt_lo_limit_calls[0], omc_gt_lo_limit_calls[1], omc_gt_lo_limit_calls[2], omc_gt_lo_limit_calls[3]);
-    if (omc_opt_tier[OMC_O_LIMITOVERHAUL] != OMC_NONE)
-        log_line("Limit Command Rework (Gameplay Tweaks): characters 12-15 have no Limit levels in its menu (it reads the nine characters' records by ID only); their Limit command is the game's");
+    gt_lo_install(lo_chained);  /* its menu made to read characters 12-15's own level, learned limits and costs; the line either way */
     t = omc_opt_tier[OMC_O_BATTLEPHS];
     if (omc_known(OMC_O_BATTLEPHS)) {
         static const DWORD site[1] = { OMC_GT_PHS_REBUILD_CALL };
@@ -61524,6 +62750,27 @@ static void enemies_keys_settle(void)
 #define EN_MAP_MAX              256
 #define EN_LOAD_MAX             512
 #define EN_TEMPLATE_AI_SIZE     48
+/* (Junon stage 5b) a formation's waves: [waves N] beside [formation N] (en_waves) */
+#define EN_WAVES_MOST           16          /* waves a [waves N] may name (wave 1 and up; a wave may be `none`) */
+#define EN_WAVE_STAY            0           /* wave_of: a `stay` row, there from the start to the end */
+#define EN_AFTER_DEAD           1           /* `after dead`: every row of the earlier waves is out of the fight */
+#define EN_AFTER_HP             2           /* `after hp R P`: row R's HP is at or below P per cent of its most */
+/* (movement M4) `after attack`: the wave comes when its move is ASKED: by a native effect's `move name=NAME` line (any
+   cast: an enemy's AI, a party member's spell, limit or skill), or by the formation's move_var (the AI writes n) */
+#define EN_AFTER_ATTACK         3           /* (movement M4) `after attack`: the wave comes when its move is asked */
+#define EN_MUSIC_MOST           0x62        /* (movement M4) `music N`: the game's music numbers, 1-98 (get_midi_name 0074a0d0
+                                               names 0-0x62: `cmp 0x62` at 0074a0d3) */
+#define EN_MOVE_NAMES_MOST      16          /* (movement M4) the [move NAME] sections move_var can name: the scene's first 16, in
+                                               file order (move_var = n asks for the n-th) */
+#define EN_MOVE_VAR_WORDS       "20f0, 2100, 2130"   /* (movement M4) the AI global words move_var may name: in the AI's
+                                               global block 009ab0a0 (AI address 2000 + 8 x byte), cleared by the battle's set-up
+                                               (0041cd10 rep stos), named by no instruction of the game (objdump: 009ab0be,
+                                               009ab0c0, 009ab0c6 have no reference) and used by no vanilla AI script (scene.bin,
+                                               KERNEL.BIN: review r1's scan). Not 2040: no instruction writes it, but vanilla AI
+                                               READS it as a target mask (Vincent's Limit forms, 10 scenes). Every other word
+                                               there is the game's (masks, flags, the formation, gil) */
+#define EN_ROW_HIDDEN           0xffffffe6u /* a later wave's row flags (row +0x0c): the game's own hidden rows (scene.bin: 125
+                                               rows, e6 ff ff ff; & 0x1f = 0x06: not drawn, not present, not counted) */
 
 struct en_file {
     char label[64];             /* "geezard/enemy.ini", "generated/ff8_e074.ini": as the compiler names it */
@@ -61567,6 +62814,96 @@ struct en_env {
     BOOL by_next;       /* (more enemies, stage 3) built for a `next` (load_scene_hook came through 004382be, the next
                            formation's set-up 004381d5): a formation of 7-11 rows is refused (its path is not traced) */
     DWORD next_from;    /* the battle that `next` comes from (the line's words) */
+    BOOL waves_on;      /* (Junon stage 5b) the battle's waves can be played (the start-up line "waves: on"): else a
+                           formation with a [waves N] section is refused */
+    BOOL places_on;     /* (movement M1) the party's placement call is chained (the start-up line "surrounded: on"): else a
+                           formation with `party_spots` is refused (a wave's `move` needs only the waves) */
+};
+
+/* (movement M1) places: a formation's party spots and the jump moves its waves make (en_places; PLACES at the battle).
+   stage6_movement/PLAN.md 3.2, 3.6, 3.7 and PLAN_CHECK m1, m4, m6, m8. Arena coordinates; facings in 4096ths of a turn,
+   0 looking along -z (the party's own), 2048 along +z. */
+#define EN_MV_FACE_KEEP         0           /* the actor's home direction as it is */
+#define EN_MV_FACE_ANGLE        1           /* `face D` / `end_face D`: D degrees */
+#define EN_MV_FACE_PARTY        2           /* toward the centre of the party (an enemy's) */
+#define EN_MV_FACE_ENEMIES      3           /* toward the centre of the enemies in the fight (a party member's) */
+#define EN_MV_ROW_KEEP          0           /* a party leg's `row`: each member's own (as Change leaves it) */
+#define EN_MV_ROW_FRONT         1
+#define EN_MV_ROW_BACK          2
+#define EN_MV_BACK_STEP         0x204       /* a back-row member stands this far behind its spot (FUN_0042b4af, along its facing) */
+#define EN_MV_REACH             (32767 - EN_MV_BACK_STEP)   /* a party spot's x and z: the back step stays a short */
+#define EN_MV_GAP               300         /* two places closer than this are refused (GUESS: a stand-in for the models' size words) */
+#define EN_MV_PARTY_SPOTS       6           /* [0-2] the spots of 3 members, [3-4] of 2, [5] of 1 */
+struct en_spot { short x, y, z, face; BYTE face_mode, given; };
+struct en_party_spots {
+    BYTE given;                             /* 1: a [party_spots NAME] is named */
+    char name[EN_NAME_MAX + 1];
+    struct en_spot spot[EN_MV_PARTY_SPOTS]; /* spot[i].given 0: the game's own layout for that many members */
+};
+/* (movement M2) how a leg goes: stage6_movement/PLAN.md 3.3, 3.7 (the walks; the carrier in 3.4) */
+#define EN_MV_HOW_JUMP          0           /* at the target at once (M1's) */
+#define EN_MV_HOW_WALK          1           /* carried along its path by the walk engine (WALKS) */
+#define EN_MV_HOW_FADE          2           /* faded out, placed, faded in */
+#define EN_MV_ANIM_NONE         0           /* the actor's own idle plays while it glides */
+#define EN_MV_ANIM_RUN          1           /* (party) the base idle 0x0d: script 13, the escape run in place (5a) */
+#define EN_MV_ANIM_OWN          2           /* the model's animation N looped, from a lent script */
+#define EN_MV_SHAPE_LINE        0
+#define EN_MV_SHAPE_CURVE       1           /* a centripetal Catmull-Rom through the points */
+#define EN_MV_WFACE_PATH        0           /* along the path (turning at most turn_rate a second) */
+#define EN_MV_WFACE_KEEP        1
+#define EN_MV_WFACE_ANGLE       2
+#define EN_MV_DEAD_FADE         0           /* a knocked-out member fades out, is placed, fades in at the arrival (the default) */
+#define EN_MV_DEAD_CARRY        1           /* ... glides along with the party, lying */
+#define EN_MV_DEAD_STAY         2           /* ... stays where it is (its home not changed) */
+#define EN_MV_VIA_MOST          6           /* the points a path passes through before its target */
+#define EN_MV_SPEED_PARTY       4000        /* units a second (5a's run_speed) */
+#define EN_MV_SPEED_ENEMY       2500        /* GUESS: tuned by eye (PLAN 3.3) */
+#define EN_MV_SPEED_MIN         100
+#define EN_MV_SPEED_MAX         20000
+#define EN_MV_TIME_MOST         20000       /* ms: a leg's walk at most (delay apart) */
+#define EN_MV_DELAY_MOST        10000       /* ms */
+#define EN_MV_EASE_DEFAULT      10          /* per cent at each end (5a's run_ease) */
+#define EN_MV_EASE_MOST         50
+#define EN_MV_TURN_RATE         720         /* degrees a second */
+#define EN_MV_OWN_SLOT          0x1f        /* an enemy's lent script slot for `anim own N` (the last relocated one) */
+#define EN_MV_RUN_SLOT          0x0d        /* a party member's: the escape run's, reached through the base byte */
+#define EN_MV_RUN_OFFSET        2048        /* (run facing) `anim run`'s face_offset when none is given: 180 degrees. Every
+                                               vanilla party model's animation 07 (script 13's) turns its chest round, 180
+                                               (+-4; one model, ry, 162-178) from the model's facing (run_facing/data/run07_trunk.txt,
+                                               MEASURED from battle.lgp's files) */
+struct en_walk {
+    BYTE how, anim, own, shape, wface, vias, ease, foff_given;
+    short wface_angle;                      /* 4096ths (EN_MV_WFACE_ANGLE) */
+    WORD speed, time_ms, delay_ms, turn_rate;
+    short face_off;                         /* (run facing) `face_offset D` as 4096ths (foff_given 1) */
+    short via[EN_MV_VIA_MOST][3];           /* the points before the target (arena coordinates; the party's: its centre) */
+};
+struct en_move {
+    BYTE on;                                /* 1: the wave makes this move when it comes */
+    char name[EN_NAME_MAX + 1];
+    BYTE party, party_row;                  /* a party leg (to party_to.spot[]), its EN_MV_ROW_* */
+    struct en_party_spots party_to;
+    WORD legs, row_set, cover_set;          /* bit i: row i + 1 has a leg; ... sets the row byte; ... sets the cover mask */
+    struct en_spot row[EN_ROWS_MOST];       /* each leg's place and facing */
+    BYTE row_byte[EN_ROWS_MOST];
+    WORD cover[EN_ROWS_MOST];
+    /* (movement M2) */
+    BYTE walks;                             /* 1: a leg walks or fades: the move needs its carrier (PLAN 3.4) */
+    BYTE dead;                              /* EN_MV_DEAD_*: the party's knocked-out members */
+    signed char mover;                      /* `mover = R`: the row that carries it first (R - 1); -1 by the rule */
+    WORD carrier;                           /* the scene attack that carries it (its ID); 0 none */
+    WORD carrier_rows;                      /* bit i: row i + 1's type lists the carrier (en_places) */
+    struct en_walk party_walk;
+    struct en_walk walk[EN_ROWS_MOST];
+    /* (movement M3) frames and cameras (stage6_movement/PLAN.md 3.5, 11 M1) */
+    BYTE follow;                            /* camera = follow: the view carried onto the walk by its progress */
+    BYTE carry;                             /* frame = carry: the stage carries the walkers' common motion, the fight stays */
+    BYTE area;                              /* area = NAME: the move ends in that frame (the legs' targets are in it) */
+    BYTE area_section;                      /* [area NAME]'s section = N (stage.ini's anchor N, found at run time); 0: offset */
+    short area_offset[3];                   /* [area NAME]'s offset = X, Y, Z: arena coordinates of the frame the move starts in */
+    short area_turn;                        /* [area NAME]'s turn, 4096ths (-2048 .. 2048): a facing's sense */
+    char area_name[EN_NAME_MAX + 1];
+    BYTE music;                             /* (movement M4) `music = N` (1-98): the battle's music changes as the move starts; 0 none */
 };
 
 struct en_result {
@@ -61598,6 +62935,22 @@ struct en_result {
     BYTE extra_rows[4][EN_ROWS_MOST - 6][16];   /* ... those rows, as the image's are; beside the image, never in it (a 7th
                                    row in the image would be the next formation's first; formation 3's, the enemy records):
                                    enemies_overwrite writes them after the six (battle_limits_scene_rows) */
+    /* (Junon stage 5b) the formation's [waves N], beside the image (the rows of waves 2 and up carry the game's hidden row
+       flags in the image itself: en_waves) */
+    BYTE waves[4];              /* 0: no [waves N]; else its waves, 1-EN_WAVES_MOST */
+    BYTE wave_rows[4];          /* ... the formation's rows (1-11) */
+    BYTE wave_of[4][EN_ROWS_MOST];              /* each row's wave (1-), or EN_WAVE_STAY */
+    BYTE wave_after[4][EN_WAVES_MOST + 1];      /* wave w's trigger (w 2-): EN_AFTER_DEAD or EN_AFTER_HP; 0 for wave 1 */
+    BYTE wave_hp_row[4][EN_WAVES_MOST + 1];     /* `after hp R P`: R - 1 (the row, 0-10) */
+    BYTE wave_hp_percent[4][EN_WAVES_MOST + 1]; /* ... P, 1-99 */
+    BYTE wave_retire[4][EN_WAVES_MOST + 1];     /* (movement M4) 1: `retire fade`: the earlier waves' living rows leave the fight */
+    BYTE wave_music[4][EN_WAVES_MOST + 1];      /* (movement M4) `music N` (1-98): the battle's music as the wave comes; 0 none */
+    WORD move_var[4];                           /* (movement M4) [waves N]'s move_var: an AI global word (EN_MOVE_VAR_WORDS); 0 none */
+    /* (movement M1) the formation's `party_spots` (where the party stands at its placement) and each wave's `move` */
+    struct en_party_spots party_start[4];
+    struct en_move wave_move[4][EN_WAVES_MOST + 1];
+    int move_names;                             /* (movement M4) the scene's [move NAME] sections in file order (all of them) */
+    char move_name[EN_MOVE_NAMES_MOST][EN_NAME_MAX + 1];    /* ... the first EN_MOVE_NAMES_MOST, lower case: move_var n = the n-th */
     /* (more types, stage 2a) beside the image, under more_enemies = on only; enemies_overwrite hands them to the moved tables */
     int extra_types;            /* types 4-11 (0-8): their model IDs and 0xb8 records (battle_limits_scene_types) */
     WORD extra_ids[EN_TYPES_MOST - EN_TYPES_GAME];
@@ -61649,9 +63002,9 @@ static const char *const en_scene_attack_keys[18] = {
     "mp", "formula", "effect", "impact", "sound", "effect_all", "camera_multi",
 };
 static const char *const en_kernel_attack_keys[6] = { "id", "script", "camera", "effect", "effect_all", "camera_multi" };
-static const char *const en_formation_keys[13] = { "stage", "camera", "rows", "kind", "escape_counter", "flags", "next",
+static const char *const en_formation_keys[14] = { "stage", "camera", "rows", "kind", "escape_counter", "flags", "next",
                                                     "party_radius", "party_front", "far_plane", "stage_model", "camera_records",
-                                                    "stage_section" };
+                                                    "stage_section", "party_spots" };   /* (movement M1) party_spots */
 #define EN_JOINED_ELEMENTS      "fire ice bolt earth poison gravity water wind holy restorative cut hit punch shoot shout hidden"
 #define EN_JOINED_STATUSES      "death near_death sleep poison sadness fury confusion silence haste slow stop frog small slow_numb petrify regen barrier mbarrier reflect dual shield death_sentence manipulate berserk peerless paralysis darkness dual_drain death_force resist lucky_girl imprisoned"
 #define EN_JOINED_RATES         "death double weak half nullify immune absorb fullcure"
@@ -61661,7 +63014,7 @@ static const char *const en_formation_keys[13] = { "stage", "camera", "rows", "k
 #define EN_SORTED_KERNEL_KEYS   "camera camera_multi effect effect_all id script"
 #define EN_NATIVE_BASE          0x94        /* stage 6a: a scene attack's effect byte under a SpellExt effect: the game's enemy
                                                effect 94, magic effect 02's routine 005d4788 (no file; it shows the hit) */
-#define EN_SORTED_FORMATION_KEYS "camera camera_records escape_counter far_plane flags kind next party_front party_radius rows stage stage_model stage_section"
+#define EN_SORTED_FORMATION_KEYS "camera camera_records escape_counter far_plane flags kind next party_front party_radius party_spots rows stage stage_model stage_section"
 /* (far plane) a formation's `far_plane`: the distance from the eye past which the battle draws nothing. The game's
    battle_enter (0041b3a1) writes 64000; the key raises it for that battle (far_apply). Not in the scene image (no
    scene.bin byte), like party_radius. */
@@ -63051,6 +64404,1955 @@ static int en_rows_use(const char *rows, int listed, BYTE *used)
     }
 }
 
+/* (Junon stage 5b) A row list of a [waves N] line (`part`: `none`, or row numbers 1-`rows`, white space or commas between)
+   into group `group` (EN_WAVE_STAY or the wave): each row in one group only. */
+static BOOL en_wave_rows(const char *part, const char *where, const char *label, int rows, int group, BYTE *group_of)
+{
+    const char *start[EN_ROWS_MOST + 1];
+    int length[EN_ROWS_MOST + 1], count = en_split(part, TRUE, start, length, EN_ROWS_MOST + 1), i;
+    long long n;
+
+    if (count == 1 && length[0] == 4 && en_cmp_n("none", start[0], 4) == 0)
+        return TRUE;
+    if (count < 1)
+        return en_fail("%.320s: %.320s names no row (row numbers 1-%d, or none)", where, label, rows);
+    if (count > rows)
+        return en_fail("%.320s: %.320s names %d rows, and the formation has %d", where, label, count, rows);
+    for (i = 0; i < count; i++) {
+        char word[24];
+
+        en_copy(word, sizeof word, start[i], length[i] < 23 ? length[i] : 23);
+        if (length[i] > 22)
+            return en_fail("%.320s: %.320s: \"%.320s...\" is not a row number (1-%d)", where, label, word, rows);
+        if (!en_number(word, where, 1, rows, &n))
+            return FALSE;
+        if (group_of[n - 1] != 0xff) {
+            char other[16];
+
+            if (group_of[n - 1] == EN_WAVE_STAY)
+                wsprintfA(other, "stay");
+            else
+                wsprintfA(other, "wave %d", group_of[n - 1]);
+            return en_fail("%.320s: row %d is in %.320s and in %s: a row is in one wave, or in stay", where, (int)n, label, other);
+        }
+        group_of[n - 1] = (BYTE)group;
+    }
+    return TRUE;
+}
+
+/* ---- (movement M1) places: [spots N], [party_spots NAME], [move NAME] with jump legs, the formation key party_spots and
+   a wave's `move NAME` (stage6_movement/PLAN.md 3.2, 3.6, 3.7; PLAN_CHECK m1, m4, m6, m8) ----
+     [spots N]            N 0-3, formation N's named places:  NAME = X, Y, Z [| face D]
+     [party_spots NAME]   3 = P | P | P,  2 = P | P,  1 = P  (P = X, Y, Z; slots in order, as the game lays them out; a
+                          count not given: the game's own layout for that many members),  face = keep | enemies | D
+     [move NAME]          party = PARTY_SPOTS [| jump] [| row keep|front|back] [| end_face keep|enemies|D]
+                          row R = to X, Y, Z | to SPOT [| jump] [| end_face keep|party|D] [| row N] [| cover BITS]
+   A move of jumps is made in one step when the wave that names it comes. (movement M2) A move with a walk or fade leg is
+   carried by an action (carrier = ID, a scene attack: en_mv_move's comment) and walked by WALKS. (movement M3) A move may
+   say camera = follow, frame = carry and area = NAME ([area NAME]: section = N or offset = X, Y, Z, turn = D; FRAMES in
+   WALKS). Refused, with file and line: an unknown spot, party_spots, area or move; a row past the formation's rows or named twice;
+   a place outside the shorts (a party spot within EN_MV_REACH: its back-row step stays a short, m6); two places of one
+   party layout, two enemy homes, or a party spot and an enemy home, closer than EN_MV_GAP at the start or after any
+   wave's move (two homes equal would also be taken as one place by 005c133f / 005c1a05); in any battle kind but 0, a
+   facing other than keep, 0 or 180 degrees (m4: e5, fc, b4 and 0042d227 turn actors back to 0 / 0x800 there); `row
+   front|back` in kinds 3 and up (Change's own rule, FUN_005c7f60); in a `surrounded` formation, party_spots and party
+   legs (its ring puts the party back at a `next`, check M4 and m8), and an enemy leg's end_face, row or cover (the ring
+   turns each enemy to its place and keeps its own rows). Not checked here: the finger rule (the scene tool's, offline). */
+#define EN_MV_PARTS             12
+#define EN_MV_PART              160
+static const struct en_key *en_mv_wave_key[4][EN_WAVES_MOST + 1];  /* the [waves N] line that names wave w's move */
+static char en_mv_leg_part[EN_MV_PARTS][EN_MV_PART], en_mv_spot_part[EN_MV_PARTS][EN_MV_PART];
+
+/* ==== (movement M3) FRAMES PURE BEGIN  (no Win32 call, no game address: tested natively, stage6_movement/m3/test) ====
+   The arena's frame (stage6_movement/PLAN.md 3.5, 11 M1; PLAN_CHECK m6, m7). Angles are in 4096ths of a turn, a facing's
+   unit, and a turn by `a` turns a point as a facing of `a` turns a model: R(a)(x, z) = (x cos a + z sin a, -x sin a +
+   z cos a), y kept, so a facing f (looking along (-sin f, -cos f)) becomes f + a (READ FROM CODE: the game's
+   gfx_matrix_rotate_y_0067be71 puts cos at [0] and [10], -sin at [2], sin at [8], and 006611fb + 0066cdd6 apply a
+   matrix as x' = x m0 + y m4 + z m8, z' = x m2 + y m6 + z m10; a model's facing goes through the same y rotation).
+   Integers only (the DLL has no 64-bit division): the sine is a series in q30.
+   - An AREA is a frame (T, Y): the arena's new origin T (in the coordinates of the arena the move starts in) and its
+     turn Y. Leaving it in one step (the RECENTRE) maps every actor p -> R(-Y)(p - T) and every facing f -> f - Y, and
+     the stage frame (O, th) (the stage point under the arena's origin, the stage's turn) -> (O + R(th) T, th + Y).
+   - The FOLLOW transform F of a walk into an area, applied to the camera's eye and point (never to the world): with e
+     the move's eased progress (q16), c0 / cp / c1 the walkers' centre at the start / now / at the arrival,
+     F(x) = cp + R(e Y)(x - c0) + e E,  E = T + R(Y) c0 - c1: nothing at the start, exactly x -> R(Y) x + T at the arrival
+     (`full`), turning about the walkers. The recentre then maps the world by the inverse of that last F and drops F in
+     the same step, so the picture does not change (by construction).
+   - CARRY applies the inverse of the same F to the world (actors and stage) every frame instead, and leaves the camera
+     alone: the same picture, with the fight kept at the origin all along. */
+#define MF_TURN_Q16             (4096LL << 16)  /* a whole turn: angles are q16 of 4096ths here */
+#define MF_HALF_Q30             (1LL << 29)
+#define MF_Q16(v)               ((long long)(v) * 65536)   /* 4096ths as q16 (a multiply: a negative shifted left is undefined) */
+
+struct mf_xf {
+    int c0[3], cp[3], ev[3];                /* the walkers' centre at the start and now; E */
+    int t[3];                               /* T */
+    int e;                                  /* the eased progress, q16 (0 .. 65536) */
+    int ty;                                 /* Y, 4096ths */
+    int full;                               /* 1: exactly x -> R(Y) x + T (the arrival snapped every walker) */
+};
+
+/* sin and cos of `a` (q16 of 4096ths), q30 (within 2 of the exact value, rounded) */
+static void mf_sincos(long long a, int *s, int *c)
+{
+    static const int inv_s[6] = { 178956971, 53687091, 25565282, 14913081, 9761289, 6882960 };  /* q30: 1/6 1/20 1/42 1/72 1/110 1/156 */
+    static const int inv_c[6] = { 536870912, 89478485, 35791394, 19173961, 11930465, 8134408 };  /* q30: 1/2 1/12 1/30 1/56 1/90 1/132 */
+    long long t = a % MF_TURN_Q16, x, x2, term_s, term_c, sum_s, sum_c;
+    int oct, k, ss, cc, swap, neg_s, neg_c;
+
+    if (t < 0)
+        t += MF_TURN_Q16;
+    oct = (int)(t >> 25);                   /* (a turn is 2^28: eight octants of 2^25) */
+    t &= (1LL << 25) - 1;
+    if (oct & 1)
+        t = (1LL << 25) - t;
+    x = (t * 843314857LL + (1LL << 24)) >> 25;  /* radians q30 (pi / 4 = 843314857 / 2^30) */
+    x2 = (x * x + MF_HALF_Q30) >> 30;
+    term_s = sum_s = x;
+    term_c = sum_c = 1LL << 30;
+    for (k = 0; k < 6; k++) {
+        term_s = -(((((term_s * x2 + MF_HALF_Q30) >> 30) * inv_s[k]) + MF_HALF_Q30) >> 30);
+        term_c = -(((((term_c * x2 + MF_HALF_Q30) >> 30) * inv_c[k]) + MF_HALF_Q30) >> 30);
+        sum_s += term_s;
+        sum_c += term_c;
+    }
+    swap = oct == 1 || oct == 2 || oct == 5 || oct == 6;
+    neg_s = oct >= 4;
+    neg_c = oct >= 2 && oct <= 5;
+    ss = (int)(swap ? sum_c : sum_s);
+    cc = (int)(swap ? sum_s : sum_c);
+    *s = neg_s ? -ss : ss;
+    *c = neg_c ? -cc : cc;
+}
+
+/* v's x and z turned by `a` (q16 of 4096ths) into out (rounded; y kept). */
+static void mf_rot(const int *v, long long a, int *out)
+{
+    int s, c, y = v[1];
+    long long x = v[0], z = v[2];
+
+    mf_sincos(a, &s, &c);
+    out[0] = (int)((x * c + z * s + MF_HALF_Q30) >> 30);
+    out[1] = y;
+    out[2] = (int)((z * c - x * s + MF_HALF_Q30) >> 30);
+}
+
+/* A degree count (-360 .. 360) as 4096ths, rounded (a facing's rule, en_mv_face, kept signed). */
+static int mf_degrees(int d)
+{
+    return d >= 0 ? (d * 4096 + 180) / 360 : -((-d * 4096 + 180) / 360);
+}
+
+/* E of a walk into the frame (T, Y) whose walkers' centre goes from c0 to c1. */
+static void mf_e_vector(const int *t, int ty, const int *c0, const int *c1, int *ev)
+{
+    int r[3], i;
+
+    mf_rot(c0, MF_Q16(ty), r);
+    for (i = 0; i < 3; i++)
+        ev[i] = t[i] + r[i] - c1[i];
+}
+
+/* F(x) (see the block's head). */
+static void mf_apply(const struct mf_xf *f, const int *x, int *out)
+{
+    int d[3], r[3], i;
+
+    if (f->full) {
+        mf_rot(x, MF_Q16(f->ty), r);
+        for (i = 0; i < 3; i++)
+            out[i] = r[i] + f->t[i];
+        return;
+    }
+    for (i = 0; i < 3; i++)
+        d[i] = x[i] - f->c0[i];
+    mf_rot(d, (long long)f->e * f->ty, r);
+    for (i = 0; i < 3; i++)
+        out[i] = f->cp[i] + r[i] + (int)(((long long)f->e * f->ev[i] + 32768) >> 16);
+}
+
+/* The inverse of F: the point of the world that F carries to w. */
+static void mf_invert(const struct mf_xf *f, const int *w, int *out)
+{
+    int d[3], r[3], i;
+
+    if (f->full) {
+        for (i = 0; i < 3; i++)
+            d[i] = w[i] - f->t[i];
+        mf_rot(d, -(MF_Q16(f->ty)), out);
+        return;
+    }
+    for (i = 0; i < 3; i++)
+        d[i] = w[i] - f->cp[i] - (int)(((long long)f->e * f->ev[i] + 32768) >> 16);
+    mf_rot(d, -((long long)f->e * f->ty), r);
+    for (i = 0; i < 3; i++)
+        out[i] = r[i] + f->c0[i];
+}
+
+/* The facing that F's inverse carries a facing to (- e Y, rounded). */
+static int mf_face_invert(const struct mf_xf *f, int dir)
+{
+    return dir - (f->full ? f->ty : (int)(((long long)f->e * f->ty + 32768) >> 16));
+}
+
+static int mf_abs(int v)
+{
+    return v < 0 ? -v : v;
+}
+
+static int mf_count(unsigned bits)
+{
+    int n = 0;
+
+    for (; bits; bits &= bits - 1)
+        n++;
+    return n;
+}
+
+/* A value kept within the shorts (+-32767): *clamped counts the ones that were not. */
+static int mf_short(long long v, int *clamped)
+{
+    if (v > 32767 || v < -32767) {
+        ++*clamped;
+        return v > 0 ? 32767 : -32767;
+    }
+    return (int)v;
+}
+
+/* An angle (q16 of 4096ths) within one turn, 0 .. 2^28 - 1. */
+static int mf_turn_reduce(long long a)
+{
+    a %= MF_TURN_Q16;
+    return (int)(a < 0 ? a + MF_TURN_Q16 : a);
+}
+
+/* The stage frame after a recentre out of (T, Y): o' = o + R(th) T, th' = th + Y (th q16 of 4096ths, Y 4096ths). */
+static void mf_stage_next(const int *o, int th, const int *t, int ty, int *o_out, int *th_out)
+{
+    int r[3], i;
+
+    mf_rot(t, th, r);
+    for (i = 0; i < 3; i++)
+        o_out[i] = o[i] + r[i];
+    *th_out = mf_turn_reduce((long long)th + (MF_Q16(ty)));
+}
+
+/* A turn's cos and sin as a stage slot's matrix holds them (4096 = 1, rounded): the angle q16 of 4096ths. */
+static void mf_stage_q(long long a, int *cq, int *sq)
+{
+    int s, c;
+
+    mf_sincos(a, &s, &c);
+    *cq = (int)(((long long)c * 4096 + (1LL << 29)) >> 30);
+    *sq = (int)(((long long)s * 4096 + (1LL << 29)) >> 30);
+}
+
+/* The stage slot's translation for a stage turned by the game's own matrix (cq, sq: its cos and sin, 4096 = 1, as the
+   game rounded them into the slot): the stage point p drawn at the arena point a: t = a - Rq p. */
+static void mf_stage_t(int cq, int sq, const int *p, const int *a, long long *t)
+{
+    long long x = p[0], z = p[2];
+
+    t[0] = a[0] - ((x * cq + z * sq + 2048) >> 12);
+    t[1] = (long long)a[1] - p[1];
+    t[2] = a[2] - ((z * cq - x * sq + 2048) >> 12);
+}
+/* ==== FRAMES PURE END ==== */
+
+/* (movement M2) PATHS (stage6_movement/PLAN.md 3.3): a leg's path, sampled once by arc length, shared by the builder's
+   checks (en_places) and the walk engine (WALKS), so both see the same points. Integers only (the DLL has no 64-bit
+   division): a straight line between the points, or a centripetal Catmull-Rom through them (knot steps sqrt of each
+   chord, tangents by the Barry-Goldman form, the ends extended by mirroring), EN_MV_SEG_SAMPLES samples a segment; y
+   is carried along like x and z. Every point is passed exactly (sample 0 of each segment, and the last). */
+#define EN_MV_SEG_SAMPLES       32
+#define EN_MV_POINTS_MOST       (EN_MV_VIA_MOST + 2)
+#define EN_MV_SAMPLES_MOST      ((EN_MV_POINTS_MOST - 1) * EN_MV_SEG_SAMPLES + 1)
+struct en_mv_path {
+    int count;                              /* samples, 1 .. EN_MV_SAMPLES_MOST */
+    int length;                             /* units, along the samples */
+    short pt[EN_MV_SAMPLES_MOST][3];
+    int cum[EN_MV_SAMPLES_MOST];            /* the length up to each sample */
+};
+
+/* floor(sqrt(n)), bit by bit */
+static unsigned en_mv_isqrt(unsigned long long n)
+{
+    unsigned long long r = 0, bit = 1ull << 62;
+
+    while (bit > n)
+        bit >>= 2;
+    while (bit) {
+        if (n >= r + bit) {
+            n -= r + bit;
+            r = (r >> 1) + bit;
+        } else
+            r >>= 1;
+        bit >>= 2;
+    }
+    return (unsigned)r;
+}
+
+/* The centripetal knot step from a to b: 16 x sqrt(|b - a|), at least 1. */
+static int en_mv_knot(const int *a, const int *b)
+{
+    unsigned long long d2 = 0;
+    int i, k;
+
+    for (i = 0; i < 3; i++) {
+        long long d = (long long)b[i] - a[i];
+
+        d2 += (unsigned long long)(d * d);
+    }
+    k = (int)en_mv_isqrt((unsigned long long)en_mv_isqrt(d2) << 8);
+    return k > 0 ? k : 1;
+}
+
+static int en_mv_short_of(long long v, int *outside)
+{
+    if (v > 32767 || v < -32767) {
+        ++*outside;
+        return v > 0 ? 32767 : -32767;
+    }
+    return (int)v;
+}
+
+/* p[0 .. n-1] (n 1 .. EN_MV_POINTS_MOST) sampled into *out: straight from point to point, or (curve) a centripetal
+   Catmull-Rom through them. The sample coordinates that left the shorts (each put at the nearest short). */
+static int en_mv_path_build(const int (*p)[3], int n, int curve, struct en_mv_path *out)
+{
+    int s, k, a, i = 0, outside = 0;
+
+    if (n < 1)
+        n = 1;
+    if (n > EN_MV_POINTS_MOST)
+        n = EN_MV_POINTS_MOST;
+    for (s = 0; s < n - 1; s++) {
+        const int *p1 = p[s], *p2 = p[s + 1];
+        int q0[3], q3[3], m1[3], m2[3], d0 = 1, d1 = 1, d2 = 1;
+
+        for (a = 0; a < 3; a++) {
+            q0[a] = s > 0 ? p[s - 1][a] : 2 * p1[a] - p2[a];
+            q3[a] = s + 2 < n ? p[s + 2][a] : 2 * p2[a] - p1[a];
+        }
+        if (curve) {
+            d0 = en_mv_knot(q0, p1);
+            d1 = en_mv_knot(p1, p2);
+            d2 = en_mv_knot(p2, q3);
+            for (a = 0; a < 3; a++) {
+                /* (each product within 131068 x 5390: an int) */
+                m1[a] = (p1[a] - q0[a]) * d1 / d0 - (p2[a] - q0[a]) * d1 / (d0 + d1) + (p2[a] - p1[a]);
+                m2[a] = (p2[a] - p1[a]) - (q3[a] - p1[a]) * d1 / (d1 + d2) + (q3[a] - p2[a]) * d1 / d2;
+            }
+        }
+        for (k = 0; k < EN_MV_SEG_SAMPLES; k++) {
+            long long t = (long long)k * (65536 / EN_MV_SEG_SAMPLES), t2 = (t * t) >> 16, t3 = (t2 * t) >> 16;
+
+            for (a = 0; a < 3; a++) {
+                long long v;
+
+                if (curve)
+                    v = ((2 * t3 - 3 * t2 + 65536) * p1[a] + (t3 - 2 * t2 + t) * m1[a] + (-2 * t3 + 3 * t2) * p2[a] +
+                         (t3 - t2) * m2[a] + 32768) >> 16;
+                else
+                    v = p1[a] + (p2[a] - p1[a]) * k / EN_MV_SEG_SAMPLES;
+                out->pt[i][a] = (short)en_mv_short_of(v, &outside);
+            }
+            i++;
+        }
+    }
+    for (a = 0; a < 3; a++)
+        out->pt[i][a] = (short)en_mv_short_of(p[n - 1][a], &outside);
+    out->count = i + 1;
+    out->cum[0] = 0;
+    for (k = 1; k < out->count; k++) {
+        unsigned long long d2 = 0;
+
+        for (a = 0; a < 3; a++) {
+            long long d = (long long)out->pt[k][a] - out->pt[k - 1][a];
+
+            d2 += (unsigned long long)(d * d);
+        }
+        out->cum[k] = out->cum[k - 1] + (int)en_mv_isqrt(d2);
+    }
+    out->length = out->cum[out->count - 1];
+    return outside;
+}
+
+/* The place at length s along the path (*hint: the sample to search from, kept for the next call); the sample whose
+   step holds it, for its heading. */
+static int en_mv_path_at(const struct en_mv_path *path, int s, int *hint, int out[3])
+{
+    int i = *hint, a, step, f;
+
+    if (path->count < 2 || s <= 0) {
+        for (a = 0; a < 3; a++)
+            out[a] = path->pt[0][a];
+        *hint = 0;
+        return 0;
+    }
+    if (s >= path->length) {
+        for (a = 0; a < 3; a++)
+            out[a] = path->pt[path->count - 1][a];
+        *hint = path->count - 2;
+        return path->count - 2;
+    }
+    if (i < 0 || i > path->count - 2 || path->cum[i] > s)
+        i = 0;
+    while (i < path->count - 2 && path->cum[i + 1] <= s)
+        i++;
+    step = path->cum[i + 1] - path->cum[i];
+    f = s - path->cum[i];
+    for (a = 0; a < 3; a++)
+        out[a] = path->pt[i][a] + (step > 0 ? (path->pt[i + 1][a] - path->pt[i][a]) * f / step : 0);
+    *hint = i;
+    return i;
+}
+
+/* The facing (4096ths) that looks along (dx, dz), by en_sur_facing's rule (the facing (-sin f, -cos f) ahead and nearest
+   the line), found coarse then fine: 0 for (0, 0). */
+static int en_mv_heading(int dx, int dz)
+{
+    long long best_cross = -1;
+    int f, g, best = 0, coarse;
+
+    if (!dx && !dz)
+        return 0;
+    for (f = 0; f < 4096; f += 64) {
+        long long s = en_sur_sin4096(f), c = en_sur_sin4096(f + 1024), ahead = -((long long)dx * s + (long long)dz * c);
+        long long cross = (long long)dx * c - (long long)dz * s;
+
+        if (cross < 0)
+            cross = -cross;
+        if (ahead > 0 && (best_cross < 0 || cross < best_cross)) {
+            best_cross = cross;
+            best = f;
+        }
+    }
+    coarse = best;
+    best_cross = -1;
+    for (g = coarse - 64; g <= coarse + 64; g++) {
+        int h = g & 0xfff;
+        long long s = en_sur_sin4096(h), c = en_sur_sin4096(h + 1024), ahead = -((long long)dx * s + (long long)dz * c);
+        long long cross = (long long)dx * c - (long long)dz * s;
+
+        if (cross < 0)
+            cross = -cross;
+        if (ahead > 0 && (best_cross < 0 || cross < best_cross || (cross == best_cross && h < best))) {
+            best_cross = cross;
+            best = h;
+        }
+    }
+    return best;
+}
+
+/* The heading of the path at sample i (its first step of non-zero length from there; the last one's at the end); -1 when
+   the whole path is one point. */
+static int en_mv_path_heading(const struct en_mv_path *path, int i)
+{
+    int j;
+
+    if (i < 0)
+        i = 0;
+    for (j = i; j < path->count - 1; j++)
+        if (path->pt[j + 1][0] != path->pt[j][0] || path->pt[j + 1][2] != path->pt[j][2])
+            return en_mv_heading(path->pt[j + 1][0] - path->pt[j][0], path->pt[j + 1][2] - path->pt[j][2]);
+    for (j = i; j > 0; j--)
+        if (path->pt[j][0] != path->pt[j - 1][0] || path->pt[j][2] != path->pt[j - 1][2])
+            return en_mv_heading(path->pt[j][0] - path->pt[j - 1][0], path->pt[j][2] - path->pt[j - 1][2]);
+    return -1;
+}
+
+/* A facing `cur` (any integer: the engine's sine takes it) turned toward the facing `target` by at most `step` (4096ths),
+   the shorter way. */
+static int en_mv_turn_toward(int cur, int target, int step)
+{
+    int d = (((target - cur) % 4096) + 4096 + 2048) % 4096 - 2048;
+
+    if (step < 0)
+        step = 0;
+    return d > step ? cur + step : d < -step ? cur - step : cur + d;
+}
+
+/* a * b / c in 32 bits unsigned, the product in 64 (shift and subtract: no library division); 0xffffffff past it */
+static unsigned en_mv_muldiv(unsigned a, unsigned b, unsigned c)
+{
+    unsigned long long n = (unsigned long long)a * b, r = 0, q = 0;
+    int i;
+
+    if (!c)
+        return 0xffffffffu;
+    for (i = 63; i >= 0; i--) {
+        r = (r << 1) | ((n >> i) & 1);
+        if (r >= c) {
+            r -= c;
+            q |= 1ull << i;
+        }
+    }
+    return q > 0xffffffffull ? 0xffffffffu : (unsigned)q;
+}
+
+/* The way gone at time t (q16 both), `ease` per cent of the time speeding up evenly and as much slowing down: 5a's
+   stage_run_ease, here for the builder and the engine alike. */
+static int en_mv_ease(int t, int ease)
+{
+    unsigned e = en_mv_muldiv((unsigned)(ease < 0 ? 0 : ease > EN_MV_EASE_MOST ? EN_MV_EASE_MOST : ease), 65536u, 100u), u, a;
+    int back = 0;
+
+    if (t <= 0)
+        return 0;
+    if (t >= 65536)
+        return 65536;
+    if (!e)
+        return t;
+    u = (unsigned)t;
+    if (u > 65536u - e) {
+        u = 65536u - u;
+        back = 1;
+    }
+    if (u < e) {
+        a = en_mv_muldiv(u, u, 2 * e);
+        a = en_mv_muldiv(a, 65536u, 65536u - e);
+        return back ? 65536 - (int)a : (int)a;
+    }
+    a = en_mv_muldiv(u - e / 2, 65536u, 65536u - e);
+    return back ? 65536 - (int)a : (int)a;
+}
+
+/* A walk's time in ms over a path of `length` units: its `time`, else length / speed (the side's default speed when none
+   was given); at least 1. */
+static int en_mv_walk_ms(const struct en_walk *w, int length, BOOL party)
+{
+    unsigned speed = w->speed ? w->speed : party ? EN_MV_SPEED_PARTY : EN_MV_SPEED_ENEMY, ms;
+
+    if (w->time_ms)
+        return w->time_ms;
+    ms = en_mv_muldiv((unsigned)(length > 0 ? length : 0), 1000u, speed);
+    return ms < 1 ? 1 : ms > 0x7fffffffu ? 0x7fffffff : (int)ms;
+}
+
+/* The way gone (units) along a path of `length` at `t_ms` into the move, for a walk of `delay_ms` then `ms`. */
+static int en_mv_walk_at(const struct en_walk *w, int length, int ms, int t_ms)
+{
+    int u = t_ms - w->delay_ms;
+
+    if (u <= 0)
+        return 0;
+    if (u >= ms)
+        return length;
+    return (int)en_mv_muldiv((unsigned)en_mv_ease((int)en_mv_muldiv((unsigned)u, 65536u, (unsigned)ms), w->ease), (unsigned)length, 65536u);
+}
+
+/* A party member's path points: from `start` through the walk's points (the party's centre there, the member keeping its
+   place in the party, which goes over from its start place to its end place along the way) to `end`. `cs` / `ce`: the
+   party's centre at the start and at the end. The count (2 + vias). */
+static int en_mv_party_points(const struct en_walk *w, const int *start, const int *end, const int *cs, const int *ce, int (*p)[3])
+{
+    int i, a, n = w->vias;
+
+    for (a = 0; a < 3; a++) {
+        p[0][a] = start[a];
+        p[n + 1][a] = end[a];
+    }
+    for (i = 0; i < n; i++)
+        for (a = 0; a < 3; a++) {
+            int os = start[a] - cs[a], oe = end[a] - ce[a];
+
+            p[i + 1][a] = w->via[i][a] + os + (oe - os) * (i + 1) / (n + 1);
+        }
+    return n + 2;
+}
+
+/* An enemy's path points: from `start` through the walk's points to `end`. The count. */
+static int en_mv_row_points(const struct en_walk *w, const int *start, const int *end, int (*p)[3])
+{
+    int i, a, n = w->vias;
+
+    for (a = 0; a < 3; a++) {
+        p[0][a] = start[a];
+        p[n + 1][a] = end[a];
+    }
+    for (i = 0; i < n; i++)
+        for (a = 0; a < 3; a++)
+            p[i + 1][a] = w->via[i][a];
+    return n + 2;
+}
+
+/* `v` split at | into part[] (each trimmed): their count, or -1 and the problem. */
+static int en_mv_parts(const char *v, const char *where, char (*part)[EN_MV_PART])
+{
+    int n = 0;
+
+    for (;;) {
+        const char *e = v, *b = v;
+        int length;
+
+        while (*e && *e != '|')
+            e++;
+        while (b < e && en_space(*b))
+            b++;
+        length = (int)(e - b);
+        while (length > 0 && en_space(b[length - 1]))
+            length--;
+        if (n >= EN_MV_PARTS) {
+            en_fail("%.320s: more than %d parts between |", where, EN_MV_PARTS);
+            return -1;
+        }
+        if (length >= EN_MV_PART) {
+            en_fail("%.320s: a part of more than %d characters between two |", where, EN_MV_PART - 1);
+            return -1;
+        }
+        en_copy(part[n], EN_MV_PART, b, length);
+        n++;
+        if (!*e)
+            return n;
+        v = e + 1;
+    }
+}
+
+/* A part's first word (lower case, into word) and the rest of it, trimmed (*rest). */
+static void en_mv_word(const char *part, char *word, int capacity, const char **rest)
+{
+    int i = 0;
+
+    while (*part && !en_space(*part)) {
+        if (i < capacity - 1)
+            word[i++] = en_lower(*part);
+        part++;
+    }
+    word[i] = 0;
+    while (*part && en_space(*part))
+        part++;
+    *rest = part;
+}
+
+/* "X, Y, Z" (commas or spaces) into p: x and z within -reach..reach, y a short. */
+static BOOL en_mv_point(const char *text, const char *where, int reach, short *p)
+{
+    const char *start[4];
+    int length[4], i;
+
+    if (en_split(text, TRUE, start, length, 4) != 3)
+        return en_fail("%.320s: \"%.320s\" is not a place X, Y, Z", where, text);
+    for (i = 0; i < 3; i++) {
+        char number[32];
+        long long n;
+        int most = i == 1 ? 32767 : reach;
+
+        if (length[i] >= (int)sizeof number)
+            return en_fail("%.320s: \"%.320s\" is not a place X, Y, Z", where, text);
+        en_copy(number, sizeof number, start[i], length[i]);
+        if (!en_number(number, where, -most, most, &n))
+            return FALSE;
+        p[i] = (short)n;
+    }
+    return TRUE;
+}
+
+/* A facing: keep | enemies | party | D degrees (-360..360) into s's face_mode and face (4096ths, 0-4095); `allow` the
+   modes the actor may take (bits 1 << EN_MV_FACE_*), `words` how to say them. */
+static BOOL en_mv_face(const char *text, const char *where, unsigned allow, const char *words, struct en_spot *s)
+{
+    long long n;
+
+    if (en_lower_is(text, "keep"))
+        s->face_mode = EN_MV_FACE_KEEP;
+    else if (en_lower_is(text, "enemies"))
+        s->face_mode = EN_MV_FACE_ENEMIES;
+    else if (en_lower_is(text, "party"))
+        s->face_mode = EN_MV_FACE_PARTY;
+    else if ((*text >= '0' && *text <= '9') || *text == '-' || *text == '+') {
+        int d;
+
+        if (!en_number(text, where, -360, 360, &n))
+            return FALSE;
+        d = ((int)n % 360 + 360) % 360;
+        s->face_mode = EN_MV_FACE_ANGLE;
+        s->face = (short)(((d * 4096 + 180) / 360) & 0xfff);
+    } else
+        return en_fail("%.320s: \"%.320s\" is not a facing (%s)", where, text, words);
+    if (!(allow & (1u << s->face_mode)))
+        return en_fail("%.320s: \"%.320s\" is not a facing here (%s)", where, text, words);
+    if (s->face_mode != EN_MV_FACE_ANGLE)
+        s->face = 0;
+    return TRUE;
+}
+
+/* PLAN_CHECK m4: in every battle kind but 0 the game turns actors back to 0 or 0x800 (e5 in kinds 1-6, fc on several
+   targets in 3-7, b4 in 2 and 4, 0042d227 in 1 and 2): a place there faces as it is, 0 or 180 degrees. */
+static BOOL en_mv_kind_ok(int kind, const struct en_spot *s)
+{
+    return !kind || s->face_mode == EN_MV_FACE_KEEP || (s->face_mode == EN_MV_FACE_ANGLE && (s->face == 0 || s->face == 2048));
+}
+
+static long long en_mv_d2(int x1, int z1, int x2, int z2)
+{
+    long long dx = x1 - x2, dz = z1 - z2;
+
+    return dx * dx + dz * dz;
+}
+
+/* [party_spots pname] into *ps (`where` names the line that names it; `kind` the formation's battle kind). */
+static BOOL en_mv_party_spots(const char *pname, const char *where, int kind, struct en_party_spots *ps)
+{
+    char section[48];
+    struct en_section *s;
+    struct en_spot face;
+    int i, j, a, b, counts = 0;
+
+    ps->given = 0;
+    for (i = 0; i < EN_MV_PARTY_SPOTS; i++)
+        ps->spot[i].given = 0;
+    face.face_mode = EN_MV_FACE_KEEP;
+    face.face = 0;
+    wsprintfA(section, "party_spots %s", pname);
+    if ((s = en_sec(&en_scene_doc, section)) == NULL)
+        return en_fail("%.320s: there is no [party_spots %.320s]", where, pname);
+    for (i = 0; i < s->count; i++) {
+        const struct en_key *k = &en_scene_doc.key[s->key[i]];
+        const char *at = en_at(k);
+        int count, base, n;
+
+        if (!en_cmp(k->key, "face")) {
+            if (!en_mv_face(k->value, at, 1u << EN_MV_FACE_KEEP | 1u << EN_MV_FACE_ENEMIES | 1u << EN_MV_FACE_ANGLE,
+                            "keep, enemies or degrees", &face))
+                return FALSE;
+            continue;
+        }
+        if (!((k->key[0] == '1' || k->key[0] == '2' || k->key[0] == '3') && !k->key[1]))
+            return en_fail("%.320s: unknown key \"%.320s\" in [party_spots %.320s] (keys: 3, 2, 1, face)", at, k->key, pname);
+        count = k->key[0] - '0';
+        base = count == 3 ? 0 : count == 2 ? 3 : 5;
+        if ((n = en_mv_parts(k->value, at, en_mv_spot_part)) < 0)
+            return FALSE;
+        if (n != count)
+            return en_fail("%.320s: %d = needs %d places X, Y, Z parted by | (one for each member, in slot order): %d given", at, count, count, n);
+        for (j = 0; j < count; j++) {
+            short p[3];
+
+            if (!en_mv_point(en_mv_spot_part[j], at, EN_MV_REACH, p))
+                return FALSE;
+            ps->spot[base + j].x = p[0];
+            ps->spot[base + j].y = p[1];
+            ps->spot[base + j].z = p[2];
+            ps->spot[base + j].given = 1;
+        }
+        for (a = 0; a < count; a++)
+            for (b = 0; b < a; b++)
+                if (en_mv_d2(ps->spot[base + a].x, ps->spot[base + a].z, ps->spot[base + b].x, ps->spot[base + b].z) < (long long)EN_MV_GAP * EN_MV_GAP)
+                    return en_fail("%.320s: places %d and %d are closer than %d", at, b + 1, a + 1, EN_MV_GAP);
+        counts++;
+    }
+    if (!counts)
+        return en_fail("%.320s: [party_spots %.320s] gives no places (keys 3, 2, 1)", where, pname);
+    for (i = 0; i < EN_MV_PARTY_SPOTS; i++) {
+        ps->spot[i].face_mode = face.face_mode;
+        ps->spot[i].face = face.face;
+        if (ps->spot[i].given && !en_mv_kind_ok(kind, &ps->spot[i]))
+            return en_fail("%.320s: [party_spots %.320s]: battle kind %d turns its actors back to 0 or 180 degrees: face keep, 0 or 180 only (PLAN_CHECK m4)",
+                           where, pname, kind);
+    }
+    en_copy(ps->name, sizeof ps->name, pname, en_len(pname));
+    ps->given = 1;
+    return TRUE;
+}
+
+/* Spot `spot` (lower case) of [spots f] into *out: its place, and its `face` (else keep, out->given 2: no face). */
+static BOOL en_mv_spot(int f, const char *spot, const char *where, struct en_spot *out)
+{
+    char section[16], word[16];
+    const char *rest;
+    struct en_key *k;
+    int n;
+
+    wsprintfA(section, "spots %d", f);
+    if ((k = en_get(&en_scene_doc, en_sec(&en_scene_doc, section), spot)) == NULL)
+        return en_fail("%.320s: there is no spot \"%.320s\" in [spots %d] (formation %d's places)", where, spot, f, f);
+    if ((n = en_mv_parts(k->value, en_at(k), en_mv_spot_part)) < 0)
+        return FALSE;
+    {
+        short p[3];
+
+        if (!en_mv_point(en_mv_spot_part[0], en_at(k), 32767, p))
+            return FALSE;
+        out->x = p[0];
+        out->y = p[1];
+        out->z = p[2];
+    }
+    out->face_mode = EN_MV_FACE_KEEP;
+    out->face = 0;
+    out->given = 2;
+    if (n == 1)
+        return TRUE;
+    en_mv_word(en_mv_spot_part[1], word, sizeof word, &rest);
+    if (n > 2 || en_cmp(word, "face") || !*rest)
+        return en_fail("%.320s: a spot is X, Y, Z [| face D]", en_at(k));
+    if (!en_mv_face(rest, en_at(k), 1u << EN_MV_FACE_ANGLE, "degrees", out))
+        return FALSE;
+    out->given = 1;
+    return TRUE;
+}
+
+/* (movement M2) "S" seconds with up to three decimals (2, 2.5, 0.25) into *ms, within lo..hi ms. */
+static BOOL en_mv_seconds(const char *text, const char *where, const char *what, int lo, int hi, int *ms)
+{
+    const char *c = text;
+    int whole = 0, frac = 0, digits = 0, places = 0;
+
+    while (*c >= '0' && *c <= '9' && digits < 6) {
+        whole = whole * 10 + (*c++ - '0');
+        digits++;
+    }
+    if (*c == '.') {
+        c++;
+        while (*c >= '0' && *c <= '9' && places < 3) {
+            frac = frac * 10 + (*c++ - '0');
+            places++;
+        }
+    }
+    if (!digits && !places)
+        return en_fail("%.320s: %s \"%.320s\" is not a number of seconds (2, 2.5, 0.25)", where, what, text);
+    if (*c)
+        return en_fail("%.320s: %s \"%.320s\": seconds with at most three decimals (2, 2.5, 0.25)", where, what, text);
+    while (places++ < 3)
+        frac *= 10;
+    *ms = whole * 1000 + frac;
+    if (*ms < lo || *ms > hi)
+        return en_fail("%.320s: %s is %d.%03d to %d.%03d seconds", where, what, lo / 1000, lo % 1000, hi / 1000, hi % 1000);
+    return TRUE;
+}
+
+/* (movement M2) "P1 > P2 > ..." (each X, Y, Z or a spot of [spots f]) into s[]: their count (1 .. most), 0 on a problem. */
+static int en_mv_points(int f, const char *text, const char *where, int most, struct en_spot *s)
+{
+    char point[EN_MV_PART], spot[EN_NAME_MAX + 1];
+    int n = 0, length, q;
+
+    for (;;) {
+        const char *e = text, *b = text;
+
+        while (*e && *e != '>')
+            e++;
+        while (b < e && en_space(*b))
+            b++;
+        length = (int)(e - b);
+        while (length > 0 && en_space(b[length - 1]))
+            length--;
+        if (n >= most)
+            return en_fail("%.320s: more than %d points (P1 > P2 > ...)", where, most), 0;
+        if (!length)
+            return en_fail("%.320s: an empty point between two > (P1 > P2 > ...: each X, Y, Z or a spot's name)", where), 0;
+        en_copy(point, sizeof point, b, length);
+        if ((*point >= '0' && *point <= '9') || *point == '-' || *point == '+') {
+            short p[3];
+
+            if (!en_mv_point(point, where, 32767, p))
+                return 0;
+            s[n].x = p[0];
+            s[n].y = p[1];
+            s[n].z = p[2];
+            s[n].face_mode = EN_MV_FACE_KEEP;
+            s[n].face = 0;
+            s[n].given = 2;
+        } else {
+            if (!en_name_ok(point, en_len(point)))
+                return en_fail("%.320s: \"%.320s\" is not a point: X, Y, Z or a spot's name (a name of [spots %d])", where, point, f), 0;
+            for (q = 0; point[q] && q < EN_NAME_MAX; q++)
+                spot[q] = en_lower(point[q]);
+            spot[q] = 0;
+            if (!en_mv_spot(f, spot, where, &s[n]))
+                return 0;
+        }
+        n++;
+        if (!*e)
+            return n;
+        text = e + 1;
+    }
+}
+
+/* (movement M2) a leg's walk as it is before its options: a jump; the party runs (anim run), an enemy glides */
+static void en_mv_walk_clear(struct en_walk *w, BOOL party)
+{
+    BYTE *b = (BYTE *)w;
+    unsigned k;
+
+    for (k = 0; k < sizeof *w; k++)
+        b[k] = 0;
+    w->how = EN_MV_HOW_JUMP;
+    w->anim = party ? EN_MV_ANIM_RUN : EN_MV_ANIM_NONE;
+    w->shape = EN_MV_SHAPE_LINE;
+    w->wface = EN_MV_WFACE_PATH;
+    w->ease = EN_MV_EASE_DEFAULT;
+    w->turn_rate = EN_MV_TURN_RATE;
+}
+
+/* (movement M3) [area aname] into mv's area fields: `section = N` (stage.ini's anchor N: the frame's origin is that stage
+   point, found at run time) or `offset = X, Y, Z` (the new origin in the arena the move starts in), and `turn = D`
+   degrees (-180 .. 180, a facing's sense: the new arena's -z is the old facing D; default 0). */
+static BOOL en_mv_area(const char *aname, const char *at, struct en_move *mv)
+{
+    char section[48];
+    struct en_section *s;
+    int i, given_where = 0, given_turn = 0;
+    long long v;
+
+    wsprintfA(section, "area %s", aname);
+    if ((s = en_sec(&en_scene_doc, section)) == NULL)
+        return en_fail("%.320s: there is no [area %.320s]", at, aname);
+    for (i = 0; i < s->count; i++) {
+        const struct en_key *k = &en_scene_doc.key[s->key[i]];
+        const char *where = en_at(k);
+
+        if (!en_cmp(k->key, "section") || !en_cmp(k->key, "offset")) {
+            if (given_where++)
+                return en_fail("%.320s: [area %.320s] takes section = N or offset = X, Y, Z, once", where, aname);
+            if (!en_cmp(k->key, "section")) {
+                if (!en_number(k->value, where, 1, EN_STAGE_SECTIONS_MAX, &v))
+                    return FALSE;
+                mv->area_section = (BYTE)v;
+            } else if (!en_mv_point(k->value, where, 32767, mv->area_offset))
+                return FALSE;
+        } else if (!en_cmp(k->key, "turn")) {
+            if (given_turn++)
+                return en_fail("%.320s: turn is given twice", where);
+            if (!en_number(k->value, where, -180, 180, &v))
+                return FALSE;
+            mv->area_turn = (short)mf_degrees((int)v);
+        } else
+            return en_fail("%.320s: unknown key \"%.320s\" in [area %.320s] (keys: section = N or offset = X, Y, Z; turn = D)", where, k->key, aname);
+    }
+    if (!given_where)
+        return en_fail("%.320s: [area %.320s] needs section = N (a section of the formation's stage.ini) or offset = X, Y, Z", at, aname);
+    en_copy(mv->area_name, sizeof mv->area_name, aname, en_len(aname));
+    mv->area = 1;
+    return TRUE;
+}
+
+/* [move mname] for formation f (rows `rows`, battle kind `kind`, surrounded `sur`) into *mv; `where` the wave's line.
+   (movement M2) A leg is `jump` (M1's, the default), `walk` or `fade`. The walk's options: `via P > P ..` (the party's:
+   the points its centre passes; a row's: its own), `path P > .. > T` (a row: via the points, to the last), `shape
+   line|curve`, `speed U` or `time S`, `ease P`, `delay S` (walk and fade), `face path|keep|D` (the facing while it
+   walks), `turn_rate D`, `anim run|own N|none` (run: the party only; the party runs by default, an enemy glides),
+   (run facing) `face_offset D` (-180 .. 180 degrees: while the walk's animation plays, the facing written is the one
+   the walker should show turned by D, for an animation that turns the model itself; `anim run` takes 180 when it is not
+   given, anim own 0; refused with anim none, which plays nothing of the walk's). The
+   move's keys: `carrier = ID` (the scene attack that carries a move with a walk or fade leg: PLAN 3.4), `mover = R`
+   (its first row), `dead = fade|carry|stay` (the party's knocked-out members). (movement M3) `camera = follow|carrier`
+   (follow: the view carried onto the walk by its progress; carrier, the default: the carrier attack's own camera),
+   `frame = carry` (the stage carries the walkers' common motion), `area = NAME` (the move ends in [area NAME]: every
+   leg's target is in that frame, its `via` points in the arena the move starts in). A move into an area walks the
+   party, has camera = follow or frame = carry (not both; carry needs an area), and dead is not stay (PLAN_CHECK m7:
+   nothing visible left behind; en_places checks the rows). */
+static BOOL en_mv_move(int f, int rows, int kind, BOOL sur, const char *mname, const char *where, struct en_move *mv)
+{
+    char section[48];
+    struct en_section *s;
+    int i, j, q, given_camera = 0, given_frame = 0, given_area = 0;
+
+    mv->party = 0;
+    mv->party_row = EN_MV_ROW_KEEP;
+    mv->party_to.given = 0;
+    mv->legs = mv->row_set = mv->cover_set = 0;
+    mv->walks = 0;
+    mv->dead = EN_MV_DEAD_FADE;
+    mv->mover = -1;
+    mv->carrier = mv->carrier_rows = 0;
+    mv->follow = mv->carry = mv->area = mv->area_section = 0;  /* (movement M3) */
+    mv->music = 0;                                              /* (movement M4) */
+    mv->area_offset[0] = mv->area_offset[1] = mv->area_offset[2] = mv->area_turn = 0;
+    mv->area_name[0] = 0;
+    en_mv_walk_clear(&mv->party_walk, TRUE);
+    for (i = 0; i < EN_ROWS_MOST; i++)
+        en_mv_walk_clear(&mv->walk[i], FALSE);
+    wsprintfA(section, "move %s", mname);
+    if ((s = en_sec(&en_scene_doc, section)) == NULL)
+        return en_fail("%.320s: there is no [move %.320s]", where, mname);
+    for (i = 0; i < s->count; i++) {
+        const struct en_key *k = &en_scene_doc.key[s->key[i]];
+        const char *at = en_at(k), *rest;
+        char word[24];
+        int n, row = -1, given_to = 0, given_how = 0, given_face = 0, given_row = 0, given_cover = 0, given_path = 0;
+        int given_via = 0, given_shape = 0, given_speed = 0, given_time = 0, given_ease = 0, given_delay = 0, given_wface = 0;
+        int given_turn = 0, given_anim = 0, given_foff = 0, ms;
+        struct en_spot face;
+        struct en_walk *w;
+        long long v;
+
+        if (!en_cmp(k->key, "camera")) {        /* (movement M3) */
+            if (given_camera++)
+                return en_fail("%.320s: camera is given twice", at);
+            if (en_lower_is(k->value, "follow") || en_lower_is(k->value, "carrier"))
+                mv->follow = en_lower_is(k->value, "follow");
+            else
+                return en_fail("%.320s: camera = follow (the view carried with the walk) or carrier (the carrier attack's own camera: a CAMMY camera is set in its [attack])", at);
+            continue;
+        }
+        if (!en_cmp(k->key, "frame")) {
+            if (given_frame++)
+                return en_fail("%.320s: frame is given twice", at);
+            if (!en_lower_is(k->value, "carry"))
+                return en_fail("%.320s: frame = carry (the stage carries the walkers' common motion)", at);
+            mv->carry = 1;
+            continue;
+        }
+        if (!en_cmp(k->key, "area")) {
+            char aname[EN_NAME_MAX + 1];
+
+            if (given_area++)
+                return en_fail("%.320s: area is given twice", at);
+            if (sur)
+                return en_fail("%.320s: a surrounded formation keeps the party on its ring round the origin: no area (PLAN_CHECK M4)", at);
+            if (!en_name_ok(k->value, en_len(k->value)))
+                return en_fail("%.320s: area = NAME (an [area NAME] section)", at);
+            for (q = 0; k->value[q]; q++)
+                aname[q] = en_lower(k->value[q]);
+            aname[q] = 0;
+            if (!en_mv_area(aname, at, mv))
+                return FALSE;
+            continue;
+        }
+        if (!en_cmp(k->key, "music")) {         /* (movement M4) the battle's music as the move starts */
+            if (mv->music)
+                return en_fail("%.320s: music is given twice", at);
+            if (!en_number(k->value, at, 1, EN_MUSIC_MOST, &v))
+                return FALSE;
+            mv->music = (BYTE)v;
+            continue;
+        }
+        if (!en_cmp(k->key, "carrier")) {
+            if (mv->carrier)
+                return en_fail("%.320s: carrier is given twice", at);
+            if (!en_number(k->value, at, 0x100, 0x7fff, &v))
+                return FALSE;
+            mv->carrier = (WORD)v;
+            continue;
+        }
+        if (!en_cmp(k->key, "mover")) {
+            if (mv->mover >= 0)
+                return en_fail("%.320s: mover is given twice", at);
+            if (!en_number(k->value, at, 1, rows, &v))
+                return FALSE;
+            mv->mover = (signed char)(v - 1);
+            continue;
+        }
+        if (!en_cmp(k->key, "dead")) {
+            if (en_lower_is(k->value, "fade"))
+                mv->dead = EN_MV_DEAD_FADE;
+            else if (en_lower_is(k->value, "carry"))
+                mv->dead = EN_MV_DEAD_CARRY;
+            else if (en_lower_is(k->value, "stay"))
+                mv->dead = EN_MV_DEAD_STAY;
+            else
+                return en_fail("%.320s: dead = fade, carry or stay (the party's knocked-out members during a walk)", at);
+            continue;
+        }
+        if (!en_cmp(k->key, "party")) {
+            if (sur)
+                return en_fail("%.320s: a surrounded formation keeps the party on its ring (a next puts it back there): no party leg (PLAN_CHECK M4)", at);
+        } else if (!en_cmp_n("row", k->key, 3) && en_space(k->key[3])) {
+            if (!en_number(k->key + 4, at, 1, rows, &v))
+                return FALSE;
+            row = (int)v - 1;
+            if (mv->legs & (1u << row))
+                return en_fail("%.320s: row %d has two legs in [move %.320s]", at, row + 1, mname);
+        } else
+            return en_fail("%.320s: unknown key \"%.320s\" in [move %.320s] (keys: party, row R, carrier, mover, dead, camera, frame, area, music)", at, k->key, mname);
+        if ((n = en_mv_parts(k->value, at, en_mv_leg_part)) < 0)
+            return FALSE;
+        face.face_mode = EN_MV_FACE_KEEP;
+        face.face = 0;
+        w = row < 0 ? &mv->party_walk : &mv->walk[row];
+        for (j = row < 0 ? 1 : 0; j < n; j++) {
+            en_mv_word(en_mv_leg_part[j], word, sizeof word, &rest);
+            if (!en_cmp(word, "jump") || !en_cmp(word, "walk") || !en_cmp(word, "fade")) {
+                if (given_how++ || *rest)
+                    return en_fail("%.320s: one of jump, walk or fade, given once, alone", at);
+                w->how = !en_cmp(word, "walk") ? EN_MV_HOW_WALK : !en_cmp(word, "fade") ? EN_MV_HOW_FADE : EN_MV_HOW_JUMP;
+            } else if (!en_cmp(word, "end_face")) {
+                if (given_face++)
+                    return en_fail("%.320s: end_face is given twice", at);
+                if (sur)
+                    return en_fail("%.320s: in a surrounded formation an enemy faces its party place: no end_face", at);
+                if (row < 0 ? !en_mv_face(rest, at, 1u << EN_MV_FACE_KEEP | 1u << EN_MV_FACE_ENEMIES | 1u << EN_MV_FACE_ANGLE, "keep, enemies or degrees", &face)
+                            : !en_mv_face(rest, at, 1u << EN_MV_FACE_KEEP | 1u << EN_MV_FACE_PARTY | 1u << EN_MV_FACE_ANGLE, "keep, party or degrees", &face))
+                    return FALSE;
+            } else if (row < 0 && !en_cmp(word, "row")) {
+                if (given_row++)
+                    return en_fail("%.320s: row is given twice", at);
+                if (en_lower_is(rest, "keep"))
+                    mv->party_row = EN_MV_ROW_KEEP;
+                else if (en_lower_is(rest, "front") || en_lower_is(rest, "back")) {
+                    if (kind >= 3)
+                        return en_fail("%.320s: battle kind %d has no rows to change (the game's Change: kinds 0-2 only)", at, kind);
+                    mv->party_row = en_lower_is(rest, "front") ? EN_MV_ROW_FRONT : EN_MV_ROW_BACK;
+                } else
+                    return en_fail("%.320s: row keep, row front or row back", at);
+            } else if (row >= 0 && !en_cmp(word, "to")) {
+                char spot[EN_NAME_MAX + 1];
+
+                if (given_to++ || given_path)
+                    return en_fail("%.320s: to is given twice (or with path, whose last point is the target)", at);
+                if (*rest && ((*rest >= '0' && *rest <= '9') || *rest == '-' || *rest == '+')) {
+                    short p[3];
+
+                    if (!en_mv_point(rest, at, 32767, p))
+                        return FALSE;
+                    mv->row[row].x = p[0];
+                    mv->row[row].y = p[1];
+                    mv->row[row].z = p[2];
+                    mv->row[row].given = 2;
+                } else {
+                    if (!en_name_ok(rest, en_len(rest)))
+                        return en_fail("%.320s: to X, Y, Z or to SPOT (a name of [spots %d])", at, f);
+                    for (q = 0; rest[q]; q++)
+                        spot[q] = en_lower(rest[q]);
+                    spot[q] = 0;
+                    if (!en_mv_spot(f, spot, at, &mv->row[row]))
+                        return FALSE;
+                }
+            } else if (row >= 0 && (!en_cmp(word, "row") || !en_cmp(word, "cover"))) {
+                BOOL is_row = !en_cmp(word, "row");
+
+                if (sur)
+                    return en_fail("%.320s: a surrounded formation keeps its own rows: no row or cover on a leg", at);
+                if (is_row ? given_row++ : given_cover++)
+                    return en_fail("%.320s: %s is given twice", at, word);
+                if (!en_number(rest, at, 0, is_row ? 0xff : 0xffff, &v))
+                    return FALSE;
+                if (is_row) {
+                    mv->row_byte[row] = (BYTE)v;
+                    mv->row_set |= (WORD)(1u << row);
+                } else {
+                    mv->cover[row] = (WORD)v;
+                    mv->cover_set |= (WORD)(1u << row);
+                }
+            } else if (!en_cmp(word, "via") || (row >= 0 && !en_cmp(word, "path"))) {
+                struct en_spot pts[EN_MV_VIA_MOST + 1];
+                BOOL is_path = !en_cmp(word, "path");
+                int count, p;
+
+                if (given_via++ || given_path++)
+                    return en_fail("%.320s: via or path is given once (path P > .. > T: via the points, to the last)", at);
+                if (is_path && given_to)
+                    return en_fail("%.320s: path's last point is the target: no to with it", at);
+                if (!(count = en_mv_points(f, rest, at, is_path ? EN_MV_VIA_MOST + 1 : EN_MV_VIA_MOST, pts)))
+                    return FALSE;
+                if (is_path) {
+                    mv->row[row] = pts[--count];
+                    given_to = 1;
+                }
+                for (p = 0; p < count; p++) {
+                    w->via[p][0] = pts[p].x;
+                    w->via[p][1] = pts[p].y;
+                    w->via[p][2] = pts[p].z;
+                }
+                w->vias = (BYTE)count;
+            } else if (!en_cmp(word, "shape")) {
+                if (given_shape++)
+                    return en_fail("%.320s: shape is given twice", at);
+                if (en_lower_is(rest, "line") || en_lower_is(rest, "curve"))
+                    w->shape = en_lower_is(rest, "curve") ? EN_MV_SHAPE_CURVE : EN_MV_SHAPE_LINE;
+                else
+                    return en_fail("%.320s: shape line or shape curve", at);
+            } else if (!en_cmp(word, "speed")) {
+                if (given_speed++)
+                    return en_fail("%.320s: speed is given twice", at);
+                if (!en_number(rest, at, EN_MV_SPEED_MIN, EN_MV_SPEED_MAX, &v))
+                    return FALSE;
+                w->speed = (WORD)v;
+            } else if (!en_cmp(word, "time")) {
+                if (given_time++)
+                    return en_fail("%.320s: time is given twice", at);
+                if (!en_mv_seconds(rest, at, "time", 100, EN_MV_TIME_MOST, &ms))
+                    return FALSE;
+                w->time_ms = (WORD)ms;
+            } else if (!en_cmp(word, "delay")) {
+                if (given_delay++)
+                    return en_fail("%.320s: delay is given twice", at);
+                if (!en_mv_seconds(rest, at, "delay", 0, EN_MV_DELAY_MOST, &ms))
+                    return FALSE;
+                w->delay_ms = (WORD)ms;
+            } else if (!en_cmp(word, "ease")) {
+                if (given_ease++)
+                    return en_fail("%.320s: ease is given twice", at);
+                if (!en_number(rest, at, 0, EN_MV_EASE_MOST, &v))
+                    return FALSE;
+                w->ease = (BYTE)v;
+            } else if (!en_cmp(word, "turn_rate")) {
+                if (given_turn++)
+                    return en_fail("%.320s: turn_rate is given twice", at);
+                if (!en_number(rest, at, 30, 3600, &v))
+                    return FALSE;
+                w->turn_rate = (WORD)v;
+            } else if (!en_cmp(word, "face_offset")) {      /* (run facing) */
+                if (given_foff++)
+                    return en_fail("%.320s: face_offset is given twice", at);
+                if (!en_number(rest, at, -180, 180, &v))
+                    return FALSE;
+                w->face_off = (short)mf_degrees((int)v);
+                w->foff_given = 1;
+            } else if (!en_cmp(word, "face")) {
+                struct en_spot wf;
+
+                if (given_wface++)
+                    return en_fail("%.320s: face is given twice", at);
+                if (en_lower_is(rest, "path"))
+                    w->wface = EN_MV_WFACE_PATH;
+                else if (en_lower_is(rest, "keep"))
+                    w->wface = EN_MV_WFACE_KEEP;
+                else if (en_mv_face(rest, at, 1u << EN_MV_FACE_ANGLE, "path, keep or degrees", &wf)) {
+                    w->wface = EN_MV_WFACE_ANGLE;
+                    w->wface_angle = wf.face;
+                } else
+                    return FALSE;
+            } else if (!en_cmp(word, "anim")) {
+                char what[16];
+                const char *number;
+
+                if (given_anim++)
+                    return en_fail("%.320s: anim is given twice", at);
+                en_mv_word(rest, what, sizeof what, &number);
+                if (!en_cmp(what, "run") && !*number) {
+                    if (row >= 0)
+                        return en_fail("%.320s: anim run is the party's (the escape run, base idle 0x0d): an enemy walks with anim own N or anim none", at);
+                    w->anim = EN_MV_ANIM_RUN;
+                } else if (!en_cmp(what, "none") && !*number)
+                    w->anim = EN_MV_ANIM_NONE;
+                else if (!en_cmp(what, "own") && *number) {
+                    if (!en_number(number, at, 0, 0xff, &v))
+                        return FALSE;
+                    if (row < 0 && v >= 0x2c && v <= 0x33)
+                        return en_fail("%.320s: anim own 2c-33: a party member's 2c-33 play its loaded limit pack's animations, not its model's", at);
+                    w->anim = EN_MV_ANIM_OWN;
+                    w->own = (BYTE)v;
+                } else
+                    return en_fail("%.320s: anim run (the party), anim own N (the model's animation N, looped) or anim none", at);
+            } else
+                return en_fail(row < 0 ? "%.320s: unknown option \"%.320s\" of the party leg (party = PARTY_SPOTS [| jump|walk|fade] [| row keep|front|back] [| end_face keep|enemies|D] and the walk's options)"
+                                       : "%.320s: unknown option \"%.320s\" of a row leg (row R = to X, Y, Z | to SPOT | path P > .. > T [| jump|walk|fade] [| end_face keep|party|D] [| row N] [| cover BITS] and the walk's options)",
+                               at, en_mv_leg_part[j]);
+        }
+        if (w->how != EN_MV_HOW_WALK && (given_via || given_shape || given_speed || given_time || given_ease || given_wface || given_turn || given_anim || given_foff))
+            return en_fail("%.320s: via, path, shape, speed, time, ease, face, turn_rate, anim and face_offset are options of walk", at);
+        if (given_foff && w->anim == EN_MV_ANIM_NONE)       /* (run facing) */
+            return en_fail(row < 0 ? "%.320s: face_offset turns the facing while the walk's animation plays, and this leg has anim none (the party's default is anim run)"
+                                   : "%.320s: face_offset turns the facing while the walk's animation plays, and this leg has anim none (an enemy's default: give anim own N)", at);
+        if (w->how == EN_MV_HOW_JUMP && given_delay)
+            return en_fail("%.320s: delay is an option of walk and fade", at);
+        if (given_speed && given_time)
+            return en_fail("%.320s: speed or time, not both", at);
+        if (w->how != EN_MV_HOW_JUMP)
+            mv->walks = 1;
+        if (row < 0) {
+            char pname[EN_NAME_MAX + 1];
+
+            if (mv->party)
+                return en_fail("%.320s: [move %.320s] has two party legs", at, mname);
+            if (!en_name_ok(en_mv_leg_part[0], en_len(en_mv_leg_part[0])))
+                return en_fail("%.320s: party = PARTY_SPOTS (a [party_spots NAME] section) first", at);
+            for (q = 0; en_mv_leg_part[0][q]; q++)
+                pname[q] = en_lower(en_mv_leg_part[0][q]);
+            pname[q] = 0;
+            if (!en_mv_party_spots(pname, at, kind, &mv->party_to))
+                return FALSE;
+            if (given_face)
+                for (q = 0; q < EN_MV_PARTY_SPOTS; q++) {
+                    mv->party_to.spot[q].face_mode = face.face_mode;
+                    mv->party_to.spot[q].face = face.face;
+                    if (mv->party_to.spot[q].given && !en_mv_kind_ok(kind, &mv->party_to.spot[q]))
+                        return en_fail("%.320s: battle kind %d turns its actors back to 0 or 180 degrees: end_face keep, 0 or 180 only (PLAN_CHECK m4)", at, kind);
+                }
+            mv->party = 1;
+            continue;
+        }
+        if (!given_to)
+            return en_fail("%.320s: row %d's leg needs to X, Y, Z, to SPOT or path P > .. > T", at, row + 1);
+        if (given_face) {
+            mv->row[row].face_mode = face.face_mode;
+            mv->row[row].face = face.face;
+        } else if (mv->row[row].given != 1) {       /* no end_face, and no face of its spot: toward the party in kind 0 */
+            mv->row[row].face_mode = !kind && !sur ? EN_MV_FACE_PARTY : EN_MV_FACE_KEEP;
+            mv->row[row].face = 0;
+        }
+        if (!en_mv_kind_ok(kind, &mv->row[row]))
+            return en_fail("%.320s: battle kind %d turns its actors back to 0 or 180 degrees: a leg there faces keep, 0 or 180 only (PLAN_CHECK m4)", at, kind);
+        mv->row[row].given = 1;
+        mv->legs |= (WORD)(1u << row);
+    }
+    if (!mv->party && !mv->legs)
+        return en_fail("%.320s: [move %.320s] has no legs (party = PARTY_SPOTS, row R = to ...)", where, mname);
+    if (mv->walks && !mv->carrier)
+        return en_fail("%.320s: [move %.320s] walks or fades, so an action carries it: give carrier = ID (a scene attack with target 0 whose effect holds a `move hold` line: PLAN 3.4)", where, mname);
+    if (!mv->walks && mv->carrier)
+        return en_fail("%.320s: [move %.320s] has only jumps: it is made as its wave comes, with no carrier (carrier is for a walk or a fade)", where, mname);
+    if (mv->mover >= 0 && !mv->carrier)
+        return en_fail("%.320s: [move %.320s]: mover names the row that carries a walk: give carrier too", where, mname);
+    /* (movement M3) the frames' rules */
+    if (mv->follow && !mv->walks)
+        return en_fail("%.320s: [move %.320s]: camera = follow carries the view with a walk, and the move has none", where, mname);
+    if (mv->carry && !mv->area)
+        return en_fail("%.320s: [move %.320s]: frame = carry needs area = NAME (the frame the move ends in)", where, mname);
+    if (mv->carry && mv->follow)
+        return en_fail("%.320s: [move %.320s]: frame = carry keeps the resting view while the stage moves: no camera = follow with it", where, mname);
+    if (mv->area && !mv->follow && !mv->carry)
+        return en_fail("%.320s: [move %.320s]: a move into an area keeps its fighters in view: give camera = follow, or frame = carry", where, mname);
+    if (mv->area && !(mv->party && mv->party_walk.how == EN_MV_HOW_WALK))
+        return en_fail("%.320s: [move %.320s]: a move into an area walks the party there: party = PARTY_SPOTS | walk", where, mname);
+    if (mv->area && mv->dead == EN_MV_DEAD_STAY)
+        return en_fail("%.320s: [move %.320s]: a move into an area leaves no one behind: dead = fade or carry (PLAN_CHECK m7)", where, mname);
+    if (mv->area && !(mv->party_to.spot[0].given && mv->party_to.spot[3].given && mv->party_to.spot[5].given))
+        return en_fail("%.320s: [move %.320s]: a move into an area needs places for 3, 2 and 1 members in its [party_spots %.320s] (the party is left behind otherwise)",
+                       where, mname, mv->party_to.name);
+    en_copy(mv->name, sizeof mv->name, mname, en_len(mname));
+    return TRUE;
+}
+
+/* The section names of the places: [spots 0]-[spots 3], [party_spots NAME], [move NAME], (movement M3) [area NAME]. */
+static BOOL en_places_sections(const char *name)
+{
+    int i;
+
+    for (i = 0; i < en_scene_doc.sections; i++) {
+        const char *sn = en_scene_doc.section[i].name;
+
+        if (!en_cmp_n("spots", sn, 5) && (!sn[5] || en_space(sn[5])) && !(sn[5] == ' ' && sn[6] >= '0' && sn[6] <= '3' && !sn[7]))
+            return en_fail("scene %.320s: section [%.320s]: a spots section is [spots 0] to [spots 3], for the formation of that number", name, sn);
+        if ((!en_cmp_n("party_spots", sn, 11) && (!sn[11] || en_space(sn[11])) && !(sn[11] == ' ' && en_name_ok(sn + 12, en_len(sn + 12)))) ||
+            (!en_cmp_n("move", sn, 4) && (!sn[4] || en_space(sn[4])) && !(sn[4] == ' ' && en_name_ok(sn + 5, en_len(sn + 5)))) ||
+            (!en_cmp_n("area", sn, 4) && (!sn[4] || en_space(sn[4])) && !(sn[4] == ' ' && en_name_ok(sn + 5, en_len(sn + 5)))))
+            return en_fail("scene %.320s: section [%.320s]: [party_spots NAME], [move NAME] and [area NAME] take a name of 1 to %d letters, digits, _ or -", name, sn, EN_NAME_MAX);
+    }
+    return TRUE;
+}
+
+/* Party layout `ps` against the enemy homes ex / ez of rows `rows` (`when`, for the problem). */
+static BOOL en_mv_party_clear(const struct en_party_spots *ps, int rows, const short *ex, const short *ez, const char *name, int f, const char *when)
+{
+    int i, r;
+
+    for (i = 0; i < EN_MV_PARTY_SPOTS; i++)
+        for (r = 0; r < rows; r++)
+            if (ps->spot[i].given && en_mv_d2(ps->spot[i].x, ps->spot[i].z, ex[r], ez[r]) < (long long)EN_MV_GAP * EN_MV_GAP)
+                return en_fail("scene %.320s [formation %d]: %s: party spot (%d, %d) of [party_spots %.320s] is closer than %d to row %d's home (%d, %d)",
+                               name, f, when, ps->spot[i].x, ps->spot[i].z, ps->name, EN_MV_GAP, r + 1, ex[r], ez[r]);
+    return TRUE;
+}
+
+/* (movement M2) The kind-0 party layout of the game (007c2298 kind 0: 3 members; 007c23b0: 2; one member at x 0: read
+   from ff7_en.exe 659dc2b8), for the builder's checks of a party that walks from where the game put it. */
+static const short en_mv_game_layout[EN_MV_PARTY_SPOTS][3] = {
+    { -1600, 0, 1700 }, { 0, 0, 1700 }, { 1600, 0, 1700 }, { -1000, 0, 1700 }, { 1000, 0, 1700 }, { 0, 0, 1700 },
+};
+
+/* (movement M2) The type (0 ..) of row i of formation f (its model), or -1. */
+static int en_mv_row_type(const struct en_result *r, int f, int i)
+{
+    const BYTE *row = i < EN_ROWS_GAME ? r->image + EN_O_ROWS + 0x60 * f + 16 * i : r->extra_rows[f][i - EN_ROWS_GAME];
+    int model = row[0] | row[1] << 8, t;
+
+    for (t = 0; t < r->enemies && t < EN_TYPES_MOST; t++)
+        if (r->model[t] == model)
+            return t;
+    return -1;
+}
+
+/* (movement M2) Wave w's walking move mv of formation f: its carrier, its mover, the lent slot of `anim own`, and its
+   walkers' paths (every sample a short, each walk within EN_MV_TIME_MOST) and spacing over the walk (sampled every
+   EN_MV_CHECK_MS: two walkers, or a walker and an actor standing in the fight, never closer than EN_MV_GAP). ex/ey/ez:
+   the rows' homes before the move; `party` the party_spots in force (NULL: the game's, known in kind 0 only). */
+#define EN_MV_CHECK_MS          50
+static struct en_mv_path en_mv_check_path[3 + EN_ROWS_MOST];
+
+/* (movement M3) A target q of an offset area's move, in the arena the move starts in: R(Y) q + T (FRAMES PURE). */
+static void en_mv_area_carry(const struct en_move *mv, int *q)
+{
+    int t[3] = { mv->area_offset[0], mv->area_offset[1], mv->area_offset[2] }, r[3], i;
+
+    mf_rot(q, MF_Q16(mv->area_turn), r);
+    for (i = 0; i < 3; i++)
+        q[i] = r[i] + t[i];
+}
+static BOOL en_mv_walk_check(const struct en_result *r, int f, int w, int rows, int kind, struct en_move *mv, const short *ex,
+                             const short *ey, const short *ez, const struct en_party_spots *party)
+{
+    const char *at = en_at(en_mv_wave_key[f][w]);
+    int i, j, t, c, a;
+
+    mv->carrier_rows = 0;
+    /* the carrier: a scene attack of the battle with target 0 (self: 005dc390 aims it at the actor itself even hidden,
+       stage5/PLAN 4.3) and a SpellExt effect (its `move hold` line, read with the effects file), listed by a row's type */
+    for (i = 0; i < r->attacks && en_table[i].id != mv->carrier; i++)
+        ;
+    if (i == r->attacks)
+        return en_fail("%.320s: [move %.320s]: carrier %04x is not an attack of this battle's enemies", at, mv->name, mv->carrier);
+    if (en_table[i].record[12])
+        return en_fail("%.320s: [move %.320s]: carrier %04x has target %02x: a carrier's target is 0 (the mover itself: give target = 0)", at,
+                       mv->name, mv->carrier, en_table[i].record[12]);
+    for (i = 0; i < rows; i++) {
+        t = en_mv_row_type(r, f, i);
+        if (t < 0)
+            continue;
+        for (j = 0; j < r->fx_count[t] && j < 16; j++)
+            if (r->fx[t][j].id == mv->carrier) {
+                if (r->fx[t][j].effect < 0x100)
+                    return en_fail("%.320s: [move %.320s]: carrier %04x has no SpellExt effect (effect = 0x100 and up, whose script holds `N move hold`)",
+                                   at, mv->name, mv->carrier);
+                mv->carrier_rows |= (WORD)(1u << i);
+            }
+    }
+    if (!mv->carrier_rows)
+        return en_fail("%.320s: [move %.320s]: no row's enemy lists carrier %04x (an [attack] of its enemy.ini)", at, mv->name, mv->carrier);
+    if (mv->mover >= 0 && !(mv->carrier_rows & (1u << mv->mover)))
+        return en_fail("%.320s: [move %.320s]: mover = %d, and row %d's enemy does not list carrier %04x", at, mv->name, mv->mover + 1,
+                       mv->mover + 1, mv->carrier);
+    /* (movement M3) a move into an area keeps the resting view (camera follow or carry, PLAN 7 Q11): its carrier plays no
+       camera of its own (camera default, ffff) */
+    for (i = 0; i < rows && mv->area; i++) {
+        if (!(mv->carrier_rows & (1u << i)) || (t = en_mv_row_type(r, f, i)) < 0)
+            continue;
+        for (j = 0; j < en_enemy_list[t].actions; j++)
+            if (en_enemy_list[t].action[j].id == mv->carrier && en_enemy_list[t].action[j].camera != 0xffff)
+                return en_fail("%.320s: [move %.320s] goes into [area %.320s]: its carrier [attack %.320s] plays camera %x; a move into an area keeps the resting view (camera = default in the carrier's [attack]; a CAMMY camera is for a move in the arena)",
+                               at, mv->name, mv->area_name, en_enemy_list[t].action[j].key, en_enemy_list[t].action[j].camera);
+    }
+    /* anim own N: the lent slot must be one no action of the walker's enemy plays */
+    for (i = 0; i < rows; i++) {
+        if (!(mv->legs & (1u << i)) || mv->walk[i].how != EN_MV_HOW_WALK || mv->walk[i].anim != EN_MV_ANIM_OWN || (t = en_mv_row_type(r, f, i)) < 0)
+            continue;
+        for (j = 0; j < en_enemy_list[t].actions; j++)
+            if (en_enemy_list[t].action[j].script == EN_MV_OWN_SLOT)
+                return en_fail("%.320s: [move %.320s]: row %d walks with anim own, which lends its model's script %02x, and its enemy's [attack %.320s] plays script %02x",
+                               at, mv->name, i + 1, EN_MV_OWN_SLOT, en_enemy_list[t].action[j].key, EN_MV_OWN_SLOT);
+        /* (run facing) two walkers of one enemy share its lent slot: the same animation needs the same face_offset (a
+           script turned for it carries the offset's 95s, mw_lend) */
+        for (j = 0; j < i; j++)
+            if ((mv->legs & (1u << j)) && mv->walk[j].how == EN_MV_HOW_WALK && mv->walk[j].anim == EN_MV_ANIM_OWN && en_mv_row_type(r, f, j) == t &&
+                mv->walk[j].own == mv->walk[i].own && (mv->walk[j].foff_given ? mv->walk[j].face_off : 0) != (mv->walk[i].foff_given ? mv->walk[i].face_off : 0))
+                return en_fail("%.320s: [move %.320s]: rows %d and %d are one enemy walking with anim own %02x (one lent script): give them the same face_offset",
+                               at, mv->name, j + 1, i + 1, mv->walk[i].own);
+    }
+    /* (movement M3) a section's anchor is known at run time only: the walk's paths and spacing are checked there (and by the
+       scene tool offline); an offset area's are checked here, in the arena the move starts in (each target carried into it) */
+    if (mv->area && mv->area_section)
+        return TRUE;
+    /* the paths and the spacing, for each party count whose places are known */
+    for (c = 3; c >= 1; c--) {
+        int base = c == 3 ? 0 : c == 2 ? 3 : 5, walker[3 + EN_ROWS_MOST], ms[3 + EN_ROWS_MOST], hint[3 + EN_ROWS_MOST];
+        int here[3 + EN_ROWS_MOST][3], stand[3 + EN_ROWS_MOST][3], walkers = 0, standing = 0, end = 0, now;
+        const struct en_walk *wk[3 + EN_ROWS_MOST];
+        int start[3][3], to[3][3], cs[3] = { 0, 0, 0 }, ce[3] = { 0, 0, 0 };
+        BOOL party_known = TRUE;
+
+        for (j = 0; j < c; j++)
+            for (a = 0; a < 3; a++) {
+                if (party && party->spot[base + j].given)
+                    start[j][a] = a == 0 ? party->spot[base + j].x : a == 1 ? party->spot[base + j].y : party->spot[base + j].z;
+                else if (!kind)
+                    start[j][a] = en_mv_game_layout[base + j][a];
+                else
+                    party_known = FALSE;
+            }
+        if (mv->party && mv->party_walk.how == EN_MV_HOW_WALK) {
+            if (!mv->party_to.spot[base].given)
+                party_known = FALSE;        /* (that count stays in the game's layout: not moved by the leg, en_mv_party_to) */
+            if (!party_known)
+                continue;
+            for (j = 0; j < c; j++) {
+                to[j][0] = mv->party_to.spot[base + j].x;
+                to[j][1] = mv->party_to.spot[base + j].y;
+                to[j][2] = mv->party_to.spot[base + j].z;
+                if (mv->area)
+                    en_mv_area_carry(mv, to[j]);    /* (movement M3) */
+                for (a = 0; a < 3; a++) {
+                    cs[a] += start[j][a];
+                    ce[a] += to[j][a];
+                }
+            }
+            for (a = 0; a < 3; a++) {
+                cs[a] /= c;
+                ce[a] /= c;
+            }
+            for (j = 0; j < c; j++) {
+                int p[EN_MV_POINTS_MOST][3], n = en_mv_party_points(&mv->party_walk, start[j], to[j], cs, ce, p);
+
+                if (en_mv_path_build((const int (*)[3])p, n, mv->party_walk.shape, &en_mv_check_path[walkers]))
+                    return en_fail("%.320s: [move %.320s]: the party's walk (%d members, member %d) passes a short (a coordinate past 32767)",
+                                   at, mv->name, c, j + 1);
+                wk[walkers] = &mv->party_walk;
+                walker[walkers] = j;
+                walkers++;
+            }
+        } else if (party_known) {
+            for (j = 0; j < c; j++) {
+                const short *to_spot = NULL;
+
+                if (mv->party && mv->party_walk.how == EN_MV_HOW_JUMP && mv->party_to.spot[base + j].given)
+                    to_spot = &mv->party_to.spot[base + j].x;   /* (x, y, z are the struct's first three shorts) */
+                for (a = 0; a < 3; a++)
+                    stand[standing][a] = to_spot ? to_spot[a] : start[j][a];
+                standing++;
+            }
+        }
+        for (i = 0; i < rows; i++) {
+            int wave = r->wave_of[f][i], from[3], dest[3];
+
+            if (r->waves[f] && wave != EN_WAVE_STAY && wave >= w)
+                continue;                   /* (hidden during the walk: it comes at the arrival, or later) */
+            if (r->waves[f] && wave != EN_WAVE_STAY) {  /* (movement M4) retired by this wave or one before: out of the fight */
+                int q, gone = 0;
+
+                for (q = wave + 1; q <= w; q++)
+                    gone |= r->wave_retire[f][q];
+                if (gone)
+                    continue;
+            }
+            from[0] = ex[i];
+            from[1] = ey[i];
+            from[2] = ez[i];
+            if (!(mv->legs & (1u << i)) || mv->walk[i].how == EN_MV_HOW_FADE) {
+                if (!(mv->legs & (1u << i))) {
+                    for (a = 0; a < 3; a++)
+                        stand[standing][a] = from[a];
+                    standing++;
+                }
+                continue;
+            }
+            dest[0] = mv->row[i].x;
+            dest[1] = mv->row[i].y;
+            dest[2] = mv->row[i].z;
+            if (mv->area)
+                en_mv_area_carry(mv, dest);         /* (movement M3) */
+            if (mv->walk[i].how == EN_MV_HOW_JUMP) {
+                for (a = 0; a < 3; a++)
+                    stand[standing][a] = dest[a];
+                standing++;
+                continue;
+            }
+            {
+                int p[EN_MV_POINTS_MOST][3], n = en_mv_row_points(&mv->walk[i], from, dest, p);
+
+                if (en_mv_path_build((const int (*)[3])p, n, mv->walk[i].shape, &en_mv_check_path[walkers]))
+                    return en_fail("%.320s: [move %.320s]: row %d's walk passes a short (a coordinate past 32767)", at, mv->name, i + 1);
+            }
+            wk[walkers] = &mv->walk[i];
+            walker[walkers] = 3 + i;
+            walkers++;
+        }
+        for (j = 0; j < walkers; j++) {
+            ms[j] = en_mv_walk_ms(wk[j], en_mv_check_path[j].length, walker[j] < 3);
+            if (ms[j] > EN_MV_TIME_MOST)
+                return en_fail("%.320s: [move %.320s]: %s %d walks %d.%03d s (%d units): at most %d s (give a higher speed, or time)", at, mv->name,
+                               walker[j] < 3 ? "party member" : "row", walker[j] < 3 ? walker[j] + 1 : walker[j] - 2, ms[j] / 1000, ms[j] % 1000,
+                               en_mv_check_path[j].length, EN_MV_TIME_MOST / 1000);
+            if (wk[j]->delay_ms + ms[j] > end)
+                end = wk[j]->delay_ms + ms[j];
+            hint[j] = 0;
+        }
+        for (now = 0; walkers && now <= end + EN_MV_CHECK_MS; now += EN_MV_CHECK_MS) {
+            for (j = 0; j < walkers; j++)
+                en_mv_path_at(&en_mv_check_path[j], en_mv_walk_at(wk[j], en_mv_check_path[j].length, ms[j], now), &hint[j], here[j]);
+            for (j = 0; j < walkers; j++) {
+                for (i = 0; i < j; i++)
+                    if (en_mv_d2(here[i][0], here[i][2], here[j][0], here[j][2]) < (long long)EN_MV_GAP * EN_MV_GAP)
+                        return en_fail("%.320s: [move %.320s]: %s %d and %s %d come closer than %d at %d.%02d s into the walk (%d, %d) / (%d, %d)%s: change a path, a delay or a speed",
+                                       at, mv->name, walker[i] < 3 ? "party member" : "row", walker[i] < 3 ? walker[i] + 1 : walker[i] - 2,
+                                       walker[j] < 3 ? "party member" : "row", walker[j] < 3 ? walker[j] + 1 : walker[j] - 2, EN_MV_GAP,
+                                       now / 1000, now % 1000 / 10, here[i][0], here[i][2], here[j][0], here[j][2],
+                                       walker[j] < 3 || walker[i] < 3 ? (c == 3 ? " (3 members)" : c == 2 ? " (2 members)" : " (1 member)") : "");
+                for (i = 0; i < standing; i++)
+                    if (en_mv_d2(stand[i][0], stand[i][2], here[j][0], here[j][2]) < (long long)EN_MV_GAP * EN_MV_GAP)
+                        return en_fail("%.320s: [move %.320s]: %s %d comes closer than %d to an actor standing at (%d, %d) at %d.%02d s into the walk: change its path",
+                                       at, mv->name, walker[j] < 3 ? "party member" : "row", walker[j] < 3 ? walker[j] + 1 : walker[j] - 2, EN_MV_GAP,
+                                       stand[i][0], stand[i][2], now / 1000, now % 1000 / 10);
+            }
+        }
+        if (!(mv->party && mv->party_walk.how == EN_MV_HOW_WALK))
+            break;                          /* (no party walker: one pass is enough) */
+    }
+    return TRUE;
+}
+
+/* Formation f's party_spots (`party_key`) and its waves' moves into r, then the places over the waves in turn. */
+static BOOL en_places(const struct en_env *env, const char *name, int f, int rows, BOOL dll, const struct en_key *party_key, struct en_result *r)
+{
+    int kind = r->image[EN_O_SETUP + 0x14 * f + 0x12], w, i, j;
+    BOOL sur = r->surrounded[f];
+    const struct en_party_spots *party = NULL;
+    struct en_party_spots now;          /* (polish, review r2 m3) the party's places as the waves' moves leave them */
+    static const BYTE count_first[3] = { 0, 3, 5 }, count_members[3] = { 3, 2, 1 };
+    short ex[EN_ROWS_MOST], ey[EN_ROWS_MOST], ez[EN_ROWS_MOST];
+    char when[48];
+
+    r->party_start[f].given = 0;
+    if (party_key) {
+        const char *at = en_at(party_key), *v = party_key->value;
+        char pname[EN_NAME_MAX + 1];
+        int q;
+
+        if (!dll)
+            return en_fail("%.320s: party_spots works in a DLL scene (number 256 and up) only", at);
+        if (sur)
+            return en_fail("%.320s: kind = surrounded places the party on its ring: no party_spots (PLAN_CHECK m8)", at);
+        if (!env->places_on)
+            return en_fail("%.320s: party_spots: the party's placement call is not chained in this DLL (the start-up line \"surrounded:\"): the formation cannot be played", at);
+        if (!en_name_ok(v, en_len(v)))
+            return en_fail("%.320s: party_spots = NAME (a [party_spots NAME] section)", at);
+        for (q = 0; v[q]; q++)
+            pname[q] = en_lower(v[q]);
+        pname[q] = 0;
+        if (!en_mv_party_spots(pname, at, kind, &r->party_start[f]))
+            return FALSE;
+        party = &r->party_start[f];
+    }
+    if (party)
+        now = *party;
+    else {
+        now.given = 0;
+        now.name[0] = 0;
+        for (i = 0; i < EN_MV_PARTY_SPOTS; i++)
+            now.spot[i].given = 0;
+    }
+    for (w = 2; w <= r->waves[f]; w++) {
+        struct en_move *mv = &r->wave_move[f][w];
+
+        if (!mv->name[0])
+            continue;
+        if (!en_mv_move(f, rows, kind, sur, mv->name, en_at(en_mv_wave_key[f][w]), mv))
+            return FALSE;
+        mv->on = 1;
+        if (mv->music && r->wave_music[f][w])  /* (movement M4) */
+            return en_fail("%.320s: wave %d gives music %d and its [move %.320s] music = %d: give it once, on the wave or on the move",
+                           en_at(en_mv_wave_key[f][w]), w, r->wave_music[f][w], mv->name, mv->music);
+        for (i = 0; r->wave_retire[f][w] && i < rows; i++)     /* (movement M4) a row that leaves the fight takes no leg */
+            if (r->wave_of[f][i] != EN_WAVE_STAY && r->wave_of[f][i] < w && (mv->legs & (1u << i)))
+                return en_fail("%.320s: wave %d retires the earlier waves' rows (retire fade): row %d leaves the fight as the wave comes: it takes no leg in [move %.320s]",
+                               en_at(en_mv_wave_key[f][w]), w, i + 1, mv->name);
+        if (mv->area) {                 /* (movement M3) PLAN_CHECK m7: no one who may stand in the fight is left behind */
+            for (i = 0; i < rows; i++) {
+                int wave = r->wave_of[f][i];
+
+                if (wave != EN_WAVE_STAY && wave < w) {     /* (movement M4) retired by this wave or one before: out of the
+                                                               fight (hidden), not left behind */
+                    int q, gone = 0;
+
+                    for (q = wave + 1; q <= w; q++)
+                        gone |= r->wave_retire[f][q];
+                    if (gone)
+                        continue;
+                }
+                if ((wave == EN_WAVE_STAY || wave < w) && !(mv->legs & (1u << i)))
+                    return en_fail("%.320s: [move %.320s] goes into [area %.320s]: row %d may stand in the fight when it comes: give it a leg (walk, fade or jump), or it is left behind (PLAN_CHECK m7)",
+                                   en_at(en_mv_wave_key[f][w]), mv->name, mv->area_name, i + 1);
+            }
+            if (mv->area_section && !r->stage_anchor[f])
+                return en_fail("%.320s: [area %.320s]: section = %d is a section of the formation's stage.ini: the formation needs stage_section (a stage in its own frame)",
+                               en_at(en_mv_wave_key[f][w]), mv->area_name, mv->area_section);
+        }
+    }
+    /* the places in turn: the start, then after each wave's move */
+    for (i = 0; i < rows; i++) {
+        const BYTE *row = i < EN_ROWS_GAME ? r->image + EN_O_ROWS + 0x60 * f + 16 * i : r->extra_rows[f][i - EN_ROWS_GAME];
+
+        ex[i] = (short)(row[2] | row[3] << 8);
+        ey[i] = (short)(row[4] | row[5] << 8);
+        ez[i] = (short)(row[6] | row[7] << 8);
+    }
+    if (party && !en_mv_party_clear(party, rows, ex, ez, name, f, "at the start"))
+        return FALSE;
+    for (w = 2; w <= r->waves[f]; w++) {
+        struct en_move *mv = &r->wave_move[f][w];
+        unsigned moved = 0;
+
+        if (!mv->on)
+            continue;
+        if (mv->walks && !en_mv_walk_check(r, f, w, rows, kind, mv, ex, ey, ez, party))  /* (movement M2) */
+            return FALSE;
+        for (i = 0; i < rows; i++)
+            if (mv->legs & (1u << i)) {
+                ex[i] = mv->row[i].x;
+                ey[i] = mv->row[i].y;
+                ez[i] = mv->row[i].z;
+                moved |= 1u << i;
+            }
+        for (i = 0; i < rows; i++)
+            for (j = 0; j < i; j++)
+                if (((moved >> i) | (moved >> j)) & 1) {
+                    if (ex[i] == ex[j] && ez[i] == ez[j])
+                        return en_fail("scene %.320s [formation %d]: after wave %d's move %.320s, rows %d and %d have one home (%d, %d): the game takes two equal homes as one place",
+                                       name, f, w, mv->name, j + 1, i + 1, ex[i], ez[i]);
+                    if (en_mv_d2(ex[i], ez[i], ex[j], ez[j]) < (long long)EN_MV_GAP * EN_MV_GAP)
+                        return en_fail("scene %.320s [formation %d]: after wave %d's move %.320s, rows %d (%d, %d) and %d (%d, %d) are closer than %d",
+                                       name, f, w, mv->name, j + 1, ex[j], ez[j], i + 1, ex[i], ez[i], EN_MV_GAP);
+                }
+        if (mv->party) {
+            /* (polish, review r2 m3) a member count the move gives goes to its places; a count it does not give stays where
+               it stood (mv_party_to, mw_plan), so a later walking move is checked from where the party is */
+            for (j = 0; j < 3; j++)
+                if (mv->party_to.spot[count_first[j]].given)
+                    for (i = 0; i < count_members[j]; i++)
+                        now.spot[count_first[j] + i] = mv->party_to.spot[count_first[j] + i];
+            now.given = 1;
+            for (i = 0; i < EN_NAME_MAX && mv->party_to.name[i]; i++)
+                now.name[i] = mv->party_to.name[i];
+            now.name[i] = 0;
+            party = &now;
+        }
+        wsprintfA(when, "after wave %d's move", w);
+        if (party && (mv->party || moved) && !en_mv_party_clear(party, rows, ex, ez, name, f, when))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+/* (Junon stage 5b) Formation f's [waves f] (section `s`, the formation's `rows` rows): the rows' waves into r, and the rows
+   of waves 2 and up hidden in the image as the game hides its own (EN_ROW_HIDDEN: Reno's Pyramids, Grangalan's
+   children), so the battle starts without them; the DLL shows each wave when its trigger holds (WAVES). Format:
+     stay = R ..                   rows there from the start to the end (a boss); `none` or no key: none
+     wave 1 = R ..                 there from the start
+     wave K = R .. [| OPTION] ..   K 2-EN_WAVES_MOST, every K from 1 up given; `none`: a wave of no row (a phase)
+   OPTIONs, waves 2 and up, each once: `after dead` (the default: every row of the earlier waves out of the fight) |
+   `after hp R P` (row R at or below P per cent of its HP) | (movement M4) `after attack` (the wave comes when its move
+   is asked: an attack's `move name=NAME` line, or move_var; it needs `move NAME`) | `appear fade` (the default: the
+   game's fade-in, where the fight is) | `retire stay` (the earlier waves' living rows fight on) | (movement M4) `retire
+   fade` (they leave the fight, faded out, no spoils: WAVES' retire) | (movement M4) `music N` (the battle's music,
+   1-98, as the wave comes) | `move NAME`. Named and refused, for later: `section S`, `appear drop | script N`, and the
+   keys mover, hold_time, stay_script, music (an option). (movement M4) Key `move_var = WORD`: an AI global word
+   (EN_MOVE_VAR_WORDS) the DLL reads after each action: n (1-16) asks for the scene's n-th [move NAME] (file order),
+   and the DLL writes 0 back; it needs an `after attack` wave. Whatever the trigger, a wave also comes when nothing else
+   is left to fight (WAVES, the last resort). Rules: every row in stay or in one wave, once; stay and wave 1 name a row
+   at least; `after hp R`: R a stay row or a row of an EARLIER wave that no wave in between retires (`retire fade`: a
+   later wave's row is hidden at full HP and never hit, a retired row is never hit again), P 1-99, and the wave says
+   `retire stay` or `retire fade`; a DLL scene only; the waves on (env->waves_on). */
+static BOOL en_waves(const struct en_env *env, const struct en_section *s, int f, int rows, BOOL dll, struct en_result *r)
+{
+    BYTE group_of[EN_ROWS_MOST], seen[EN_WAVES_MOST + 1], retire_stay[EN_WAVES_MOST + 1];
+    int attack_waves = 0;               /* (movement M4) */
+    const char *at_var = NULL;
+    struct en_key *k;
+    int i, j, w, waves = 0, first = 0;
+    const char *at_section = NULL;
+    static char part[256];
+    long long n;
+
+    for (i = 0; i < EN_ROWS_MOST; i++)
+        group_of[i] = 0xff;
+    for (w = 0; w <= EN_WAVES_MOST; w++) {
+        seen[w] = retire_stay[w] = 0;
+        r->wave_after[f][w] = r->wave_hp_row[f][w] = r->wave_hp_percent[f][w] = 0;
+        r->wave_retire[f][w] = r->wave_music[f][w] = 0;     /* (movement M4) */
+    }
+    r->move_var[f] = 0;
+    if (!s->count)
+        return en_fail("scene %.320s [waves %d]: no keys (stay, wave 1, wave 2 ...)", r->scene_name, f);
+    at_section = en_at(&en_scene_doc.key[s->key[0]]);
+    if (!dll)
+        return en_fail("%.320s: [waves %d] works in a DLL scene (number 256 and up) only: scene %d is a scene.bin scene", at_section, f, r->scene);
+    if (!env->waves_on)
+        return en_fail("%.320s: [waves %d]: the waves are not on in this DLL (the start-up line \"waves:\"): the formation cannot be played", at_section, f);
+    for (i = 0; i < s->count; i++) {
+        const char *key, *v, *c, *where;
+        char label[16];
+        static const char *const options[6] = { "after", "appear", "retire", "section", "music", "move" };   /* (movement M1) move */
+        BYTE given[6] = { 0, 0, 0, 0, 0, 0 };
+
+        k = &en_scene_doc.key[s->key[i]];
+        key = k->key;
+        where = en_at(k);
+        if (!en_cmp(key, "move"))       /* (movement M1) */
+            return en_fail("%.320s: move is an option of a wave: wave K = ROWS | move NAME (a [move NAME] section)", where);
+        if (!en_cmp(key, "mover") || !en_cmp(key, "hold_time"))
+            return en_fail("%.320s: \"%.320s\" is not a key of [waves N]: mover = R is a key of the [move NAME] the wave names, and the battle's time always stands while a move walks (movement M2)", where, key);
+        if (!en_cmp(key, "music"))      /* (movement M4) */
+            return en_fail("%.320s: music is an option of a wave: wave K = ROWS | music N (or music = N in the [move NAME] it names)", where);
+        if (!en_cmp(key, "stay_script"))
+            return en_fail("%.320s: stay_script is not a key of [waves N]: a stay row plays its own animation through its leg in a [move NAME] (walk | anim own N)", where);
+        if (!en_cmp(key, "move_var")) { /* (movement M4) an AI global word: n asks for the scene's n-th [move NAME] */
+            char hex[24];
+            const char *vv = k->value;
+
+            while (en_space(*vv))
+                vv++;
+            if (r->move_var[f])
+                return en_fail("%.320s: move_var is given twice", where);
+            if (vv[0] == '0' && (vv[1] == 'x' || vv[1] == 'X'))
+                en_copy(hex, sizeof hex, vv, en_len(vv) < 23 ? en_len(vv) : 23);
+            else {
+                hex[0] = '0';
+                hex[1] = 'x';
+                en_copy(hex + 2, sizeof hex - 2, vv, en_len(vv) < 21 ? en_len(vv) : 21);
+            }
+            if (!en_number(hex, where, 0x2000, 0x21ff, &n))
+                return FALSE;
+            if (n != 0x20f0 && n != 0x2100 && n != 0x2130)
+                return en_fail("%.320s: move_var = %.320s is a word the game itself uses: an AI global word the game leaves alone: %s", where, k->value, EN_MOVE_VAR_WORDS);
+            r->move_var[f] = (WORD)n;
+            at_var = where;
+            continue;
+        }
+        if (!en_cmp(key, "stay")) {
+            if (!en_wave_rows(k->value, where, "stay", rows, EN_WAVE_STAY, group_of))
+                return FALSE;
+            continue;
+        }
+        if (en_cmp_n("wave", key, 4) || !en_space(key[4]))
+            return en_fail("%.320s: unknown key \"%.320s\" in [waves %d] (keys: stay, wave 1, wave 2 ...)", where, key, f);
+        for (c = key + 4; en_space(*c); c++)
+            ;
+        if (!en_number(c, where, 1, EN_WAVES_MOST, &n))
+            return FALSE;
+        w = (int)n;
+        if (seen[w])
+            return en_fail("%.320s: wave %d is given twice", where, w);
+        seen[w] = 1;
+        if (w > waves)
+            waves = w;
+        wsprintfA(label, "wave %d", w);
+        /* the rows, then each option, parted by | */
+        v = k->value;
+        for (j = 0;; j++) {
+            const char *e = v, *word[6];
+            int length[6], words, opt;
+
+            while (*e && *e != '|')
+                e++;
+            if (e - v >= (int)sizeof part)
+                return en_fail("%.320s: %s: a part of more than %d characters between two |", where, label, (int)sizeof part - 1);
+            while (v < e && en_space(*v))
+                v++;
+            en_copy(part, sizeof part, v, (int)(e - v));
+            for (opt = en_len(part); opt > 0 && en_space(part[opt - 1]); opt--)
+                part[opt - 1] = 0;
+            if (!j) {
+                if (!en_wave_rows(part, where, label, rows, w, group_of))
+                    return FALSE;
+                if (w == 1 && *e)
+                    return en_fail("%.320s: wave 1 is there from the start: it takes no option (after, appear, retire ...)", where);
+            } else {
+                words = en_split(part, FALSE, word, length, 6);
+                if (words < 1)
+                    return en_fail("%.320s: %s: an empty option between two |", where, label);
+                for (opt = 0; opt < 6 && !(en_len(options[opt]) == length[0] && !en_cmp_n(options[opt], word[0], length[0])); opt++)
+                    ;
+                if (opt == 6)
+                    return en_fail("%.320s: %s: unknown option \"%.320s\" (options: after dead, after hp R P, after attack, appear fade, retire stay, retire fade, music N, move NAME)", where, label, part);
+                if (given[opt]++)
+                    return en_fail("%.320s: %s: the option %s is given twice", where, label, options[opt]);
+                if (words < 2)
+                    return en_fail("%.320s: %s: \"%.320s\" needs its value (after dead, after hp R P, after attack, appear fade, retire stay, retire fade, music N, move NAME)", where, label, part);
+#define EN_WORD_IS(x, text) (length[x] == en_len(text) && !en_cmp_n(text, word[x], length[x]))
+                if (opt == 0 && words == 2 && EN_WORD_IS(1, "dead")) {
+                    r->wave_after[f][w] = EN_AFTER_DEAD;
+                } else if (opt == 0 && words >= 2 && EN_WORD_IS(1, "hp")) {
+                    char number[24];
+
+                    if (words != 4)
+                        return en_fail("%.320s: %s: after hp R P (row R at or below P per cent of its HP)", where, label);
+                    en_copy(number, sizeof number, word[2], length[2] < 23 ? length[2] : 23);
+                    if (!en_number(number, where, 1, rows, &n))
+                        return FALSE;
+                    r->wave_hp_row[f][w] = (BYTE)(n - 1);
+                    en_copy(number, sizeof number, word[3], length[3] < 23 ? length[3] : 23);
+                    if (!en_number(number, where, 1, 99, &n))
+                        return FALSE;
+                    r->wave_hp_percent[f][w] = (BYTE)n;
+                    r->wave_after[f][w] = EN_AFTER_HP;
+                } else if (opt == 0 && words == 2 && EN_WORD_IS(1, "attack")) {
+                    r->wave_after[f][w] = EN_AFTER_ATTACK;      /* (movement M4) */
+                    attack_waves++;
+                } else if (opt == 0) {
+                    return en_fail("%.320s: %s: \"%.320s\": after dead, after hp R P, or after attack", where, label, part);
+                } else if (opt == 1 && words == 2 && EN_WORD_IS(1, "fade")) {
+                    ;                           /* the default */
+                } else if (opt == 1 && (EN_WORD_IS(1, "drop") || EN_WORD_IS(1, "script"))) {
+                    return en_fail("%.320s: %s: \"%.320s\" comes with stage 5e: not in this DLL (appear fade)", where, label, part);
+                } else if (opt == 1) {
+                    return en_fail("%.320s: %s: \"%.320s\": appear fade", where, label, part);
+                } else if (opt == 2 && words == 2 && EN_WORD_IS(1, "stay")) {
+                    retire_stay[w] = 1;
+                } else if (opt == 2 && words == 2 && EN_WORD_IS(1, "fade")) {
+                    r->wave_retire[f][w] = 1;   /* (movement M4) */
+                } else if (opt == 2) {
+                    return en_fail("%.320s: %s: \"%.320s\": retire stay or retire fade", where, label, part);
+                } else if (opt == 3) {
+                    return en_fail("%.320s: %s: section comes with the move between waves (stage 5c): in this DLL a wave appears where the fight is", where, label);
+                } else if (opt == 5) {      /* (movement M1) `move NAME`: the [move NAME] made as the wave comes (en_places) */
+                    struct en_move *mv = &r->wave_move[f][w];
+                    int q;
+
+                    if (words != 2 || !en_name_ok(word[1], length[1]))
+                        return en_fail("%.320s: %s: move NAME (a [move NAME] section; a name is 1 to %d letters, digits, _ or -)", where, label, EN_NAME_MAX);
+                    for (q = 0; q < length[1]; q++)
+                        mv->name[q] = en_lower(word[1][q]);
+                    mv->name[q] = 0;
+                    en_mv_wave_key[f][w] = k;
+                } else {                        /* (movement M4) `music N` */
+                    char number[24];
+
+                    if (words != 2)
+                        return en_fail("%.320s: %s: music N (the game's music number, 1-%d)", where, label, EN_MUSIC_MOST);
+                    en_copy(number, sizeof number, word[1], length[1] < 23 ? length[1] : 23);
+                    if (!en_number(number, where, 1, EN_MUSIC_MOST, &n))
+                        return FALSE;
+                    r->wave_music[f][w] = (BYTE)n;
+                }
+#undef EN_WORD_IS
+            }
+            if (!*e)
+                break;
+            v = e + 1;
+        }
+    }
+    if (!waves)
+        return en_fail("%.320s: [waves %d] has no wave 1", at_section, f);
+    for (w = 1; w <= waves; w++)
+        if (!seen[w])
+            return en_fail("%.320s: [waves %d] names wave %d but not wave %d (waves 1, 2, 3 ... in turn)", at_section, f, waves, w);
+    for (i = 0; i < rows; i++)
+        if (group_of[i] == 0xff)
+            return en_fail("%.320s: [waves %d]: row %d of the formation's %d is in no wave and not in stay", at_section, f, i + 1, rows);
+    for (i = 0; i < rows; i++)
+        if (group_of[i] <= 1)
+            first++;
+    if (!first)
+        return en_fail("%.320s: [waves %d]: stay and wave 1 name no row: the battle would start with no enemy", at_section, f);
+    for (w = 2; w <= waves; w++) {
+        if (!r->wave_after[f][w])
+            r->wave_after[f][w] = EN_AFTER_DEAD;
+        if (r->wave_after[f][w] == EN_AFTER_HP) {
+            int row = r->wave_hp_row[f][w], of = group_of[row], q;
+
+            if (of != EN_WAVE_STAY && of >= w)
+                return en_fail("%.320s: [waves %d]: wave %d is after hp %d, and row %d is in wave %d: the row of after hp is a stay row or a row of an earlier wave (a later one is hidden at full HP and never hit)",
+                               at_section, f, w, row + 1, row + 1, of);
+            if (!retire_stay[w] && !r->wave_retire[f][w])
+                return en_fail("%.320s: [waves %d]: wave %d is after hp: give it retire stay (the earlier waves' living rows fight on) or retire fade (they leave the fight)",
+                               at_section, f, w);
+            for (q = of + 1; of != EN_WAVE_STAY && q < w; q++)     /* (movement M4) a retired row is never hit again */
+                if (r->wave_retire[f][q])
+                    return en_fail("%.320s: [waves %d]: wave %d is after hp %d, and row %d (wave %d) leaves the fight at wave %d (retire fade): it is never hit again",
+                                   at_section, f, w, row + 1, row + 1, of, q);
+        }
+        if (r->wave_after[f][w] == EN_AFTER_ATTACK && !r->wave_move[f][w].name[0])     /* (movement M4) */
+            return en_fail("%.320s: [waves %d]: wave %d is after attack: it comes when its move is asked by name: give it move NAME",
+                           at_section, f, w);
+    }
+    if (r->move_var[f] && !attack_waves)        /* (movement M4) */
+        return en_fail("%.320s: move_var asks for the move of an after attack wave, and [waves %d] has none", at_var, f);
+    r->waves[f] = (BYTE)waves;
+    r->wave_rows[f] = (BYTE)rows;
+    for (i = 0; i < rows; i++) {
+        BYTE *row = i < EN_ROWS_GAME ? r->image + EN_O_ROWS + 0x60 * f + 16 * i : r->extra_rows[f][i - EN_ROWS_GAME];
+
+        r->wave_of[f][i] = group_of[i];
+        if (group_of[i] >= 2) {
+            row[12] = (BYTE)EN_ROW_HIDDEN;
+            row[13] = (BYTE)(EN_ROW_HIDDEN >> 8);
+            row[14] = (BYTE)(EN_ROW_HIDDEN >> 16);
+            row[15] = (BYTE)(EN_ROW_HIDDEN >> 24);
+        }
+    }
+    return TRUE;
+}
+
 /* The scene `name`'s image for `battle` (scene x 4 + formation; `want` the scene number the registry
    gave it, -1: any, the formation 0). FALSE and the problem (one line) on a mistake; *mismatch when the
    file's number is not `want` (the registry is out of date).
@@ -63074,6 +66376,7 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
     static BYTE form_used[4][EN_LIST_MOST];             /* ... the names each formation's rows use (a list of 4-44) */
     int form_rows[4] = { 0, 0, 0, 0 };                  /* (more enemies, stage 3) each formation's rows, for the `next` check after the four */
     struct en_key *form_next[4] = { NULL, NULL, NULL, NULL };   /* ... and its `next` key (NULL: none) */
+    struct en_key *form_party[4] = { NULL, NULL, NULL, NULL };  /* (movement M1) ... and its `party_spots` key (NULL: none) */
     long long n;
     BYTE *img = r->image;
     BOOL found;
@@ -63337,7 +66640,7 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
         list_count[f] = c;
     }
     for (f = 0; f < 4; f++) {
-        struct en_key *keyed[13];
+        struct en_key *keyed[14];
         BYTE *setup = img + EN_O_SETUP + 0x14 * f, *camera_out = img + EN_O_CAMERA + 0x30 * f, *row;
         BYTE stand_setup[0x14], stand_camera[0x30];
         long long part[3];
@@ -63346,13 +66649,13 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
         int row_length[EN_ROWS_MOST], rows_most = env->rows_most > EN_ROWS_GAME ? (env->rows_most < EN_ROWS_MOST ? env->rows_most : EN_ROWS_MOST) : EN_ROWS_GAME;
         short row_x[EN_ROWS_MOST], row_z[EN_ROWS_MOST]; /* (surrounded) the rows' places, for the count in front of each party place */
 
-        for (i = 0; i < 13; i++)
+        for (i = 0; i < 14; i++)
             keyed[i] = NULL;
         for (i = 0; i < list_count[f]; i++) {
             k = list[f][i];
-            for (j = 0; j < 13 && en_cmp(k->key, en_formation_keys[j]); j++)
+            for (j = 0; j < 14 && en_cmp(k->key, en_formation_keys[j]); j++)
                 ;
-            if (j == 13)
+            if (j == 14)
                 return en_fail("%.320s: unknown key \"%.320s\" (keys: %.320s)", en_at(k), k->key, EN_SORTED_FORMATION_KEYS);
             keyed[j] = k;
         }
@@ -63493,6 +66796,7 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                            en_at(keyed[2]), rows, EN_ROWS_GAME, env->next_from);
         form_rows[f] = rows;
         form_next[f] = (setup[2] | setup[3] << 8) != 0xffff ? keyed[6] : NULL;
+        form_party[f] = keyed[13];
         /* (more enemies, stage 2) a next battle from 7-11 rows is not traced: the game's next (00429fb1 calls 0042a5d0
            again) may keep rows 7-11 of this formation, so `next` stays none here until that path is (review s2 r1 m5).
            (Stage 5e) Traced: a `next`'s load resets rows 6-10 (battle_limits_scene_load_begin) before the next scene's rows
@@ -63596,6 +66900,52 @@ static BOOL en_build(const struct en_env *env, const char *name, int want, DWORD
                                    name, f, i, count_at[i], EN_SUR_PER_PLACE);
         }
     }
+    /* (Junon stage 5b) each formation's [waves N]: the rows' waves, the later waves' rows hidden in the image; a section
+       [waves ...] that names no formation 0-3 refused */
+    for (i = 0; i < en_scene_doc.sections; i++) {
+        const char *sn = en_scene_doc.section[i].name;
+
+        if (!en_cmp_n("waves", sn, 5) && (!sn[5] || en_space(sn[5])) &&
+            !(sn[5] == ' ' && sn[6] >= '0' && sn[6] <= '3' && !sn[7]))
+            return en_fail("scene %.320s: section [%.320s]: a waves section is [waves 0] to [waves 3], for the formation of that number", name, sn);
+    }
+    for (f = 0; f < 4; f++) {
+        char section[16];
+        struct en_section *ws;
+
+        r->waves[f] = 0;
+        for (i = 0; i <= EN_WAVES_MOST; i++) {        /* (movement M1) no move until en_waves names one */
+            r->wave_move[f][i].on = 0;
+            r->wave_move[f][i].name[0] = 0;
+        }
+        wsprintfA(section, "waves %d", f);
+        if ((ws = en_sec(&en_scene_doc, section)) != NULL && !en_waves(env, ws, f, form_rows[f], dll, r))
+            return FALSE;
+    }
+    /* (movement M1) each formation's party_spots and its waves' moves, then the places checked over the waves in turn */
+    if (!en_places_sections(name))
+        return FALSE;
+    /* (movement M4) the scene's [move NAME] sections in file order: move_var = n asks for the n-th */
+    r->move_names = 0;
+    for (i = 0; i < en_scene_doc.sections; i++) {
+        const char *sn = en_scene_doc.section[i].name;
+
+        if (en_cmp_n("move ", sn, 5))
+            continue;
+        if (r->move_names < EN_MOVE_NAMES_MOST) {
+            for (j = 0; sn[5 + j] && j < EN_NAME_MAX; j++)
+                r->move_name[r->move_names][j] = en_lower(sn[5 + j]);
+            r->move_name[r->move_names][j] = 0;
+        }
+        r->move_names++;
+    }
+    for (f = 0; f < 4; f++)
+        if (r->move_var[f] && r->move_names > EN_MOVE_NAMES_MOST)
+            return en_fail("scene %.320s [waves %d]: move_var asks for a move by its place among the [move NAME] sections, and the scene has %d: at most %d",
+                           name, f, r->move_names, EN_MOVE_NAMES_MOST);
+    for (f = 0; f < 4; f++)
+        if (!en_places(env, name, f, form_rows[f], dll, form_party[f], r))
+            return FALSE;
     /* (more enemies, stage 3) a formation of 1-6 rows whose `next` names a formation of 7-11 rows of this same scene:
        refused at its `next` line (a formation of 7-11 rows is never a `next` battle; see above). (Stage 5e) Lifted with
        the full 11 rows (`on`), as above */
@@ -64627,6 +67977,8 @@ static void enemies_env(struct en_env *env)
     env->rows_most = battle_limits_rows_most();     /* (more enemies, stage 2; stage 4) 11 under `on`, else 6 */
     env->by_next = enemies_load_by_next;            /* (more enemies, stage 3) a `next`'s load (load_scene_hook) */
     env->next_from = enemies_load_next_from;
+    env->waves_on = waves_on > 0;                   /* (Junon stage 5b) */
+    env->places_on = sur_hooks > 0;                 /* (movement M1) party_spots needs the party's placement chained */
 }
 
 /* ---- the game's scene.bin: every scene attack's record by ID (the first scene that has it), once ---- */
@@ -65821,6 +69173,7 @@ static void __cdecl sur_party_place_hook(void)
     sur.placed = 0;
     if (sur.armed)
         sur_apply("the battle's set-up");
+    mv_party_start("the battle's set-up");     /* (movement M1) the formation's party_spots (never with surrounded: en_places) */
 }
 
 /* At 00429f9b: the game's placement of a next formation's enemies, then their facings (and the party's places again). */
@@ -65828,6 +69181,7 @@ static void __cdecl sur_next_enemies_hook(void)
 {
     ((void (__cdecl *)(void))FN_SUR_ENEMY_PLACE)();
     stage_move_placed();                /* (stage section) the next formation's enemies are placed: a cut may fade back */
+    mv_party_start("a next formation");         /* (movement M1) the next formation's party_spots, if it has them */
     if (sur.armed)
         sur_apply("a next formation");
     else if (sur.placed) {
@@ -66621,6 +69975,9 @@ static void __cdecl far_exit_hook(void)
     far_apply(0, "the battle is over");
     stage_release("the battle is over");    /* (stage model) a served stage given back */
     stage_move_release("the battle is over");   /* (stage section) */
+    waves_release("the battle is over");        /* (Junon stage 5b) */
+    mw_release("the battle is over", FALSE);    /* (movement M2) the models are freed by now: no script table written */
+    mv_release("the battle is over");           /* (movement M1) */
     battle_limits_battle_end("the battle module's exit");   /* (more enemies) the headroom line and the canary's last look; nothing unless moved */
 }
 
@@ -67156,6 +70513,9 @@ static void install_stage(void)
 #define FN_MOVE_DESCRIPTOR      0x00428dceu  /* FUN_00428dce(3d data): the loaded stage's descriptor (byte 0: the mode), or 0 */
 #define FN_MOVE_BLACK           0x005bd456u  /* FUN_005bd456(alpha, 0, 0): the black quad (stage fx 2's fill alpha=) */
 #define FN_MOVE_DRAWING         0x0066c3bfu  /* gfx_is_drawing_frame */
+#define FN_FRAME_ROTATION       0x00662ad8u  /* (movement M3) engine_apply_rotation_to_rot_matrix(angles, slot): a slot's 9
+                                                rotation shorts from its angles at +0x1e (x, y, z, 4096ths), as the game makes
+                                                slot 0's at 0042e599 (SITE_MOVE_SLOT_BEFORE's call); FFNx only calls it */
 #define ADDR_MOVE_SLOT0         0x00bf2168u  /* the stage's slot: the actors' parent too (never written here) */
 #define ADDR_MOVE_PAUSED        0x00dc0e6cu  /* effects paused */
 #define ADDR_MOVE_BATTLE_3D     0x009adfd8u  /* the battle's 3D data (ENEMIES_ADDR_BATTLE_3D) */
@@ -67176,6 +70536,30 @@ static void install_stage(void)
 #define STAGE_CUT_DONE          4           /* faded back in */
 enum { STAGE_CUT_IDLE, STAGE_CUT_OUT, STAGE_CUT_HOLD, STAGE_CUT_IN };
 enum { STAGE_NEXT_MOVE, STAGE_NEXT_OTHER, STAGE_NEXT_UNKNOWN, STAGE_NEXT_SAME };
+/* (Junon stage 5a) `move = run`: the party runs while the stage scrolls to the new section (stage5/PLAN.md 4.2, 13) */
+enum { STAGE_MOVE_CUT, STAGE_MOVE_RUN };
+#define STAGE_RUN_SPEED_DEFAULT 4000        /* run_speed: stage units a second */
+#define STAGE_RUN_SPEED_MIN     1000
+#define STAGE_RUN_SPEED_MAX     20000
+#define STAGE_RUN_MOST_DEFAULT  8           /* run_most: seconds; a longer move is a cut */
+#define STAGE_RUN_MOST_MAX      30
+#define STAGE_RUN_EASE_DEFAULT  10          /* run_ease: per cent of the run speeding up, as much slowing down */
+#define STAGE_RUN_EASE_MAX      50
+#define STAGE_RUN_CAMERA_DEFAULT 40         /* run_camera: degrees the view turns round the point it looks at, out and back */
+#define STAGE_RUN_CAMERA_MAX    170
+#define STAGE_RUN_ONE           65536       /* q16: 1.0 */
+#define STAGE_RUN_WAIT_CAP      10000000    /* microseconds unpaused the run waits for the chain's mode 7; then the section jumps */
+#define STAGE_RUN_FRAME_US      16667       /* a frame's time when the clock gives none */
+#define STAGE_RUN_DT_MAX        100000      /* one frame counts at most this many microseconds */
+#define STAGE_RUN_FRAMES_A_SECOND_MAX 240   /* the frame cap of a run: (run_most + 2) seconds at this many frames a second */
+#define STAGE_RUN_SETTLE_CAP    240         /* frames at most from the arrival to the fades in */
+#define STAGE_RUN_SWING_PART    19661       /* q16: the camera turns out over the first 30 % of the run, back over the last */
+enum { STAGE_RUN_IDLE, STAGE_RUN_WAIT, STAGE_RUN_GO, STAGE_RUN_SETTLE };
+#define STAGE_RUN_STARTED       1           /* stage_run_step: the chain reached mode 7, the party runs */
+#define STAGE_RUN_ARRIVED       2           /* the run's time is over: the section is the new one */
+#define STAGE_RUN_SETTLED       4           /* the fades may come in: the run is over */
+#define STAGE_RUN_JUMPED        8           /* the chain was not seen at mode 7 in STAGE_RUN_WAIT_CAP: no run, the section jumps */
+#define STAGE_RUN_CAPPED        16          /* (with ARRIVED) the run reached its frame cap before its time */
 
 /* A stage.ini read. */
 struct stage_frame {
@@ -67184,6 +70568,19 @@ struct stage_frame {
     int anchor[STAGE_SECTIONS_MAX + 1][3];      /* x y z in the stage's own frame */
     int still;                                  /* 1: parts 2-4 drawn with the battle's slot 0, never moved */
     int fade_frames;
+    int move;                                   /* (5a) STAGE_MOVE_CUT or STAGE_MOVE_RUN */
+    int run_speed, run_most, run_ease, run_camera;
+};
+
+/* (Junon stage 5a) One run: the chain's wait, the run's clock (microseconds, unpaused), the settling after it. */
+struct stage_run {
+    int state;
+    int from, to;                               /* sections */
+    int length;                                 /* the run's time, microseconds */
+    int elapsed, waited;                        /* microseconds of the run, of the wait for mode 7 */
+    int frames, frame_cap;                      /* unpaused frames of the run, and the most it may take */
+    int settle;                                 /* frames since the arrival */
+    int ease;                                   /* per cent */
 };
 
 /* Transition (a): the fade's place is `frames` of `fade` (alpha 255 x frames / fade). */
@@ -67261,6 +70658,7 @@ static BOOL stage_frame_parse(const char *text, int length, struct stage_frame *
 {
     const char *c = text, *end = text + length;
     int line = 0, seen_stage = 0, have_sky = 0, have_move = 0, have_fade = 0, i, a;
+    int have_speed = 0, have_most = 0, have_ease = 0, have_camera = 0;
     char quote[41];
 
     fr->sections = 0;
@@ -67270,6 +70668,11 @@ static BOOL stage_frame_parse(const char *text, int length, struct stage_frame *
     }
     fr->still = 1;
     fr->fade_frames = STAGE_FADE_DEFAULT;
+    fr->move = STAGE_MOVE_CUT;
+    fr->run_speed = STAGE_RUN_SPEED_DEFAULT;
+    fr->run_most = STAGE_RUN_MOST_DEFAULT;
+    fr->run_ease = STAGE_RUN_EASE_DEFAULT;
+    fr->run_camera = STAGE_RUN_CAMERA_DEFAULT;
     fault[0] = 0;
     while (c < end) {
         const char *start = c, *stop, *e, *eq, *ke, *v;
@@ -67348,10 +70751,39 @@ static BOOL stage_frame_parse(const char *text, int length, struct stage_frame *
                 wsprintfA(fault, "line %d: move is given twice", line);
                 return FALSE;
             }
-            if (!stage_frame_is(v, e, "cut")) {
-                wsprintfA(fault, "line %d: move is cut (the only transition this DLL has)", line);
+            if (stage_frame_is(v, e, "cut") || stage_frame_is(v, e, "run")) {
+                fr->move = stage_frame_is(v, e, "run") ? STAGE_MOVE_RUN : STAGE_MOVE_CUT;
+            } else {
+                wsprintfA(fault, "line %d: move is cut or run", line);
                 return FALSE;
             }
+        } else if (stage_frame_is(start, ke, "run_speed") || stage_frame_is(start, ke, "run_most") ||
+                   stage_frame_is(start, ke, "run_ease") || stage_frame_is(start, ke, "run_camera")) {
+            /* (5a) the run's keys: one whole number each, within its range */
+            const char *p = v, *key = stage_frame_is(start, ke, "run_speed") ? "run_speed" : stage_frame_is(start, ke, "run_most") ? "run_most"
+                                      : stage_frame_is(start, ke, "run_ease") ? "run_ease" : "run_camera";
+            int lo = key[4] == 's' ? STAGE_RUN_SPEED_MIN : key[4] == 'm' ? 1 : key[4] == 'e' ? 0 : -STAGE_RUN_CAMERA_MAX;
+            int hi = key[4] == 's' ? STAGE_RUN_SPEED_MAX : key[4] == 'm' ? STAGE_RUN_MOST_MAX : key[4] == 'e' ? STAGE_RUN_EASE_MAX
+                                   : STAGE_RUN_CAMERA_MAX;
+            int *have = key[4] == 's' ? &have_speed : key[4] == 'm' ? &have_most : key[4] == 'e' ? &have_ease : &have_camera;
+            int n;
+
+            if ((*have)++) {
+                wsprintfA(fault, "line %d: %s is given twice", line, key);
+                return FALSE;
+            }
+            if (!stage_frame_number(&p, e, 99999, &n) || p != e || n < lo || n > hi) {
+                wsprintfA(fault, "line %d: %s is %d to %d", line, key, lo, hi);
+                return FALSE;
+            }
+            if (key[4] == 's')
+                fr->run_speed = n;
+            else if (key[4] == 'm')
+                fr->run_most = n;
+            else if (key[4] == 'e')
+                fr->run_ease = n;
+            else
+                fr->run_camera = n;
         } else if (stage_frame_is(start, ke, "fade_frames")) {
             const char *p = v;
             int n;
@@ -67401,7 +70833,7 @@ static BOOL stage_frame_parse(const char *text, int length, struct stage_frame *
             fr->anchor[n][2] = xyz[2];
             fr->sections++;
         } else {
-            wsprintfA(fault, "line %d: unknown key \"%s\" (keys: fade_frames move section N sky_parts)", line,
+            wsprintfA(fault, "line %d: unknown key \"%s\" (keys: fade_frames move run_camera run_ease run_most run_speed section N sky_parts)", line,
                       stage_frame_quote(start, ke, quote));
             return FALSE;
         }
@@ -67544,6 +70976,260 @@ static int stage_move_served(const LONG *bits, int parts, int *part)
     }
     return 0;
 }
+/* ---- (Junon stage 5a) the run: pure parts (integers only: no floating point in the DLL, no 64-bit division) ---- */
+
+/* a * b / c, the product in 64 bits, the quotient by shift and subtract (no library division); 0xffffffff when c is 0
+   or the quotient does not fit. */
+static unsigned stage_run_muldiv(unsigned a, unsigned b, unsigned c)
+{
+    unsigned long long n = (unsigned long long)a * b, r = 0, q = 0;
+    int i;
+
+    if (!c)
+        return 0xffffffffu;
+    for (i = 63; i >= 0; i--) {
+        r = (r << 1) | ((n >> i) & 1);
+        if (r >= c) {
+            r -= c;
+            q |= 1ull << i;
+        }
+    }
+    return q > 0xffffffffull ? 0xffffffffu : (unsigned)q;
+}
+
+/* The whole square root of n (bit by bit). */
+static unsigned stage_run_isqrt(unsigned long long n)
+{
+    unsigned long long r = 0, bit = 1ull << 62;
+
+    while (bit > n)
+        bit >>= 2;
+    while (bit) {
+        if (n >= r + bit) {
+            n -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (unsigned)r;
+}
+
+/* A move from section `from` to `to` of fr: 1 a run (*length its time in microseconds: distance / run_speed), 0 a cut
+   (move = cut, or the run would be longer than run_most: *length is still its time, for the log). */
+static int stage_run_plan(const struct stage_frame *fr, int from, int to, int *length)
+{
+    unsigned long long d2 = 0;
+    unsigned distance;
+    int a;
+
+    for (a = 0; a < 3; a++) {
+        long long d = (long long)fr->anchor[to][a] - fr->anchor[from][a];
+
+        d2 += (unsigned long long)(d * d);
+    }
+    distance = stage_run_isqrt(d2);     /* at most 2 x 65534 x sqrt 3: under 230,000 */
+    *length = (int)stage_run_muldiv(distance, 1000000u, (unsigned)(fr->run_speed > 0 ? fr->run_speed : 1));
+    return fr->move == STAGE_MOVE_RUN && *length <= fr->run_most * 1000000;
+}
+
+static void stage_run_begin(struct stage_run *r, int from, int to, int length, int most, int ease)
+{
+    r->state = STAGE_RUN_WAIT;
+    r->from = from;
+    r->to = to;
+    r->length = length > 0 ? length : 1;
+    r->elapsed = r->waited = r->frames = r->settle = 0;
+    r->frame_cap = (most + 2) * STAGE_RUN_FRAMES_A_SECOND_MAX;
+    r->ease = ease;
+}
+
+/* One frame of the run (`dt` microseconds since the last frame; `chain_ready`: the visual chain is at its modes 7-10;
+   `quiet`: the fades of the move have had their time): STAGE_RUN_* events. Nothing moves while paused. */
+static int stage_run_step(struct stage_run *r, int dt, int paused, int chain_ready, int quiet)
+{
+    if (paused || r->state == STAGE_RUN_IDLE)
+        return 0;
+    if (dt < 0)
+        dt = 0;
+    if (dt > STAGE_RUN_DT_MAX)
+        dt = STAGE_RUN_DT_MAX;
+    switch (r->state) {
+    case STAGE_RUN_WAIT:
+        if (chain_ready) {
+            r->state = STAGE_RUN_GO;
+            r->elapsed = r->frames = 0;
+            return STAGE_RUN_STARTED;
+        }
+        r->waited += dt;
+        if (r->waited >= STAGE_RUN_WAIT_CAP) {
+            r->state = STAGE_RUN_IDLE;
+            return STAGE_RUN_JUMPED;
+        }
+        return 0;
+    case STAGE_RUN_GO:
+        r->elapsed += dt;
+        r->frames++;
+        if (r->elapsed >= r->length) {
+            r->elapsed = r->length;
+            r->state = STAGE_RUN_SETTLE;
+            r->settle = 0;
+            return STAGE_RUN_ARRIVED;
+        }
+        if (r->frames >= r->frame_cap) {
+            r->elapsed = r->length;
+            r->state = STAGE_RUN_SETTLE;
+            r->settle = 0;
+            return STAGE_RUN_ARRIVED | STAGE_RUN_CAPPED;
+        }
+        return 0;
+    case STAGE_RUN_SETTLE:
+        if (quiet || ++r->settle >= STAGE_RUN_SETTLE_CAP) {
+            r->state = STAGE_RUN_IDLE;
+            return STAGE_RUN_SETTLED;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* The run's time so far, q16 (0 - STAGE_RUN_ONE). */
+static int stage_run_time(const struct stage_run *r)
+{
+    if (r->state == STAGE_RUN_SETTLE || r->elapsed >= r->length)
+        return STAGE_RUN_ONE;
+    if (r->state != STAGE_RUN_GO || r->elapsed <= 0)
+        return 0;
+    return (int)stage_run_muldiv((unsigned)r->elapsed, STAGE_RUN_ONE, (unsigned)r->length);
+}
+
+/* The way gone at time t (q16 both), with `ease` per cent of the time speeding up evenly and as much slowing down
+   (the speed in between constant): t when ease is 0. */
+static int stage_run_ease(int t, int ease)
+{
+    unsigned e = stage_run_muldiv((unsigned)(ease < 0 ? 0 : ease > STAGE_RUN_EASE_MAX ? STAGE_RUN_EASE_MAX : ease), STAGE_RUN_ONE, 100);
+    unsigned u, a;
+    int back = 0;
+
+    if (t <= 0)
+        return 0;
+    if (t >= STAGE_RUN_ONE)
+        return STAGE_RUN_ONE;
+    if (!e)
+        return t;
+    u = (unsigned)t;
+    if (u > STAGE_RUN_ONE - e) {
+        u = STAGE_RUN_ONE - u;          /* the slowing down: the speeding up seen from the end */
+        back = 1;
+    }
+    if (u < e) {
+        a = stage_run_muldiv(u, u, 2 * e);                          /* u^2 / 2e, q16 (one division: no step at u = e) */
+        a = stage_run_muldiv(a, STAGE_RUN_ONE, STAGE_RUN_ONE - e);  /* / (1 - e) */
+        return back ? STAGE_RUN_ONE - (int)a : (int)a;
+    }
+    a = stage_run_muldiv(u - e / 2, STAGE_RUN_ONE, STAGE_RUN_ONE - e);
+    return back ? STAGE_RUN_ONE - (int)a : (int)a;
+}
+
+/* The stage's point under the battle's origin at way p (q16) from section `from` to `to`: on the anchors' line. */
+static void stage_run_point(const struct stage_frame *fr, int from, int to, int p, int out[3])
+{
+    int a;
+
+    for (a = 0; a < 3; a++) {
+        long long d = (long long)fr->anchor[to][a] - fr->anchor[from][a];
+
+        out[a] = p >= STAGE_RUN_ONE ? fr->anchor[to][a] : p <= 0 ? fr->anchor[from][a] : fr->anchor[from][a] + (int)((d * p) >> 16);
+    }
+}
+
+/* smoothstep, q16 in and out. */
+static int stage_run_smooth(int x)
+{
+    unsigned a;
+
+    if (x <= 0)
+        return 0;
+    if (x >= STAGE_RUN_ONE)
+        return STAGE_RUN_ONE;
+    a = stage_run_muldiv((unsigned)x, (unsigned)x, STAGE_RUN_ONE);
+    return (int)stage_run_muldiv(a, 3u * STAGE_RUN_ONE - 2u * (unsigned)x, STAGE_RUN_ONE);
+}
+
+/* The camera's turn at time t (q16) of a run with `degrees` (run_camera): out over the first STAGE_RUN_SWING_PART,
+   held, back over the last; in 1/16 degree, 0 at both ends. */
+static int stage_run_swing(int t, int degrees)
+{
+    int out, in, w;
+    unsigned whole = (unsigned)(degrees < 0 ? -degrees : degrees) * 16u;
+
+    if (!degrees || t <= 0 || t >= STAGE_RUN_ONE)
+        return 0;
+    out = t < STAGE_RUN_SWING_PART ? stage_run_smooth((int)stage_run_muldiv((unsigned)t, STAGE_RUN_ONE, STAGE_RUN_SWING_PART))
+                                   : STAGE_RUN_ONE;
+    in = STAGE_RUN_ONE - t < STAGE_RUN_SWING_PART
+             ? stage_run_smooth((int)stage_run_muldiv((unsigned)(STAGE_RUN_ONE - t), STAGE_RUN_ONE, STAGE_RUN_SWING_PART))
+             : STAGE_RUN_ONE;
+    w = (int)stage_run_muldiv((unsigned)out, (unsigned)in, STAGE_RUN_ONE);
+    w = (int)stage_run_muldiv(whole, (unsigned)w, STAGE_RUN_ONE);
+    return degrees < 0 ? -w : w;
+}
+
+/* sin of an angle in 1/16 degree, 4096 = 1.0 (Bhaskara I's form: within 0.0016 of the sine, and smooth). */
+static int stage_run_sin(int a16)
+{
+    int x = a16 % 5760, neg = 0;
+    unsigned prod, num;
+
+    if (x < 0)
+        x += 5760;
+    if (x >= 2880) {
+        x -= 2880;
+        neg = 1;
+    }
+    prod = (unsigned)x * (unsigned)(2880 - x);  /* 256 x deg x (180 - deg) */
+    num = stage_run_muldiv(4u * prod, 4096, 40500u * 256u - prod);
+    return neg ? -(int)num : (int)num;
+}
+
+/* The eye turned by a16 (1/16 degree) round the vertical line through the point looked at (x and z; y kept). */
+static void stage_run_turn(const short eye[3], const short focus[3], int a16, short out[3])
+{
+    int s = stage_run_sin(a16), c = stage_run_sin(a16 + 1440);
+    long long dx = eye[0] - focus[0], dz = eye[2] - focus[2];
+    long long x = focus[0] + ((dx * c - dz * s) >> 12);
+    long long z = focus[2] + ((dx * s + dz * c) >> 12);
+
+    out[0] = (short)(x < -32768 ? -32768 : x > 32767 ? 32767 : x);
+    out[1] = eye[1];
+    out[2] = (short)(z < -32768 ? -32768 : z > 32767 ? 32767 : z);
+}
+
+/* (5a minor m1) frames_to_wait (00bfd0f4, signed byte) at the settle: with the chain at its mode 10 (step 3), held for
+   this DLL's fades (`fade` frames, or the game's 14 when unknown) + 2 frames, at most 127, so the battle does not go on
+   while the new enemies and the knocked-out still fade in; a higher wait is kept; any other mode leaves it as it is. */
+#define STAGE_RUN_CHAIN_FADE    14          /* 0042a841 `c6 05 f0 d0 bf 00 0e`: the chain's mode 9 fade (FFNx keeps it) */
+static int stage_run_settle_wait(DWORD step, int mode, int fade, int wait)
+{
+    int want;
+
+    if (step != 3 || mode != 10)
+        return wait;
+    want = (fade > 0 ? fade : STAGE_RUN_CHAIN_FADE) + 2;
+    if (want > 127)
+        want = 127;
+    return wait < want ? want : wait;
+}
+
+/* (5a minor m5) The frames the fades need once the chain's mode 9 is seen: 00bfd0f0 is read before 0042a5d0 writes
+   its 14 into it, so at least the chain's own 14 + 2. */
+static int stage_run_need_at9(int need, int f)
+{
+    int want = (f > STAGE_RUN_CHAIN_FADE ? f : STAGE_RUN_CHAIN_FADE) + 2;
+
+    return need < want ? want : need;
+}
 /* STAGE MOVE PURE END */
 
 /* STAGE MOVE RUN BEGIN  (CreateFileA, GetFileSize, ReadFile, CloseHandle, InterlockedIncrement, lstrcpynA, wsprintfA,
@@ -67554,7 +71240,10 @@ static LONG stage_move_on;          /* 1: on; -1: not (the line at start-up); 0:
 static LONG stage_move_logged;
 static LONG stage_move_placements;  /* the game's placements of a next formation's enemies (00429f9b), counted */
 static int stage_move_applied;      /* this frame's 0042e5a6 made the moved matrix current (0042e9f0, 0042ea24 read it) */
-static DWORD stage_move_slot_words[2][STAGE_SLOT_BYTES / 4];   /* the two slots (DLL memory, the game's layout) */
+static DWORD stage_move_slot_words[3][STAGE_SLOT_BYTES / 4];   /* the two slots (DLL memory, the game's layout); (movement M3)
+                                                                  [2] the still sky parts' slot of a turned frame */
+static int stage_turn_on;           /* (movement M3) 1: 00662ad8 is the exe's (a frame may turn); -1 not */
+static LONG stage_turn_said;
 static struct {
     int armed;                      /* a sectioned stage is served for this battle */
     int verdict;                    /* 0: its stage not loaded yet; 1: drawn moved; -1: not in this battle */
@@ -67564,7 +71253,12 @@ static struct {
     char label[48], battle[128];
     struct stage_frame frame;
     struct stage_cut cut;
+    struct stage_run run;           /* (Junon stage 5a) a move made by a run */
     short first[3], rest[3];        /* the offset of the section drawn, as the two slots take it */
+    /* (movement M3) an area's frame (FRAMES PURE): the stage turned by `yaw` (4096ths) with its point `pivot` drawn at the
+       arena point `at` (after a recentre: the area's origin at the arena's, at = 0; during a carry: the walkers' point).
+       0: first / rest above, as a section, a cut or a run set them */
+    int turned, yaw, pivot[3], at[3];  /* (yaw: q16 of 4096ths, 0 .. 2^28 - 1) */
 } stage_move;
 
 static BOOL stage_move_say(void)
@@ -67596,16 +71290,436 @@ static void stage_move_place(int section)
 {
     int a;
 
+    stage_move.turned = 0;              /* (movement M3) a section's own frame again */
     for (a = 0; a < 3; a++)
         stage_split(-stage_move.frame.anchor[section][a], &stage_move.first[a], &stage_move.rest[a]);
 }
 
-/* The moved stage given back: nothing of the game's was written, so nothing is put back. Main thread. */
+/* ---- (Junon stage 5a) the run (stage5/PLAN.md 4.2, 13; PLAN_CHECK m1-m4, m8, m9) --------------------------------
+   With `move = run` in stage.ini, a `next` formation's new section is reached by a RUN, not a cut:
+   - the request (stage_move_next) waits until the visual chain (00429d8a) is at its modes 7-10 (m1: the last enemy's
+     death is over, 009ae10c == 3);
+   - then, every frame in 0042e5a6: the stage's offset eases along the anchors' line by real (unpaused) time; the party
+     runs: each standing member's base idle byte 009ab0f2 is 0x0d, the game's own "running away" (FUN_004326bf: script
+     13, `95 07 fe c0`, animation 07, the same run the escape's script 14 plays), saved and put back (a member asleep,
+     stopped or petrified is left as it is: m9); a member knocked out fades out (00be11b6 |= 2, as the summon fades the
+     party) and fades in at the arrival; the battle's time stands (009ab0cc bit value 1, which nothing in the exe
+     writes: FUN_004324b6 holds every gauge while 009ab0cc & 3, m8); the view turns round the point it looks at by
+     run_camera degrees and back (the travelling camera, around the game's own camera build at 0041bda4: the eye is
+     written only for the build and put back, as a state's home view is); the chain is held at its mode 10 by
+     frames_to_wait 00bfd0f4 >= 2, every frame, paused ones too (m2: 0042d992 lowers it right after this call);
+   - the new enemies are hidden until the arrival: bit 0 of their row's display copy 00bf205c is cleared (0042ca34 then
+     leaves them undrawn, 0042c31c does not show them), and they are not present (actor flags 009ab0e0 0x08 cleared,
+     0x10 kept: no menu or cursor reaches them, m3), the game's masks made again (FUN_00432c60);
+   - at the arrival the section is the new one exactly and the party stops; once the fades of the move have had their
+     time (a fade on a model still fading would be cut short), the hidden enemies' bits come back and they fade in
+     (unless the chain's own mode 9 is still to come, which shows them itself), the knocked-out members fade in, the
+     time runs again, and the chain is let go.
+   Caps: the wait for mode 7 (10 s unpaused: then the section jumps), the run's own frames ((run_most + 2) x 240), the
+   settling (240 frames). Every release of the stage puts back the base idles and the time bit.
+   Not touched: the cut (move = cut, and a run longer than run_most). */
+#define ADDR_RUN_CHAIN_STEP     0x009ae10cu  /* dword: 00429d8a's step; 3 = its modes 7-10 */
+#define ADDR_RUN_WAIT           0x00bfd0f4u  /* signed byte: frames_to_wait (mode 10 ends the chain at 0; 0042d992 lowers it) */
+#define ADDR_RUN_TIME_FLAGS     0x009ab0ccu  /* word: & 3 holds every ATB gauge (FUN_004324b6, 00432528) */
+#define ADDR_RUN_ROW_SHOWN      0x00bf205cu  /* dword, 0xc per enemy row (actor - 4): bit 0 drawn (0042ca34, 0042c31c); 11 rows
+                                                under more_enemies = on (grown in place) */
+#define ADDR_RUN_ROW_COUNT      0x00bf2050u  /* signed byte: the formation's enemies placed (00429fc8) */
+#define ADDR_RUN_ACTOR_FLAGS    0x009ab0e0u  /* dword, 0x68 per actor: 0x08 present, 0x10 counted (FUN_00432c60) */
+#define ADDR_RUN_PARTY_SLOT     BAT(A6, 0x009a87f4u)  /* char, 0x10 per actor: -1 = no one there (FUN_0042e275) */
+#define ADDR_RUN_CAMERA_EYE     0x00bf2158u  /* 3 shorts: the eye the camera is built from (= ADDR_CAMERA_EYE) */
+#define ADDR_RUN_CAMERA_FOCUS   0x00bfb1a0u  /* 3 shorts: the point looked at (= ADDR_CAMERA_FOCUS) */
+#define FN_RUN_MASKS            0x00432c60u  /* FUN_00432c60(): the present, counted, dead and targetable masks from the flags */
+#define STAGE_RUN_BASE_RUN      0x0d         /* the base idle of a member running away (script 13) */
+#define STAGE_RUN_STILL_STATUS  0x00004404u  /* sleep 0x4, stop 0x400, petrification 0x4000: left standing (m9) */
+#define STAGE_RUN_FADE_DEFAULT  SUMMON_FADE_FRAMES
+
+static BOOL camera_true_install(void);
+static int stage_run_on;                /* 1: the bytes the run rests on are the exe's; -1 not (move = run is a cut) */
+static struct {
+    BYTE base_saved[3], base_set[3], faded[3];
+    int time_set, time_said;
+    DWORD hidden, absent;               /* actors whose 00bf205c bit 0, whose 0x08, this run cleared */
+    int camera;                         /* the travelling camera: 1 the build is followed, 0 not */
+    int quiet, need, saw9;              /* unpaused frames since the last fade began; how many the fades need */
+    int fade;                           /* frames of the fades this DLL asks for */
+    LARGE_INTEGER last, freq;
+    int have_last;
+} stage_run_rt;
+
+/* The fades' length: the game's own summon fade of the party (14 x the driver's battle frame multiplier). */
+static int stage_run_fade_frames(void)
+{
+    int why;
+
+    return summon_fade_length((const unsigned char *)SITE_SUMMON_FADE_CODE, &why);
+}
+
+/* Microseconds since the last call (0 while paused: the pause is not counted). */
+static int stage_run_clock(int paused)
+{
+    LARGE_INTEGER now;
+    unsigned long long d;
+    int dt;
+
+    if (!stage_run_rt.freq.QuadPart && !QueryPerformanceFrequency(&stage_run_rt.freq))
+        stage_run_rt.freq.QuadPart = -1;
+    if (stage_run_rt.freq.QuadPart <= 0 || stage_run_rt.freq.HighPart || !QueryPerformanceCounter(&now))
+        return paused ? 0 : STAGE_RUN_FRAME_US;
+    d = (unsigned long long)(now.QuadPart - stage_run_rt.last.QuadPart);
+    dt = !stage_run_rt.have_last ? STAGE_RUN_FRAME_US
+       : d > stage_run_rt.freq.LowPart ? STAGE_RUN_DT_MAX
+       : (int)stage_run_muldiv((unsigned)d, 1000000u, stage_run_rt.freq.LowPart);
+    stage_run_rt.last = now;
+    stage_run_rt.have_last = 1;
+    return paused ? 0 : dt;
+}
+
+/* The enemies of the new formation not present until the arrival (m3); the game's masks again when one changed. */
+static void stage_run_keep_absent(void)
+{
+    int a, end = battle_limits_actor_end(), changed = 0;
+
+    for (a = 4; a < end && a < 32; a++) {
+        DWORD *flags = (DWORD *)(ADDR_RUN_ACTOR_FLAGS + a * 0x68);
+
+        if (*flags & 8) {
+            *flags &= ~8u;
+            stage_run_rt.absent |= 1u << a;
+            changed = 1;
+        }
+    }
+    if (changed)
+        ((void (__cdecl *)(void))FN_RUN_MASKS)();
+}
+
+/* The run starts (the chain at mode 7): the party runs, the knocked-out fade out, time stands, the new enemies hide. */
+static void stage_run_start(void)
+{
+    int s, a, faded = 0, running = 0, still = 0, count, end = battle_limits_actor_end();
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+    stage_run_rt.fade = stage_run_fade_frames();
+    for (s = 0; s < 3; s++) {
+        DWORD status;
+        BYTE *base, *show;
+
+        stage_run_rt.base_set[s] = stage_run_rt.faded[s] = 0;
+        if (*(const signed char *)(ADDR_RUN_PARTY_SLOT + s * 0x10) == -1)
+            continue;
+        status = *(const DWORD *)(ADDR_TICK_STATUS + s * 0x10);
+        show = (BYTE *)(ADDR_ACTOR_SHOW_FLAGS + s * ACTOR_EFFECT_STRIDE);
+        if (status & 1) {
+            if (!(*show & 6)) {
+                *(BYTE *)(ADDR_ACTOR_FADE_FLAGS + s * ACTOR_EFFECT_STRIDE) |= 2;
+                stage_run_rt.faded[s] = 1;
+                faded++;
+            }
+            continue;
+        }
+        if (status & STAGE_RUN_STILL_STATUS) {
+            still++;
+            continue;
+        }
+        base = (BYTE *)(ADDR_IDLE_BASE + s * 0x68);
+        stage_run_rt.base_saved[s] = *base;
+        *base = STAGE_RUN_BASE_RUN;
+        stage_run_rt.base_set[s] = 1;
+        running++;
+    }
+    if (faded) {
+        *(BYTE *)ADDR_FADE_TIMER = (BYTE)stage_run_rt.fade;
+        stage_run_rt.quiet = 0;
+        if (stage_run_rt.need < stage_run_rt.fade + 2)
+            stage_run_rt.need = stage_run_rt.fade + 2;
+    }
+    stage_run_rt.time_set = !(*time & 1);
+    *time |= 1;
+    count = *(const signed char *)ADDR_RUN_ROW_COUNT;
+    if (count > end - 4)
+        count = end - 4;
+    for (a = 4; a < 4 + count && a < 32; a++) {
+        DWORD *row = (DWORD *)(ADDR_RUN_ROW_SHOWN + (a - 4) * 0xc);
+
+        if (*row & 1) {
+            *row &= ~1u;
+            stage_run_rt.hidden |= 1u << a;
+        }
+    }
+    stage_run_rt.camera = stage_move.frame.run_camera && camera_true_install();
+    if (stage_move_say())
+        log_line("stage_section: %s: the party runs from section %d to section %d (%d.%02d s; %d running, %d knocked out fading out, %d left standing: asleep, stopped or petrified); the battle's time stands%s; enemies hidden till the arrival: %08lx; the camera %s",
+                 stage_move.battle, stage_move.run.from, stage_move.run.to, stage_move.run.length / 1000000, stage_move.run.length / 10000 % 100,
+                 running, faded, still, stage_run_rt.time_set ? "" : " (it stood already)", stage_run_rt.hidden >> 4,
+                 !stage_move.frame.run_camera ? "holds the resting view (run_camera = 0)"
+                 : stage_run_rt.camera ? "travels (turns out and back round the point it looks at)"
+                                       : "holds the resting view (the camera's build at 0041bda4 could not be followed: the line \"camera roll\")");
+}
+
+/* The base idles put back (where the game has not written another meanwhile). */
+static void stage_run_bases_back(void)
+{
+    int s;
+
+    for (s = 0; s < 3; s++) {
+        BYTE *base = (BYTE *)(ADDR_IDLE_BASE + s * 0x68);
+
+        if (!stage_run_rt.base_set[s])
+            continue;
+        stage_run_rt.base_set[s] = 0;
+        if (*base == STAGE_RUN_BASE_RUN)
+            *base = stage_run_rt.base_saved[s];
+        else if (stage_move_say())
+            log_line("stage_section: %s: member %d's base idle is %02x, not the run's: left as the game wrote it", stage_move.battle, s, *base);
+    }
+}
+
+/* The time bit given back (only the bit this run set). */
+static void stage_run_time_back(void)
+{
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+    if (stage_run_rt.time_set)
+        *time &= (WORD)~1u;
+    stage_run_rt.time_set = 0;
+}
+
+/* The end of the move in the battle (the fades have had their time; or cut short): enemies back and faded in, the
+   knocked-out faded in, the time running. `why` for the line. */
+static void stage_run_settled(const char *why)
+{
+    int s, a, fade_enemies, ins = 0, end = battle_limits_actor_end(), held, wait;
+    BYTE mode = *(const BYTE *)ADDR_BATTLE_MODE;
+    DWORD step = *(const DWORD *)ADDR_RUN_CHAIN_STEP;
+
+    stage_run_bases_back();
+    /* the chain's own mode 9 (0042ca34, then a fade-in for every enemy) still to come: it shows them itself */
+    fade_enemies = !(step == 3 && mode >= 7 && mode <= 9);
+    if (stage_run_rt.hidden || stage_run_rt.absent || stage_run_rt.faded[0] || stage_run_rt.faded[1] || stage_run_rt.faded[2])
+        *(BYTE *)ADDR_FADE_TIMER = (BYTE)(stage_run_rt.fade > 0 ? stage_run_rt.fade : STAGE_RUN_FADE_DEFAULT);
+    for (a = 4; a < end && a < 32; a++) {
+        if (stage_run_rt.hidden & (1u << a)) {
+            *(DWORD *)(ADDR_RUN_ROW_SHOWN + (a - 4) * 0xc) |= 1;
+            if (fade_enemies) {
+                *(BYTE *)(ADDR_ACTOR_FADE_FLAGS + a * ACTOR_EFFECT_STRIDE) |= 4;
+                ins++;
+            }
+        }
+        if (stage_run_rt.absent & (1u << a))
+            *(DWORD *)(ADDR_RUN_ACTOR_FLAGS + a * 0x68) |= 8;
+    }
+    if (stage_run_rt.absent)
+        ((void (__cdecl *)(void))FN_RUN_MASKS)();
+    for (s = 0; s < 3; s++)
+        if (stage_run_rt.faded[s]) {
+            *(BYTE *)(ADDR_ACTOR_FADE_FLAGS + s * ACTOR_EFFECT_STRIDE) |= 4;
+            stage_run_rt.faded[s] = 0;
+            ins++;
+        }
+    stage_run_time_back();
+    held = *(signed char *)ADDR_RUN_WAIT;
+    wait = stage_run_settle_wait(step, mode, stage_run_rt.fade, held);
+    if (wait != held)
+        *(signed char *)ADDR_RUN_WAIT = (signed char)wait;  /* (m1) the chain's mode 10 waits for these fades */
+    if (stage_move_say())
+        log_line("stage_section: %s: %s at section %d: %d fade(s) in (%s), the enemies present again, the battle's time runs%s",
+                 stage_move.battle, why, stage_move.cut.current, ins, fade_enemies ? "the enemies by this DLL" : "the enemies by the chain's own mode 9",
+                 wait != held ? "; the chain held for the fades" : "");
+    stage_run_rt.hidden = stage_run_rt.absent = 0;
+    stage_run_rt.camera = 0;
+}
+
+/* The run's frame (from stage_move_compose_hook, every frame the stage is drawn while a run is asked): the offset
+   stage_move.first / rest made for this frame. */
+static void stage_run_frame(void)
+{
+    struct stage_run *r = &stage_move.run;
+    int paused = *(const BYTE *)ADDR_MOVE_PAUSED != 0, dt = stage_run_clock(paused), event, point[3], a;
+    BYTE mode = *(const BYTE *)ADDR_BATTLE_MODE;
+    DWORD step = *(const DWORD *)ADDR_RUN_CHAIN_STEP;
+    int chain = step == 3 && mode >= 7 && mode <= 10;
+
+    if (!paused) {
+        if (stage_run_rt.quiet < 0x7fff)
+            stage_run_rt.quiet++;
+        if (chain && mode == 9 && !stage_run_rt.saw9) {     /* the chain's fade-in of every new enemy begins now */
+            int f = *(const signed char *)ADDR_FADE_TIMER;
+
+            stage_run_rt.saw9 = 1;
+            stage_run_rt.quiet = 0;
+            stage_run_rt.need = stage_run_need_at9(stage_run_rt.need, f);  /* (m5) */
+        }
+    }
+    if (r->state != STAGE_RUN_IDLE)
+        stage_run_keep_absent();
+    event = stage_run_step(r, dt, paused, chain, stage_run_rt.quiet >= stage_run_rt.need);
+    if (event & STAGE_RUN_JUMPED) {
+        stage_move.cut.current = r->to;
+        stage_move_place(r->to);
+        if (stage_move_say())
+            log_line("stage_section: %s: the battle's chain was not seen at its mode 7 in %d s: no run, the section jumps to %d", stage_move.battle,
+                     STAGE_RUN_WAIT_CAP / 1000000, r->to);
+        stage_run_settled("jumped");
+        return;
+    }
+    if (event & STAGE_RUN_STARTED)
+        stage_run_start();
+    if (r->state == STAGE_RUN_GO) {
+        stage_run_point(&stage_move.frame, r->from, r->to, stage_run_ease(stage_run_time(r), r->ease), point);
+        for (a = 0; a < 3; a++)
+            stage_split(-point[a], &stage_move.first[a], &stage_move.rest[a]);
+    }
+    if (event & STAGE_RUN_ARRIVED) {
+        stage_move.cut.current = r->to;
+        stage_move_place(r->to);
+        stage_run_bases_back();
+        if (stage_move_say())
+            log_line("stage_section: %s: run arrived at section %d after %d frames%s: the stage is drawn moved by (%d, %d, %d)", stage_move.battle,
+                     r->to, r->frames, (event & STAGE_RUN_CAPPED) ? " (CAPPED: its frames ran out before its time)" : "",
+                     stage_move.first[0] + stage_move.rest[0], stage_move.first[1] + stage_move.rest[1], stage_move.first[2] + stage_move.rest[2]);
+    }
+    if (event & STAGE_RUN_SETTLED)
+        stage_run_settled("settled");
+    if (r->state == STAGE_RUN_GO || r->state == STAGE_RUN_SETTLE) {
+        WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+        if (chain && *(signed char *)ADDR_RUN_WAIT < 2)
+            *(signed char *)ADDR_RUN_WAIT = 2;  /* (m2) every frame, paused too: the chain's mode 10 waits */
+        if (stage_run_rt.time_set && !(*time & 1)) {
+            *time |= 1;                         /* (m8) a script cleared it (the AI's address 0x2160): once more, one line */
+            if (!stage_run_rt.time_said++ && stage_move_say())
+                log_line("stage_section: %s: the time bit (009ab0cc value 1) was found cleared during the run: set again", stage_move.battle);
+        }
+    }
+}
+
+/* A move asked of a run (stage_move_next): TRUE when it is a run (it starts at the chain's mode 7). */
+static BOOL stage_run_request(int from, int to, const char *where)
+{
+    int length;
+
+    if (stage_move.frame.move != STAGE_MOVE_RUN)
+        return FALSE;
+    if (stage_move.turned) {            /* (movement M3) the run goes from anchor to anchor: not from an area's frame */
+        if (stage_move_say())
+            log_line("stage_section: %s: move = run, but the stage stands in an area's frame (a move's recentre), not at section %d's anchor: a cut", where, from);
+        return FALSE;
+    }
+    if (stage_run_on <= 0) {
+        if (stage_move_say())
+            log_line("stage_section: %s: move = run, but the run is NOT on (the start-up line \"stage_section: run\"): a cut", where);
+        return FALSE;
+    }
+    if (!stage_run_plan(&stage_move.frame, from, to, &length)) {
+        if (stage_move_say())
+            log_line("stage_section: %s: a run from section %d to %d would take %d.%02d s, more than run_most = %d: a cut", where, from, to,
+                     length / 1000000, length / 10000 % 100, stage_move.frame.run_most);
+        return FALSE;
+    }
+    if (stage_move.cut.state != STAGE_CUT_IDLE)
+        return FALSE;                   /* (a cut in its fade: the cut takes this one too) */
+    stage_run_begin(&stage_move.run, from, to, length, stage_move.frame.run_most, stage_move.frame.run_ease);
+    stage_run_rt.hidden = stage_run_rt.absent = 0;
+    stage_run_rt.quiet = 0x7fff;
+    stage_run_rt.need = 0;
+    stage_run_rt.saw9 = 0;
+    stage_run_rt.time_set = stage_run_rt.time_said = 0;
+    stage_run_rt.have_last = 0;
+    stage_move.cut.target = to;
+    if (stage_move_say())
+        log_line("stage_section: %s: the battle moves from section %d to section %d: a run of %d.%02d s (run_speed %d, run_ease %d%%, run_camera %d), once the chain reaches its mode 7",
+                 where, from, to, length / 1000000, length / 10000 % 100, stage_move.frame.run_speed, stage_move.frame.run_ease,
+                 stage_move.frame.run_camera);
+    return TRUE;
+}
+
+/* A run given up with the stage (stage_move_release): the battle is over or another begins, so only what outlives it
+   is put back (the base idles, the time bit); the rows are the next battle's business. */
+static void stage_run_drop(const char *why)
+{
+    if (stage_move.run.state == STAGE_RUN_IDLE)
+        return;
+    stage_run_bases_back();
+    stage_run_time_back();
+    if (stage_move_say())
+        log_line("stage_section: %s: a run from section %d to %d is given up (%s): the base idles and the time bit put back", stage_move.battle,
+                 stage_move.run.from, stage_move.run.to, why);
+    stage_move.run.state = STAGE_RUN_IDLE;
+    stage_run_rt.hidden = stage_run_rt.absent = 0;
+    stage_run_rt.faded[0] = stage_run_rt.faded[1] = stage_run_rt.faded[2] = 0;
+    stage_run_rt.camera = 0;
+}
+
+/* (the travelling camera) Around the game's camera build (camera_true_build, the hook at 0041bda4): the eye turned for
+   this frame of the run, the game's eye kept in `saved`; TRUE when it was written. */
+static BOOL stage_run_camera_begin(short saved[3])
+{
+    short *eye = (short *)ADDR_RUN_CAMERA_EYE;
+    const short *focus = (const short *)ADDR_RUN_CAMERA_FOCUS;
+    int a16, i;
+
+    if (!stage_run_rt.camera || !stage_move.armed || stage_move.run.state != STAGE_RUN_GO)
+        return FALSE;
+    a16 = stage_run_swing(stage_run_time(&stage_move.run), stage_move.frame.run_camera);
+    if (!a16)
+        return FALSE;
+    for (i = 0; i < 3; i++)
+        saved[i] = eye[i];
+    stage_run_turn(saved, focus, a16, eye);
+    return TRUE;
+}
+
+static void stage_run_camera_end(BOOL swapped, const short saved[3])
+{
+    short *eye = (short *)ADDR_RUN_CAMERA_EYE;
+    int i;
+
+    if (swapped)
+        for (i = 0; i < 3; i++)
+            eye[i] = saved[i];
+}
+
+/* At start-up (install_stage_move, after the three calls): the exe's bytes the run rests on, all as expected, or the
+   run is off (move = run then is a cut, one line). */
+static void stage_run_check(void)
+{
+    static const BYTE mode7[] = { 0xc6, 0x05, 0xf4, 0xd0, 0xbf, 0x00 };                    /* 00429f5c: frames_to_wait = (30) */
+    static const BYTE lower[] = { 0xe8, 0x93, 0x0b, 0x00, 0x00, 0x0f, 0xbe, 0x05, 0xf4, 0xd0, 0xbf, 0x00, 0x85, 0xc0, 0x74, 0x0f,
+                                  0x8a, 0x0d, 0xf4, 0xd0, 0xbf, 0x00, 0x80, 0xe9, 0x01, 0x88, 0x0d, 0xf4, 0xd0, 0xbf, 0x00 };
+                                                                                            /* 0042d996: the stage, then the decrement */
+    static const BYTE mode10[] = { 0x0f, 0xbe, 0x0d, 0xf4, 0xd0, 0xbf, 0x00, 0x85, 0xc9, 0x75, 0x1b, 0xc6, 0x05, 0xfc, 0xcd, 0xbf, 0x00, 0x04 };
+                                                                                            /* 0042a00a: mode 10 ends at 0 */
+    static const BYTE fade_row[] = { 0x8b, 0x82, 0x5c, 0x20, 0xbf, 0x00, 0x83, 0xe0, 0x01 }; /* 0042c62c: the fade-in's row bit 0 */
+    static const BYTE draw_row[] = { 0x8b, 0x82, 0x5c, 0x20, 0xbf, 0x00, 0x83, 0xe0, 0x01 }; /* 0042cafe: 0042ca34's row bit 0 */
+    static const BYTE time[] = { 0x66, 0x8b, 0x15, 0xcc, 0xb0, 0x9a, 0x00, 0x83, 0xe2, 0x03 }; /* 00432528: time held while & 3 */
+    static const BYTE masks[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x48 };                     /* 00432c60: FUN_00432c60 */
+    static const struct { DWORD at; const BYTE *bytes; int count; } checks[] = {
+        { 0x00429f5cu, mode7, sizeof mode7 }, { 0x0042d996u, lower, sizeof lower }, { 0x0042a00au, mode10, sizeof mode10 },
+        { 0x0042c62cu, fade_row, sizeof fade_row }, { 0x0042cafeu, draw_row, sizeof draw_row }, { 0x00432528u, time, sizeof time },
+        { FN_RUN_MASKS, masks, sizeof masks },
+    };
+    char differ[sizeof checks / sizeof checks[0] * 9 + 1];
+    unsigned i;
+    int n = 0;
+
+    differ[0] = 0;
+    for (i = 0; i < sizeof checks / sizeof checks[0]; i++)
+        if (!bytes_are(checks[i].at, checks[i].bytes, checks[i].count))
+            n += wsprintfA(differ + n, " %08lx", checks[i].at);
+    stage_run_on = n ? -1 : 1;
+    if (n)
+        log_line("stage_section: run NOT on: the bytes at%s are not as the exe has them: move = run in a stage.ini is a cut", differ);
+    else
+        log_line("stage_section: run on (00429f5c 0042d996 0042a00a 0042c62c 0042cafe 00432528 00432c60 as expected): move = run in a stage.ini makes a `next`'s move a run (the party's base idle 0x0d, the time held by 009ab0cc value 1, the chain held by 00bfd0f4)");
+}
+
+/* The moved stage given back: nothing of the game's was written, so nothing is put back (but a run's base idles and
+   time bit). Main thread. */
 static void stage_move_release(const char *why)
 {
     stage_move_applied = 0;
     if (!stage_move.armed)
         return;
+    stage_run_drop(why);                /* (5a) */
     stage_move.armed = 0;
     if (stage_move_say())
         log_line("stage_section: %s: the stage of %s (%s) is given back (it was %s, at section %d%s)", why, stage_move.battle,
@@ -67718,6 +71832,148 @@ static void stage_move_judge(DWORD d3)
                  stage_move.frame.still ? "; the sky parts 2-4 are not" : "");
 }
 
+/* (movement M3) A slot turned by the frame's yaw (q16 of 4096ths: a carry turns by fractions): the game's own 00662ad8
+   (the routine 0042e599 makes slot 0's with) makes the slot's matrix for a y angle of 1024, which shows where the game
+   keeps +sin and -sin (entries 2 and 6, as its float layout has them); the four entries are then written for the angle
+   -yaw from this DLL's sine (mf_stage_q), so the stage turns as a model's facing turns it, by any fraction. Returns the
+   cos and sin written (4096 = 1). */
+static void stage_frame_turn_q(BYTE *slot, int *cq, int *sq)
+{
+    short *m = (short *)slot;
+    int sig;
+
+    *cq = 4096;
+    *sq = 0;
+    if (!(stage_move.yaw & (MF_TURN_Q16 - 1)) || stage_turn_on <= 0)
+        return;
+    *(short *)(slot + 0x20) = 1024;
+    ((void (__cdecl *)(void *, void *))FN_FRAME_ROTATION)(slot + 0x1e, slot);
+    sig = m[6] < 0 ? -1 : 1;            /* (READ FROM CODE, the flag 0090aaf0 + 0x48 off: 0067be71 puts sin at [8], 0066134b
+                                           takes it to entry 6, +4096 here) */
+    mf_stage_q(-(long long)stage_move.yaw, cq, sq);
+    m[0] = m[8] = (short)*cq;
+    m[6] = (short)(sig * *sq);
+    m[2] = (short)(-sig * *sq);
+    *(short *)(slot + 0x20) = (short)((-(stage_move.yaw + 32768) >> 16) & 4095);    /* (its angle, rounded: for the record only) */
+}
+
+static void stage_frame_turn(BYTE *slot)
+{
+    int cq, sq;
+
+    stage_frame_turn_q(slot, &cq, &sq);
+}
+
+/* (movement M3) Slots a and b of an area's frame: b turned (stage_frame_turn_q), the offset t = at - Rq pivot (every
+   stage point p drawn at Rq (p - pivot) + at) split over a and b as a section's is. */
+static void stage_frame_fill(BYTE *a, BYTE *b)
+{
+    static const short zero[3] = { 0, 0, 0 };
+    long long t[3];
+    short first[3], rest[3];
+    int cq, sq, i, clamped = 0;
+
+    stage_slot_fill(b, (DWORD)a, zero);
+    stage_frame_turn_q(b, &cq, &sq);
+    mf_stage_t(cq, sq, stage_move.pivot, stage_move.at, t);
+    for (i = 0; i < 3; i++) {
+        long long v = t[i];
+
+        if (v > STAGE_FRAME_REACH || v < -STAGE_FRAME_REACH) {
+            v = v > 0 ? STAGE_FRAME_REACH : -STAGE_FRAME_REACH;
+            clamped++;
+        }
+        stage_split((int)v, &first[i], &rest[i]);
+    }
+    if (clamped && !stage_turn_said++ && stage_move_say())
+        log_line("stage_section: %s: an area's frame puts the stage %d axis(es) past %d units: drawn at the edge (the stage is too far from this area)",
+                 stage_move.battle, clamped, STAGE_FRAME_REACH);
+    stage_slot_fill(a, ADDR_MOVE_SLOT0, first);
+    for (i = 0; i < 3; i++) {
+        b[0x26 + 2 * i] = (BYTE)rest[i];
+        b[0x27 + 2 * i] = (BYTE)((WORD)rest[i] >> 8);
+    }
+}
+
+/* (movement M3) The stage frame now: TRUE when the stage is drawn moved in this battle; o the stage point under the
+   arena's origin, *yaw its turn. */
+static BOOL stage_frame_now(int *o, int *yaw)
+{
+    int i, r[3];
+
+    if (!stage_move.armed || stage_move.verdict <= 0)
+        return FALSE;
+    if (!stage_move.turned) {
+        for (i = 0; i < 3; i++)
+            o[i] = -(stage_move.first[i] + stage_move.rest[i]);
+        *yaw = 0;
+        return TRUE;
+    }
+    mf_rot(stage_move.at, stage_move.yaw, r);
+    for (i = 0; i < 3; i++)
+        o[i] = stage_move.pivot[i] - r[i];
+    *yaw = stage_move.yaw;
+    return TRUE;
+}
+
+/* (movement M3) Section n's anchor (TRUE when the stage drawn moved names it). */
+static BOOL stage_frame_anchor(int n, int *o)
+{
+    int i;
+
+    if (!stage_move.armed || stage_move.verdict <= 0 || n < 1 || n > STAGE_SECTIONS_MAX || !stage_move.frame.named[n])
+        return FALSE;
+    for (i = 0; i < 3; i++)
+        o[i] = stage_move.frame.anchor[n][i];
+    return TRUE;
+}
+
+/* (movement M3) The frame a recentre leaves: the stage point o under the arena's origin, turned yaw. When that is a
+   section's anchor with no turn, the section itself (a later run or cut starts from it); else an area's frame, at no
+   section (0: a later `next` to any section is a move), pinned at the arena point `eye` (the camera's eye): the game's
+   rounded turn is exact there and off by its rounding times the distance from it elsewhere, so the least on the screen. */
+static void stage_frame_static(const int *o, int yaw, const int *eye)
+{
+    int n, i, r[3];
+
+    yaw = mf_turn_reduce(yaw);
+    for (n = 1; n <= STAGE_SECTIONS_MAX && !(!yaw && stage_move.frame.named[n] && stage_move.frame.anchor[n][0] == o[0] &&
+                                            stage_move.frame.anchor[n][1] == o[1] && stage_move.frame.anchor[n][2] == o[2]); n++)
+        ;
+    if (n <= STAGE_SECTIONS_MAX) {
+        stage_move_place(n);
+        stage_move.cut.current = stage_move.cut.target = n;
+        return;
+    }
+    stage_move.turned = 1;
+    stage_move.yaw = yaw;
+    mf_rot(eye, yaw, r);
+    for (i = 0; i < 3; i++) {
+        stage_move.pivot[i] = o[i] + r[i];
+        stage_move.at[i] = eye[i];
+    }
+    stage_move.cut.current = stage_move.cut.target = 0;
+}
+
+/* (movement M3) A carry's frame this frame: the stage turned yaw, its point `pivot` drawn at the arena point `at`. */
+static void stage_frame_pivot(int yaw, const int *pivot, const int *at)
+{
+    int i;
+
+    stage_move.turned = 1;
+    stage_move.yaw = mf_turn_reduce(yaw);
+    for (i = 0; i < 3; i++) {
+        stage_move.pivot[i] = pivot[i];
+        stage_move.at[i] = at[i];
+    }
+}
+
+/* (movement M3) A frame may turn (00662ad8 as the exe has it). */
+static BOOL stage_frame_turn_ok(void)
+{
+    return stage_turn_on > 0;
+}
+
 /* At 0042e5a6 (push 00bf2168): the cut's step and its black quad, the game's FUN_004302e8 on slot 0, then the two DLL
    slots composed under it (the moved matrix current). Every frame the stage is drawn. */
 static void __cdecl stage_move_compose_hook(DWORD slot)
@@ -67725,15 +71981,24 @@ static void __cdecl stage_move_compose_hook(DWORD slot)
     int on, event, alpha;
 
     stage_move_applied = 0;
+    if (slot == ADDR_MOVE_SLOT0)
+        waves_frame();                  /* (Junon stage 5b) the waiting rows held (m7); a shown wave present after its fade */
+    if (slot == ADDR_MOVE_SLOT0)
+        mw_frame();                     /* (movement M2) a walk's frame */
     if (stage_move.armed) {
         DWORD d3 = *(const DWORD *)ADDR_MOVE_BATTLE_3D;
 
-        if (stage_move.verdict > 0 && d3 != stage_move.d3)
+        if (stage_move.verdict > 0 && d3 != stage_move.d3) {
+            if (stage_move.run.state != STAGE_RUN_IDLE)
+                stage_run_settled("given up");  /* (m4) mid-battle: rows, present bits, fades and time back first */
             stage_move_release("the battle's 3D data is not the one the stage was moved in");
+        }
         else if (!stage_move.verdict)
             stage_move_judge(d3);
     }
     on = stage_move.armed && stage_move.verdict > 0 && slot == ADDR_MOVE_SLOT0;
+    if (on && stage_move.run.state != STAGE_RUN_IDLE)
+        stage_run_frame();              /* (5a) a run: its offset in stage_move.first / rest for this frame */
     if (on) {
         event = stage_cut_step(&stage_move.cut, *(const BYTE *)ADDR_MOVE_PAUSED != 0, stage_move_placements);
         if (event & STAGE_CUT_SWITCHED) {
@@ -67756,19 +72021,43 @@ static void __cdecl stage_move_compose_hook(DWORD slot)
     if (on) {
         BYTE *a = (BYTE *)stage_move_slot_words[0], *b = (BYTE *)stage_move_slot_words[1];
 
-        stage_slot_fill(a, ADDR_MOVE_SLOT0, stage_move.first);
-        stage_slot_fill(b, (DWORD)a, stage_move.rest);
+        if (stage_move.turned)
+            stage_frame_fill(a, b);     /* (movement M3) an area's frame: b turned, a and b's offsets from its pivot */
+        else {
+            stage_slot_fill(a, ADDR_MOVE_SLOT0, stage_move.first);
+            stage_slot_fill(b, (DWORD)a, stage_move.rest);
+        }
         ((void (__cdecl *)(DWORD))FN_MOVE_COMPOSE)((DWORD)a);
         ((void (__cdecl *)(DWORD))FN_MOVE_COMPOSE)((DWORD)b);
         stage_move_applied = 1;
     }
 }
 
+static BOOL mf_sky_offset(short *off);      /* (movement M3, fix r1) FRAMES, in WALKS */
+
 /* At 0042e9f0 (part 2, the far band's first): with still sky parts, slot 0's own matrix current again, then the game's
-   draw. */
+   draw. (movement M3, fix r1) While a follow camera is carried by F (x -> R(eY) x + b), the still sky is drawn at b
+   (that camera build's own), turned by the stage frame's yaw only: seen through the carried camera it is the sky turned
+   by the frame's yaw and eY, never nearer, so it neither drifts during the walk nor jumps at the recentre. */
 static void __cdecl stage_move_sky_first_hook(DWORD n, DWORD buffer, DWORD a, DWORD b)
 {
-    if (stage_move_applied && stage_move.frame.still) {
+    short off[3];
+
+    if (stage_move_applied && stage_move.frame.still && mf_sky_offset(off)) {
+        BYTE *c = (BYTE *)stage_move_slot_words[2];
+
+        stage_slot_fill(c, ADDR_MOVE_SLOT0, off);
+        if (stage_move.turned)
+            stage_frame_turn(c);
+        ((void (__cdecl *)(DWORD))FN_MOVE_COMPOSE)((DWORD)c);
+    } else if (stage_move_applied && stage_move.frame.still && stage_move.turned && (stage_move.yaw & (MF_TURN_Q16 - 1))) {
+        BYTE *c = (BYTE *)stage_move_slot_words[2];     /* (movement M3) the still sky turns with the frame, not moved */
+        static const short zero[3] = { 0, 0, 0 };
+
+        stage_slot_fill(c, ADDR_MOVE_SLOT0, zero);
+        stage_frame_turn(c);
+        ((void (__cdecl *)(DWORD))FN_MOVE_COMPOSE)((DWORD)c);
+    } else if (stage_move_applied && stage_move.frame.still) {
         ((void (__cdecl *)(DWORD))FN_MOVE_SET_ROTATION)(ADDR_MOVE_SLOT0);
         ((void (__cdecl *)(DWORD))FN_MOVE_SET_PLACE)(ADDR_MOVE_SLOT0);
     }
@@ -67807,7 +72096,18 @@ static void stage_move_next(int f, const char *where)
         return;
     }
     if (rule == STAGE_NEXT_MOVE) {
-        int what = stage_cut_request(&stage_move.cut, section, stage_move_placements);
+        int what;
+
+        if (stage_move.run.state != STAGE_RUN_IDLE) {     /* (5a) a run not over: it ends where it was going */
+            stage_move.cut.current = stage_move.run.to;
+            stage_move_place(stage_move.run.to);
+            stage_move.run.state = STAGE_RUN_IDLE;
+            stage_run_settled("cut short by another move");
+            from = stage_move.cut.target;
+        }
+        if (stage_run_request(from, section, where))
+            return;                     /* (5a) */
+        what = stage_cut_request(&stage_move.cut, section, stage_move_placements);
 
         if (stage_move_say())
             log_line("stage_section: %s: the battle moves from section %d to section %d: %s", where, from, section,
@@ -67894,8 +72194,3088 @@ static void install_stage_move(int *ok, int *total)
     log_line("stage_section: %s (%08lx -> %08lx, %08lx and %08lx -> %08lx: %d of 3 chained; %08lx %08lx %08lx %08lx %08lx and the bytes round them as expected): a stage folder with a %s is drawn moved to a formation's stage_section, and a `next` formation's stage_section moves the battle (a cut: fade out, the new section, fade in)",
              patched == 3 ? "on" : "NOT on", SITE_MOVE_COMPOSE, FN_MOVE_COMPOSE, SITE_MOVE_SKY_FIRST, SITE_MOVE_SKY_LAST, FN_MOVE_PART,
              patched, FN_MOVE_COMPOSE, FN_MOVE_PART, FN_MOVE_SET_ROTATION, FN_MOVE_SET_PLACE, FN_MOVE_DESCRIPTOR, STAGE_FRAME_FILE);
+    if (patched == 3)
+        stage_run_check();              /* (5a) the run's own bytes: its own line, after this one */
+    if (patched == 3) {                 /* (movement M3) an area's turn: the game's own rotation routine, called */
+        static const BYTE rotation[] = { 0x55, 0x8b, 0xec, 0x81, 0xec, 0x58, 0x01, 0x00, 0x00, 0xa1, 0xf0, 0xaa, 0x90, 0x00, 0x83, 0x78, 0x48, 0x00 };
+
+        stage_turn_on = bytes_are(FN_FRAME_ROTATION, rotation, sizeof rotation) ? 1 : -1;
+        log_line(stage_turn_on > 0 ? "stage_section: turns on (%08lx as expected): an area's turn turns the stage (and its still sky parts) with the game's own rotation"
+                                   : "stage_section: turns NOT on: the bytes at %08lx are not as the exe has them: a move into a turned area is made with no area",
+                 FN_FRAME_ROTATION);
+    }
 }
 /* STAGE MOVE RUN END */
+
+/* ==== (Junon stage 5b) WAVES BEGIN ====
+   One battle in waves (stage5/PLAN.md 4.3, 12, 13; PLAN_CHECK m6, m7; stage5/5b/BUILD_5B.md). A DLL formation with a
+   [waves N] section (en_waves) starts with its `stay` rows and wave 1; the rows of waves 2 and up are in the battle from
+   its start, hidden the game's own way: row flags e6 ff ff ff (& 0x1f = 0x06: not drawn, not present, not counted), as
+   Reno's Pyramids and Grangalan's children (READ FROM CODE: FUN_005d0690 copies row +0x0c & 0x1f into the actor's flags
+   009ab0e0; under more_enemies = on rows 7-11 through the moved row table E1, its rows 005d098c / 005d0727; FUN_0042a869
+   copies it into the display copy 00bf205c, whose bit 0 FUN_0042ca34 and the fade-in FUN_0042c31c read). Their models
+   are loaded and placed with the others; their opening AI runs as every row's.
+   A hidden row is out of the fight: no ATB (FUN_004320ac runs an enemy's gauge only when it is counted, 0x10), no target
+   (menus and FUN_005dc390 take the present ones, 0x08), not in the win test.
+   - H4: the call of FUN_00432c60 at 0041c647, in the battle loop's mode 0xb after each action, just before the win test
+     (009a8896 & ~009aad26 & the enemies == 0: won), is chained (patch_call_chained): the game's routine, then
+     waves_after_action. Every victory passes there (its only writer of 009ab0c2 |= 0x20 is 0041c72c).
+   - The next wave comes when its trigger holds: `after dead` (every row of the earlier waves out: not in 009a8896 &
+     ~009aad26, the win test's own words), `after hp R P` (row R's HP at or below P per cent of its most), or, whatever
+     the trigger, when no enemy is left to fight (the last resort, PLAN M1: so the battle never ends with a wave unfought,
+     and never stands with nothing to fight). One wave an action; a wave that brings no living row is followed at once by
+     the next (the last resort again), so the win test never sees a counted row that cannot come.
+   - A wave comes in place, with the game's fade-in: each living row's flags |= 0x11 (drawn, counted: the win test sees
+     it at once), its display copy bit 0, its ATB step made again (FUN_004339c2) and a start gauge as a `next` gives one
+     (FUN_004381d5: (FUN_005c8bdc(0x40) + 0x80) << 8), the fade-in asked (00be11b6 |= 4, length 00bfd0f0 = the game's
+     summon fade). It is not present (0x08: no cursor, no target) until the fade has had its time (its length + 2
+     unpaused frames, counted in 0042e5a6 when the stage hook is on), or at the next action at the latest; then the
+     masks again (FUN_00432c60).
+   - m7: every frame (0042e5a6) and after every action, the rows still waiting that nothing has shown (0x18 clear) have
+     their ATB gauge and step 0, so nothing (a timed status of an author's opening AI) runs their gauge. A held row that
+     an author's AI shows (4023 / 4024) gets its step back (FUN_004339c2) at the next hold or its wave, whichever first.
+   - Spoils: the game's own victory sum (FUN_00430dd0, 004314c5: rows 0-5, 0-10 under `on`) counts a row only when its
+     status has 0x4001 (dead or stone) and it is not in 009aad24 (READ FROM CODE). A row is never left hidden at a
+     victory (the last resort), so every wave is fought and counted once; a row that never came (an escape) gives nothing.
+   Armed at the formation's write (enemies_overwrite), released at every new load (a `next`'s too: it replaces every
+   enemy) and at the battle's end. Nothing waits on a list; nothing is patched but the one call. */
+#define SITE_WAVES_MASKS        0x0041c647u  /* battle_loop_0041c0bb +0x58c: e8 14 66 01 00 (call FUN_00432c60) */
+#define FN_WAVES_MASKS          0x00432c60u  /* FUN_00432c60(): the present / counted / dead / targetable masks from the flags */
+#define FN_WAVES_STEP           0x004339c2u  /* FUN_004339c2(actor): its ATB step from its statuses (cdecl) */
+#define FN_WAVES_RANDOM         0x005c8bdcu  /* FUN_005c8bdc(n): (a random byte x n) >> 8 (cdecl) */
+#define ADDR_WAVES_TARGETABLE   0x009a8896u  /* word: the targetable mask (FUN_00432c60: counted or present, for an enemy) */
+#define ADDR_WAVES_STONE        0x009aad26u  /* word: the actors whose status has 0x4000 (FUN_00432c60); out for the win test */
+#define ADDR_WAVES_STATUS       0x009ab0dcu  /* dword, 0x68 per actor: the statuses, bit 0 dead (grown in place: more_enemies) */
+#define ADDR_WAVES_FLAGS        0x009ab0e0u  /* dword, 0x68 per actor: 0x01 drawn, 0x08 present, 0x10 counted */
+#define ADDR_WAVES_HP           0x009ab108u  /* dword, 0x68 per actor */
+#define ADDR_WAVES_HP_MOST      0x009ab10cu  /* dword, 0x68 per actor */
+#define ADDR_WAVES_ROW_SHOWN    0x00bf205cu  /* dword, 0xc per enemy row: bit 0 drawn (0042ca34, 0042c31c); 11 rows under `on` */
+#define ADDR_WAVES_TIMERS       BAT(A5, 0x009a8b10u)  /* 0x44 per actor: word +2 the ATB step, word +4 the gauge */
+#define WAVES_LOG_MAX           60           /* log lines a battle */
+#define WAVES_PRESENT_CAP       600          /* unpaused frames: a shown wave is present by then whatever the fade */
+
+/* WAVES PURE BEGIN  (no Win32 call: tested natively, stage5/5b/test) */
+#define WAVES_WHY_DEAD          1            /* `after dead` holds */
+#define WAVES_WHY_HP            2            /* `after hp R P` holds */
+#define WAVES_WHY_LAST          3            /* nothing is left to fight: the wave comes whatever its trigger */
+#define WAVES_WHY_MOVED         4            /* (movement M2) its trigger held, and its move has arrived (or was cut) */
+#define WAVES_WHY_ATTACK        5            /* (movement M4) `after attack`: its move was asked (TRIGGERS) */
+
+struct waves_plan {
+    int rows, count;                        /* the formation's rows (1-11), its waves (1-EN_WAVES_MOST) */
+    BYTE wave_of[EN_ROWS_MOST];             /* EN_WAVE_STAY or the row's wave */
+    BYTE after[EN_WAVES_MOST + 1], hp_row[EN_WAVES_MOST + 1], hp_percent[EN_WAVES_MOST + 1];
+    BYTE retire[EN_WAVES_MOST + 1], music[EN_WAVES_MOST + 1];   /* (movement M4) `retire fade`; `music N` (0 none) */
+};
+
+/* Why wave `next` comes now (WAVES_WHY_*), or 0. `live`: bit i = row i is in the fight (counted or present, not dead,
+   not stone: the win test's words); hp / hp_most: each row's. */
+static int waves_due(const struct waves_plan *p, int next, unsigned live, const DWORD *hp, const DWORD *hp_most)
+{
+    int i;
+
+    if (next < 2 || next > p->count)
+        return 0;
+    if (p->after[next] == EN_AFTER_HP) {
+        int r = p->hp_row[next];
+
+        if (r < p->rows && (unsigned long long)hp[r] * 100u <= (unsigned long long)hp_most[r] * p->hp_percent[next])
+            return WAVES_WHY_HP;
+    } else if (p->after[next] == EN_AFTER_ATTACK) {
+        ;                               /* (movement M4) only its move's ask brings it (TRIGGERS), or the last resort */
+    } else {
+        for (i = 0; i < p->rows; i++)
+            if (p->wave_of[i] != EN_WAVE_STAY && p->wave_of[i] < next && (live & (1u << i)))
+                break;
+        if (i == p->rows)
+            return WAVES_WHY_DEAD;
+    }
+    return !(live & ((1u << p->rows) - 1u)) ? WAVES_WHY_LAST : 0;     /* the trigger has not held: the last resort only */
+}
+
+/* (movement M4) The rows wave w retires as it comes (`retire fade`): the earlier waves' rows (never a stay row) still in
+   the fight (`live`, waves_due's words: counted or present, not dead, not stone), bit i = row i. */
+static unsigned waves_retiring(const struct waves_plan *p, int w, unsigned live)
+{
+    unsigned m = 0;
+    int i;
+
+    if (w < 2 || w > p->count || !p->retire[w])
+        return 0;
+    for (i = 0; i < p->rows; i++)
+        if (p->wave_of[i] != EN_WAVE_STAY && p->wave_of[i] < w && (live & (1u << i)))
+            m |= 1u << i;
+    return m;
+}
+
+/* (movement M4) May the battle's music change now (READ FROM CODE)? Not once the battle is ending: endBattleFlags
+   009ab0c2 (0041c72c |= 0x20 at a win; not 0 while an escape goes on, the AI's 2110), or the end's own music due (009a89c0:
+   the victory fanfare, 004311b2; 009a8b04: the other end music, 00431104: battle_fight_end 0042dc20 plays them), and not
+   with nothing left to fight (`live` 0: the win test right after H4 ends the battle), nor with no party member left
+   (`party` 0: the loss test right after H4, 0041c6df-0041c704: (009a8896 & ~009aad26 & 0x0f) == 0 -> end flags |= 0x22,
+   and the game-over music follows: fix r1). */
+static int waves_music_ok(WORD end_flags, WORD fanfare_due, WORD end_music_due, unsigned live, unsigned party)
+{
+    return !end_flags && !fanfare_due && !end_music_due && live != 0 && party != 0;
+}
+
+/* The rows still waiting (their wave `next` or later): bit i = row i. */
+static unsigned waves_waiting(const struct waves_plan *p, int next)
+{
+    unsigned m = 0;
+    int i;
+
+    for (i = 0; i < p->rows; i++)
+        if (p->wave_of[i] != EN_WAVE_STAY && p->wave_of[i] >= next)
+            m |= 1u << i;
+    return m;
+}
+/* WAVES PURE END */
+
+static int waves_on;                    /* 1: H4 chained, the bytes as the exe has them; -1 not (a [waves] scene is refused) */
+static DWORD waves_masks_next = FN_WAVES_MASKS;
+static struct {
+    int armed;
+    char battle[128];
+    struct waves_plan plan;
+    int next;                           /* the first wave not yet come (2 .. count + 1) */
+    DWORD pending;                      /* actors shown, not yet present (their fade-in) */
+    DWORD frozen;                       /* actors whose ATB step waves_hold set to 0 (given back when shown) */
+    DWORD deferred;                     /* (movement M2) the waiting wave's rows this DLL counted (0x10) until its move arrives */
+    int moving, moving_why;             /* (movement M2) the wave that waits for its move (0 none), and why it came */
+    int quiet, need;                    /* unpaused frames since they were shown; how many the fade needs */
+    int fade;
+    DWORD retired;                      /* (movement M4) actors `retire fade` took out of the fight: their ATB held */
+    LONG logged;
+} waves_rt;
+
+/* (movement M4) TRIGGERS, after the walks */
+static void tr_arm(int f, const char *where);
+static void tr_release(const char *why);
+static void tr_poll(void);
+static int tr_answer(BOOL moving);
+static void tr_wave_starts(int w);
+static void tr_music_flush(void);
+
+static int waves_say(void)
+{
+    return InterlockedIncrement(&waves_rt.logged) <= WAVES_LOG_MAX;
+}
+
+/* Rows in the fight now (the win test's words: targetable, not stone), bit i = row i. */
+static unsigned waves_live(void)
+{
+    unsigned m = (unsigned)(*(const WORD *)ADDR_WAVES_TARGETABLE & ~*(const WORD *)ADDR_WAVES_STONE) >> 4;
+
+    return m & ((1u << waves_rt.plan.rows) - 1u);
+}
+
+/* A row this DLL froze gets its ATB step back (FUN_004339c2) when it is not dead: an author's AI showed it. */
+static void waves_thaw(int a)
+{
+    if (!(waves_rt.frozen & (1u << a)))
+        return;
+    waves_rt.frozen &= ~(1u << a);
+    if (!(*(const DWORD *)(ADDR_WAVES_STATUS + a * 0x68) & 1))
+        ((void (__cdecl *)(int))FN_WAVES_STEP)(a);
+}
+
+/* m7: the rows still waiting that nothing has shown: ATB gauge and step 0. A row that an author's AI shows (the vanilla
+   4023 / 4024 writes: flags 0x18) gets its step back here, since nothing in the game remakes it on a flag write. */
+static void waves_hold(void)
+{
+    unsigned waiting = waves_waiting(&waves_rt.plan, waves_rt.next);
+    int i, a;
+
+    for (a = 4; waves_rt.retired && a < 4 + waves_rt.plan.rows; a++)   /* (movement M4) a retired row never acts again */
+        if (waves_rt.retired & (1u << a)) {
+            BYTE *t = (BYTE *)(ADDR_WAVES_TIMERS + a * 0x44);
+
+            *(WORD *)(t + 2) = 0;
+            *(WORD *)(t + 4) = 0;
+        }
+    for (i = 0; i < waves_rt.plan.rows; i++) {
+        int a = 4 + i;
+        BYTE *t = (BYTE *)(ADDR_WAVES_TIMERS + a * 0x44);
+
+        if (!(waiting & (1u << i)))
+            continue;
+        if (!(*(const DWORD *)(ADDR_WAVES_FLAGS + a * 0x68) & 0x18) || (waves_rt.deferred & (1u << a))) {
+            *(WORD *)(t + 2) = 0;
+            *(WORD *)(t + 4) = 0;
+            waves_rt.frozen |= 1u << a;
+        } else
+            waves_thaw(a);
+    }
+}
+
+/* The shown rows present (0x08) once their fade has had its time (`why` for the line), the masks again. */
+static void waves_present(const char *why)
+{
+    DWORD made = 0;
+    int a;
+
+    if (!waves_rt.pending)
+        return;
+    for (a = 4; a < 4 + waves_rt.plan.rows; a++)
+        if (waves_rt.pending & (1u << a)) {
+            DWORD *flags = (DWORD *)(ADDR_WAVES_FLAGS + a * 0x68);
+
+            if ((*flags & 0x10) && !(*(const DWORD *)(ADDR_WAVES_STATUS + a * 0x68) & 1)) {
+                *flags |= 8;
+                made |= 1u << a;
+            }
+        }
+    waves_rt.pending = 0;
+    ((void (__cdecl *)(void))FN_WAVES_MASKS)();
+    if (waves_say())
+        log_line("waves: %s: the shown enemies are present (targets) %s: actors %04lx", waves_rt.battle, why, made);
+}
+
+/* Wave w comes in place (`why` WAVES_WHY_*): its living rows drawn and counted, their ATB, the fade-in. (movement M2)
+   Called by waves_start, or by WALKS at its move's arrival (the wave waited, its rows counted by this DLL: `deferred`). */
+static void waves_show(int w, int why)
+{
+    struct waves_plan *p = &waves_rt.plan;
+    int i, shown = 0, dead = 0, already = 0;
+    DWORD actors = 0;
+    char own[40];
+
+    if (!waves_rt.armed || w != waves_rt.next || w < 2 || w > p->count)
+        return;                         /* (released meanwhile, or shown already) */
+    if (why == WAVES_WHY_MOVED)
+        why = waves_rt.moving_why;
+    waves_rt.moving = 0;
+    for (i = 0; i < p->rows; i++) {
+        int a = 4 + i;
+        DWORD *flags = (DWORD *)(ADDR_WAVES_FLAGS + a * 0x68);
+        BYTE *t = (BYTE *)(ADDR_WAVES_TIMERS + a * 0x44);
+
+        if (p->wave_of[i] != w)
+            continue;
+        if (waves_rt.deferred & (1u << a)) {
+            waves_rt.deferred &= ~(1u << a);
+            *flags &= ~0x10u;           /* (counted by this DLL while its move walked: shown as a hidden row is) */
+        }
+        if (*(const DWORD *)(ADDR_WAVES_STATUS + a * 0x68) & 1) {
+            dead++;                         /* (died hidden: it stays out, and counts for the spoils as any dead row) */
+            continue;
+        }
+        if (*flags & 0x18) {
+            already++;                      /* (an author's AI showed it already: left as it is, its step given back) */
+            waves_thaw(a);
+            continue;
+        }
+        *flags |= 0x11;
+        *(DWORD *)(ADDR_WAVES_ROW_SHOWN + i * 0xc) |= 1;
+        ((void (__cdecl *)(int))FN_WAVES_STEP)(a);
+        *(WORD *)(t + 4) = (WORD)(((((int (__cdecl *)(int))FN_WAVES_RANDOM)(0x40) & 0xff) + 0x80) << 8);
+        *(BYTE *)(ADDR_ACTOR_FADE_FLAGS + a * ACTOR_EFFECT_STRIDE) |= 4;
+        actors |= 1u << a;
+        shown++;
+    }
+    waves_rt.frozen &= ~actors;
+    if (shown) {
+        *(BYTE *)ADDR_FADE_TIMER = (BYTE)waves_rt.fade;
+        waves_rt.pending |= actors;
+        waves_rt.quiet = 0;
+        waves_rt.need = waves_rt.fade + 2;
+    }
+    waves_rt.next = w + 1;
+    ((void (__cdecl *)(void))FN_WAVES_MASKS)();
+    if (waves_say()) {
+        if (p->after[w] == EN_AFTER_HP)
+            wsprintfA(own, "after hp %d %d", p->hp_row[w] + 1, p->hp_percent[w]);
+        else if (p->after[w] == EN_AFTER_ATTACK)
+            wsprintfA(own, "after attack");     /* (movement M4) */
+        else
+            wsprintfA(own, "after dead");
+        log_line("waves: %s: wave %d of %d comes (%s%s%s): %d shown in place with the game's fade-in (actors %04lx), %d died hidden, %d already shown by the AI; targets once the fade is over",
+                 waves_rt.battle, w, p->count, why == WAVES_WHY_LAST ? "the last resort, nothing else is left to fight; its own trigger " : "", own,
+                 why == WAVES_WHY_LAST ? " had not held" : why == WAVES_WHY_DEAD ? ": every row of the earlier waves is out"
+                 : why == WAVES_WHY_ATTACK ? ": its move was asked" : ": it holds",
+                 shown, actors, dead, already);
+    }
+}
+
+/* Wave `next` comes (`why` WAVES_WHY_*): its move first (M1: a jump, a hidden row then shown at its new place), and the
+   wave in place; (movement M2) or, for a move that walks, the move queued and the wave waiting for its arrival: its
+   living rows counted (0x10: no victory meanwhile), still not drawn nor present, their ATB held (waves_hold). */
+static void waves_start(int why)
+{
+    struct waves_plan *p = &waves_rt.plan;
+    int w = waves_rt.next, i;
+    DWORD held = 0;
+
+    tr_wave_starts(w);                  /* (movement M4) its retire (the earlier waves' living rows out) and its music */
+    if (!mv_wave(w)) {
+        waves_show(w, why);
+        return;
+    }
+    for (i = 0; i < p->rows; i++) {
+        int a = 4 + i;
+        DWORD *flags = (DWORD *)(ADDR_WAVES_FLAGS + a * 0x68);
+
+        if (p->wave_of[i] != w || (*(const DWORD *)(ADDR_WAVES_STATUS + a * 0x68) & 1) || (*flags & 0x18))
+            continue;
+        *flags |= 0x10;
+        held |= 1u << a;
+    }
+    waves_rt.deferred |= held;
+    waves_rt.moving = w;
+    waves_rt.moving_why = why;
+    waves_hold();
+    ((void (__cdecl *)(void))FN_WAVES_MASKS)();
+    if (waves_say())
+        log_line("waves: %s: wave %d of %d waits for its move (it walks): its rows %04lx counted, hidden and held till the arrival", waves_rt.battle,
+                 w, p->count, held);
+}
+
+/* H4 (after the game's masks, each action): the waiting rows held, the shown ones present, and the next wave when due. */
+static void waves_after_action(void)
+{
+    DWORD hp[EN_ROWS_MOST], hp_most[EN_ROWS_MOST];
+    int i, round;
+
+    if (4 + waves_rt.plan.rows > battle_limits_actor_cap()) {
+        if (waves_say())
+            log_line("waves: %s: %d rows, and this battle holds actors 0-%d (more_enemies): the waves are left alone", waves_rt.battle,
+                     waves_rt.plan.rows, battle_limits_actor_cap() - 1);
+        waves_rt.armed = 0;
+        return;
+    }
+    waves_present("(an action has passed since they were shown)");
+    waves_hold();
+    tr_poll();                          /* (movement M4) move_var read, and 0 written back, after every action */
+    if (mw_after_action() || waves_rt.moving) {
+        tr_answer(TRUE);                /* (movement M4) an ask while a move is queued or walking: dropped, one line */
+        return;                         /* (movement M2) a move queued or walking: no other wave meanwhile */
+    }
+    round = 0;
+    if (tr_answer(FALSE)) {             /* (movement M4) the after attack wave whose move was asked */
+        waves_start(WAVES_WHY_ATTACK);
+        if (waves_rt.moving || waves_live())
+            round = waves_rt.plan.count + 1;    /* (walking, or something to fight: no other wave in this H4) */
+    }
+    for (; round <= waves_rt.plan.count; round++) {
+        int why;
+
+        for (i = 0; i < waves_rt.plan.rows; i++) {
+            hp[i] = *(const DWORD *)(ADDR_WAVES_HP + (4 + i) * 0x68);
+            hp_most[i] = *(const DWORD *)(ADDR_WAVES_HP_MOST + (4 + i) * 0x68);
+        }
+        why = waves_due(&waves_rt.plan, waves_rt.next, waves_live(), hp, hp_most);
+        if (!why)
+            break;
+        waves_start(why);
+        if (waves_live())
+            break;
+    }
+    tr_music_flush();                   /* (movement M4) a wave's music, unless the battle is ending */
+    if (waves_rt.next > waves_rt.plan.count && !waves_live() && waves_say())
+        log_line("waves: %s: no wave is left and no enemy: the battle is won (the game's own test)", waves_rt.battle);
+}
+
+/* H4: the game's FUN_00432c60 (or whoever had the call), then the waves. */
+static void __cdecl waves_masks_hook(void)
+{
+    ((void (__cdecl *)(void))waves_masks_next)();
+    if (waves_rt.armed)
+        waves_after_action();
+}
+
+/* Every frame the stage is drawn (stage_move_compose_hook, slot 0): the waiting rows held (m7); the shown rows present
+   once their fade has had its time. */
+static void waves_frame(void)
+{
+    if (!waves_rt.armed)
+        return;
+    if (!*(const BYTE *)ADDR_MOVE_PAUSED && waves_rt.quiet < 0x7fff)
+        waves_rt.quiet++;
+    waves_hold();
+    if (waves_rt.pending && (waves_rt.quiet >= waves_rt.need || waves_rt.quiet >= WAVES_PRESENT_CAP))
+        waves_present("(their fade-in has had its time)");
+}
+
+/* enemies_overwrite: formation f's waves armed for this battle (or nothing armed). */
+static void waves_arm(int f, const char *where)
+{
+    struct waves_plan *p = &waves_rt.plan;
+    char groups[EN_ROWS_MOST * 3 + 1], triggers[EN_WAVES_MOST * 48 + 1];   /* (movement M4) + " retire fade music 98" */
+    int i, n = 0, t = 0;
+
+    waves_rt.armed = 0;
+    if (!enemies_staged.waves[f])
+        return;
+    if (waves_on <= 0) {
+        log_line("waves: %s: the formation has [waves %d], and the waves are NOT on (the start-up line \"waves:\"): every row stays as the image has it",
+                 where, f);
+        return;
+    }
+    p->rows = enemies_staged.wave_rows[f];
+    p->count = enemies_staged.waves[f];
+    for (i = 0; i < EN_ROWS_MOST; i++)
+        p->wave_of[i] = enemies_staged.wave_of[f][i];
+    for (i = 0; i <= EN_WAVES_MOST; i++) {
+        p->after[i] = enemies_staged.wave_after[f][i];
+        p->hp_row[i] = enemies_staged.wave_hp_row[f][i];
+        p->hp_percent[i] = enemies_staged.wave_hp_percent[f][i];
+        p->retire[i] = enemies_staged.wave_retire[f][i];    /* (movement M4) */
+        p->music[i] = enemies_staged.wave_music[f][i];
+    }
+    waves_rt.retired = 0;
+    waves_rt.next = 2;
+    waves_rt.pending = 0;
+    waves_rt.frozen = 0;
+    waves_rt.deferred = 0;              /* (movement M2) */
+    waves_rt.moving = 0;
+    waves_rt.quiet = 0x7fff;
+    waves_rt.need = 0;
+    waves_rt.fade = stage_run_fade_frames();
+    if (waves_rt.fade <= 0 || waves_rt.fade > 127)
+        waves_rt.fade = SUMMON_FADE_FRAMES;
+    waves_rt.logged = 0;
+    lstrcpynA(waves_rt.battle, where, sizeof waves_rt.battle);
+    for (i = 0; i < p->rows; i++)
+        n += wsprintfA(groups + n, i ? " %d" : "%d", p->wave_of[i]);
+    for (i = 2; i <= p->count; i++) {
+        t += p->after[i] == EN_AFTER_HP ? wsprintfA(triggers + t, "; wave %d after hp %d %d", i, p->hp_row[i] + 1, p->hp_percent[i])
+           : p->after[i] == EN_AFTER_ATTACK ? wsprintfA(triggers + t, "; wave %d after attack", i)
+                                            : wsprintfA(triggers + t, "; wave %d after dead", i);
+        if (p->retire[i])               /* (movement M4) */
+            t += wsprintfA(triggers + t, " retire fade");
+        if (p->music[i])
+            t += wsprintfA(triggers + t, " music %d", p->music[i]);
+    }
+    waves_rt.armed = 1;
+    if (waves_say())
+        log_line("waves: %s: %d waves over %d rows (each row's wave, 0 = stay: %s)%s; the rows of waves 2 and up are hidden till their wave comes",
+                 where, p->count, p->rows, groups, triggers);
+    tr_arm(f, where);                   /* (movement M4) move_var and the move names */
+}
+
+/* At a new load and at the battle's end: nothing armed any more. */
+static void waves_release(const char *why)
+{
+    if (!waves_rt.armed)
+        return;
+    waves_rt.armed = 0;
+    waves_rt.deferred = 0;              /* (movement M2) */
+    waves_rt.moving = 0;
+    waves_rt.retired = 0;               /* (movement M4) */
+    tr_release(why);
+    if (waves_say())
+        log_line("waves: %s: released (%s); the last wave to come was %d of %d", waves_rt.battle, why, waves_rt.next - 1, waves_rt.plan.count);
+}
+
+/* At start-up (enemies_start, before the scenes are read): every byte H4 and the waves rest on as the exe has them, then
+   the call chained; else off (a scene with [waves] is refused at its build). */
+static void install_waves(int *ok, int *total)
+{
+    static const BYTE before[] = { 0x6a, 0x02, 0xe8, 0x79, 0x8b, 0x01, 0x00, 0x83, 0xc4, 0x04 };  /* 0041c63d: push 2; call 004351bd; add esp,4 */
+    static const BYTE after[] = { 0xe8, 0x4f, 0x65, 0x01, 0x00, 0x0f, 0xbf, 0x15, 0x36, 0xad, 0x9a, 0x00 };   /* 0041c64c: call 00432ba0; movsx edx,[009aad36] */
+    static const BYTE win[] = { 0x33, 0xc9, 0x66, 0x8b, 0x0d, 0x96, 0x88, 0x9a, 0x00, 0x33, 0xd2, 0x66, 0x8b, 0x15, 0x26, 0xad, 0x9a,
+                                0x00, 0xf7, 0xd2, 0x23, 0xca, 0x81, 0xe1, 0xf0, 0x03, 0x00, 0x00, 0x85, 0xc9, 0x75, 0x0e, 0x66, 0xa1,
+                                0xc2, 0xb0, 0x9a, 0x00, 0x0c, 0x20 };      /* 0041c70c: targetable & ~stone & enemies == 0: |= 0x20 */
+    static const BYTE masks[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x48 };                     /* 00432c60 */
+    static const BYTE step[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x18, 0x56 };                /* 004339c2 */
+    static const BYTE random[] = { 0x55, 0x8b, 0xec, 0xe8, 0xbd, 0xff, 0xff, 0xff };         /* 005c8bdc */
+    static const BYTE fade_row[] = { 0x8b, 0x82, 0x5c, 0x20, 0xbf, 0x00, 0x83, 0xe0, 0x01 }; /* 0042c62c: the fade-in's row bit 0 */
+    static const BYTE draw_row[] = { 0x8b, 0x82, 0x5c, 0x20, 0xbf, 0x00, 0x83, 0xe0, 0x01 }; /* 0042cafe: 0042ca34's row bit 0 */
+    static const struct { DWORD at; const BYTE *bytes; int count; } checks[] = {
+        { SITE_WAVES_MASKS - 10, before, sizeof before }, { SITE_WAVES_MASKS + 5, after, sizeof after },
+        { 0x0041c70cu, win, sizeof win }, { FN_WAVES_MASKS, masks, sizeof masks }, { FN_WAVES_STEP, step, sizeof step },
+        { FN_WAVES_RANDOM, random, sizeof random }, { 0x0042c62cu, fade_row, sizeof fade_row }, { 0x0042cafeu, draw_row, sizeof draw_row },
+    };
+    char differ[sizeof checks / sizeof checks[0] * 9 + 1];
+    unsigned i;
+    int n = 0;
+
+    (*total)++;
+    if (waves_on)
+        return;
+    differ[0] = 0;
+    for (i = 0; i < sizeof checks / sizeof checks[0]; i++)
+        if (!bytes_are(checks[i].at, checks[i].bytes, checks[i].count))
+            n += wsprintfA(differ + n, " %08lx", checks[i].at);
+    if (n || !patch_call_chained(SITE_WAVES_MASKS, FN_WAVES_MASKS, waves_masks_hook, &waves_masks_next)) {
+        waves_on = -1;
+        log_line("waves: NOT on: the bytes at%s are not as the exe has them (or the call at %08lx could not be chained): a scene with [waves N] is refused",
+                 n ? differ : " (none: the call)", SITE_WAVES_MASKS);
+        return;
+    }
+    waves_on = 1;
+    (*ok)++;
+    log_line("waves: on (%08lx -> %08lx chained, then the waves; %08lx %08lx %08lx and the bytes round them as expected): a DLL formation's [waves N] plays in one battle",
+             SITE_WAVES_MASKS, waves_masks_next, FN_WAVES_MASKS, FN_WAVES_STEP, FN_WAVES_RANDOM);
+    mw_check();                         /* (movement M2) the carrier's routines: one line */
+}
+/* ==== WAVES END ==== */
+
+/* ==== (movement M1) PLACES BEGIN ====
+   Lasting places in a battle (stage6_movement/PLAN.md 1, 3.2, 3.6; PLAN_CHECK m1, m4, m6, m8, m9). The home table
+   00bfd0a0 (3 shorts an actor) is the one truth of where an actor belongs: fa (FUN_00425119), a6, ae, a8, the death
+   reset 0042c0a7 and a `next`'s 0042bf13 put an actor back there, and only the set-up (0042ae73, 0042b8d2), e3 and this
+   DLL write it (READ FROM CODE, PLAN_CHECK 1: 14 stores in the whole exe). So a place written with its home lasts the
+   battle, as the game's own Change keeps a member where its e3 left it. Written together, through the moved-table
+   accessors: the home (x, y, z), the place now (the same), and unless the facing is `keep` the facing 00be12d8 and the
+   home direction 00be1190 (95, f9 and e5 under kind 0 turn an actor back to its home direction, so the two go together).
+   - The party's spots (`party_spots`, en_places): after the game's placement of the party (0042a6c3, the surrounded
+     chain, sur_party_place_hook) and, for a `next` formation, after its enemies are placed (00429f9b,
+     sur_next_enemies_hook). The present slots (009a87f4 + slot x 0x10 != -1) take the layout of their count in slot
+     order, as FUN_0042ae73 lays them out; a count the scene does not give keeps the game's layout. A member in the back
+     row (its flag 0x40 in 009ab0e0, the one Change toggles; 005d0ca0 copies it into 009a87fa, which FUN_0042b4af reads
+     for the game's own step, READ FROM CODE R:238892-238907) stands EN_MV_BACK_STEP behind its spot along its home
+     direction (FUN_0042b4af's step, turned).
+   - A wave's move (`wave K = ... | move NAME`): made in one step (a jump) at H4, when the wave comes (waves_start, before
+     its rows are shown, so a hidden row is shown at its new place), after an action, with every actor finished. The
+     party leg first (to its layout; `row front|back` writes flag 0x40 as Change does, only when 009aad20 < 3, Change's
+     own rule FUN_005c7f60), then each enemy leg (actor 4 + row): a dead row (status bit 0) and a row the battle did not
+     place (00bf2050) are left as they are; a hidden row is placed (not drawn). `row N` writes the row byte 009ab12a
+     (+ actor x 0x68, the formation row's +8 at the load, R:238729) and `cover` the formation row's cover mask (row +0x0a,
+     BAT(E1, 009a879e) + row x 0x10); then FUN_00432c60 makes covered and back row again (R:32966). In a surrounded
+     battle (enemy legs only, en_places) sur_apply then gives each enemy its place, side and facing from its new home.
+   - Facings are written unwrapped (PLAN 1.6, 3.2): the party's in -2048..2047, the enemies' in 0..4095, so 0 (looking
+     along -z) is always written 0, never 4096 (PLAN_CHECK m1: the finger's side is keyed on home direction == 0), and
+     d1's plain average over several targets of one side stays right (the game's sine 00662538 takes any integer).
+   - Range (m6): a home past a short (the back step) is put at the nearest short, one line.
+   Rows are this battle's only (m9: the save's row byte 00dbfdac is read at the set-up, 005cf650; no write back found).
+   Nothing is patched here: the calls are the surrounded chain's and the waves' H4. Armed at the formation's write
+   (enemies_overwrite), released at every load and at the battle's end. */
+#define ADDR_MV_HOME            BAT(A11, 0x00bfd0a0u)  /* 3 shorts per actor: the home place */
+#define ADDR_MV_POSITION        BAT(A1, 0x00be12deu)   /* 3 shorts per actor, MV_ACTOR_STRIDE apart: the place now */
+#define ADDR_MV_FACING          BAT(A1, 0x00be12d8u)   /* short per actor: the facing, 4096 a turn */
+#define ADDR_MV_HOME_DIRECTION  BAT(A1, 0x00be1190u)   /* short per actor: the home direction */
+#define MV_ACTOR_STRIDE         0x1aecu
+#define ADDR_MV_SLOT_ID         BAT(A6, 0x009a87f4u)   /* char, 0x10 per party slot: -1 = no one there */
+#define ADDR_MV_STATUS          0x009ab0dcu            /* dword, 0x68 per actor (grown in place under more_enemies): bit 0 dead */
+#define ADDR_MV_FLAGS           0x009ab0e0u            /* dword, 0x68 per actor: 0x10 counted; 0x40 back row (a party member: Change) */
+#define ADDR_MV_ROW             0x009ab12au            /* byte, 0x68 per actor: an enemy's row (FUN_00432c60: smallest = front) */
+#define ADDR_MV_COVER           BAT(E1, 0x009a879eu)   /* word, 0x10 per formation row: its cover mask (FUN_00432c60) */
+#define ADDR_MV_ENEMY_COUNT     0x00bf2050u            /* signed byte: the enemies FUN_0042b8d2 placed, actors 4 up */
+#define ADDR_MV_KIND_WORD       0x009aad20u            /* word: the battle's kind (FUN_005c7f60: Change only below 3) */
+#define ADDR_MV_BATTLE_KIND     0x00bfd0e0u            /* byte: the live kind (e5 / 0042d227 force 0x800 in kinds 1 and 2) */
+#define FN_MV_MASKS             0x00432c60u            /* FUN_00432c60(): covered, back row and the masks from the flags (cdecl) */
+#define MV_LOG_MAX              40                     /* log lines a battle */
+
+/* PLACES PURE BEGIN  (no Win32 call: tested natively, stage6_movement/m1/test) */
+/* A home direction unwrapped for its side: the party's in -2047..2048, the enemies' in 0..4095 (0 stays 0; 180 degrees
+   is +2048 on both sides, as e5 and 0042d227 write it: review r1 m2). */
+static int mv_unwrap(int f, BOOL party)
+{
+    f = ((f % 4096) + 4096) % 4096;
+    return party && f > 2048 ? f - 4096 : f;
+}
+
+/* v put inside a short (*clamped set when it was not). */
+static int mv_short(int v, int *clamped)
+{
+    if (v > 32767) {
+        *clamped = 1;
+        return 32767;
+    }
+    if (v < -32767) {
+        *clamped = 1;
+        return -32767;
+    }
+    return v;
+}
+
+/* The back-row home of a spot (x, z) for home direction dir: EN_MV_BACK_STEP behind it (a facing f looks along
+   (-sin f, -cos f)): at dir 0, z + 516, as FUN_0042b4af under a kind whose home direction is 0. */
+static void mv_back(int x, int z, int dir, int *hx, int *hz, int *clamped)
+{
+    *hx = mv_short(x + en_sur_div4096(EN_MV_BACK_STEP * en_sur_sin4096(dir)), clamped);
+    *hz = mv_short(z + en_sur_div4096(EN_MV_BACK_STEP * en_sur_sin4096(dir + 1024)), clamped);
+}
+
+/* The first spot of the party layout for `members` present (3: spot[0-2], 2: [3-4], 1: [5]); -1 for none. */
+static int mv_layout_base(int members)
+{
+    return members == 3 ? 0 : members == 2 ? 3 : members == 1 ? 5 : -1;
+}
+/* PLACES PURE END */
+
+static struct {
+    int armed;
+    int start_due;              /* the formation's party_spots wait for the party's placement */
+    char battle[128];
+    struct en_party_spots start;
+    struct en_move wave[EN_WAVES_MOST + 1];
+    LONG logged;
+} mv_rt;
+
+static int mv_say(void)
+{
+    return InterlockedIncrement(&mv_rt.logged) <= MV_LOG_MAX;
+}
+
+/* The centre (x, z) of the party's present members' homes; FALSE when none. */
+static BOOL mv_party_centre(int *cx, int *cz)
+{
+    int k, n = 0, sx = 0, sz = 0;
+
+    for (k = 0; k < 3; k++)
+        if (*(const signed char *)(ADDR_MV_SLOT_ID + k * 0x10) != -1) {
+            const short *home = (const short *)(ADDR_MV_HOME + k * 6);
+
+            sx += home[0];
+            sz += home[2];
+            n++;
+        }
+    if (!n)
+        return FALSE;
+    *cx = sx / n;
+    *cz = sz / n;
+    return TRUE;
+}
+
+/* The centre (x, z) of the enemies in the fight (counted 0x10, not dead); FALSE when none. */
+static BOOL mv_enemy_centre(int *cx, int *cz)
+{
+    int a, n = 0, sx = 0, sz = 0, count = *(const signed char *)ADDR_MV_ENEMY_COUNT;
+
+    if (count > EN_ROWS_MOST)
+        count = EN_ROWS_MOST;
+    if (count > battle_limits_actor_cap() - 4)
+        count = battle_limits_actor_cap() - 4;
+    for (a = 4; a < 4 + count; a++)
+        if ((*(const DWORD *)(ADDR_MV_FLAGS + a * 0x68) & 0x10) && !(*(const DWORD *)(ADDR_MV_STATUS + a * 0x68) & 1)) {
+            const short *home = (const short *)(ADDR_MV_HOME + a * 6);
+
+            sx += home[0];
+            sz += home[2];
+            n++;
+        }
+    if (!n)
+        return FALSE;
+    *cx = sx / n;
+    *cz = sz / n;
+    return TRUE;
+}
+
+/* Facing dir for actor a, unless the live kind is not 0 (a kind-0 formation made pre-emptive by the field's roll, en_tail)
+   and dir is neither 0 nor 0x800: that kind turns its actors back (the builder's m4 rule), so the facing is kept
+   (*write FALSE, one line). Review r1 m1. */
+static int mv_kind_allows(int a, int dir, BOOL *write)
+{
+    BYTE kind = *(const BYTE *)ADDR_MV_BATTLE_KIND;
+
+    if (kind == 0 || dir == 0 || dir == 0x800)
+        return dir;
+    if (mv_say())
+        log_line("places: %s: battle kind %u turns its actors back: actor %d's facing %d is not written (kept)", mv_rt.battle,
+                 kind, a, dir);
+    *write = FALSE;
+    return *(const short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE);
+}
+
+/* The home direction spot s gives actor a standing at (x, z) (*write: FALSE to leave the facing as it is). */
+static int mv_face(int a, const struct en_spot *s, int x, int z, BOOL *write)
+{
+    int cx, cz;
+
+    *write = TRUE;
+    if (s->face_mode == EN_MV_FACE_ANGLE)
+        return mv_kind_allows(a, mv_unwrap(s->face, a < 3), write);
+    if ((s->face_mode == EN_MV_FACE_PARTY && mv_party_centre(&cx, &cz)) ||
+        (s->face_mode == EN_MV_FACE_ENEMIES && mv_enemy_centre(&cx, &cz))) {
+        if (cx != x || cz != z)
+            return mv_kind_allows(a, mv_unwrap(en_sur_facing(cx - x, cz - z), a < 3), write);
+    }
+    *write = FALSE;             /* keep (or no one to face) */
+    return *(const short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE);
+}
+
+/* Actor a's home and place to (x, y, z), its facing and home direction to dir when `write`. */
+static void mv_put(int a, int x, int y, int z, int dir, BOOL write)
+{
+    short *home = (short *)(ADDR_MV_HOME + a * 6), *now = (short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE);
+
+    home[0] = now[0] = (short)x;
+    home[1] = now[1] = (short)y;
+    home[2] = now[2] = (short)z;
+    if (write) {
+        *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)dir;
+        *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)dir;
+    }
+}
+
+/* The party to layout ps (`row` EN_MV_ROW_*), `why` for the line. */
+static void mv_party_to(const struct en_party_spots *ps, int row, const char *why)
+{
+    char text[400];
+    int k, members = 0, base, j = 0, at = 0, rows_changed = 0;
+
+    for (k = 0; k < 3; k++)
+        members += *(const signed char *)(ADDR_MV_SLOT_ID + k * 0x10) != -1;
+    base = mv_layout_base(members);
+    if (base < 0 || !ps->spot[base].given) {
+        if (mv_say())
+            log_line("places: %s: %s: [party_spots %s] gives no places for %d member(s): the party stays where the game put it",
+                     mv_rt.battle, why, ps->name, members);
+        return;
+    }
+    if (row != EN_MV_ROW_KEEP && *(const WORD *)ADDR_MV_KIND_WORD >= 3) {
+        if (mv_say())
+            log_line("places: %s: %s: battle kind %u has no rows to change (Change's rule): the rows are kept", mv_rt.battle, why,
+                     *(const WORD *)ADDR_MV_KIND_WORD);
+        row = EN_MV_ROW_KEEP;
+    }
+    for (k = 0; k < 3; k++) {
+        const struct en_spot *s;
+        DWORD *flags = (DWORD *)(ADDR_MV_FLAGS + k * 0x68);
+        int dir, x, z, clamped = 0;
+        BOOL write;
+
+        if (*(const signed char *)(ADDR_MV_SLOT_ID + k * 0x10) == -1)
+            continue;
+        s = &ps->spot[base + j++];
+        if (row == EN_MV_ROW_FRONT && (*flags & 0x40)) {
+            *flags &= ~0x40u;
+            rows_changed++;
+        } else if (row == EN_MV_ROW_BACK && !(*flags & 0x40)) {
+            *flags |= 0x40;
+            rows_changed++;
+        }
+        dir = mv_face(k, s, s->x, s->z, &write);
+        x = s->x;
+        z = s->z;
+        if (*flags & 0x40)
+            mv_back(s->x, s->z, dir, &x, &z, &clamped);
+        mv_put(k, x, s->y, z, dir, write);
+        if (clamped && mv_say())
+            log_line("places: %s: slot %d's back-row home passes a short: put at (%d, %d) (m6)", mv_rt.battle, k, x, z);
+        at += wsprintfA(text + at, "%s slot %d (%d, %d, %d)%s facing %d%s", at ? ";" : "", k, x, s->y, z,
+                        (*flags & 0x40) ? " back row" : "", dir, write ? "" : " (kept)");
+    }
+    if (mv_say())
+        log_line("places: %s: %s: the party to [party_spots %s]%s:%s", mv_rt.battle, why, ps->name,
+                 rows_changed ? (row == EN_MV_ROW_FRONT ? ", front row" : ", back row") : "", text);
+}
+
+/* (forward) the surrounded triangle again after an enemy move */
+static void sur_apply(const char *when);
+
+/* (movement M2) the walks (WALKS, after the places) */
+static BOOL mw_wave_move(int w, const struct en_move *mv, const char *where);
+static void mf_area_now(const struct en_move *mv, int wave, const char *why);   /* (movement M3) FRAMES, in WALKS */
+
+/* A move's legs made at once (`why` for the lines): M1's jump; (movement M2) a walking move's fallback too. */
+static void mv_jump_move(const struct en_move *mv, const char *why)
+{
+    char text[800];
+    int i, at = 0, count = *(const signed char *)ADDR_MV_ENEMY_COUNT, moved = 0, left = 0;
+
+    if (mv->party)
+        mv_party_to(&mv->party_to, mv->party_row, why);
+    if (count < 0)
+        count = 0;
+    if (count > EN_ROWS_MOST)
+        count = EN_ROWS_MOST;
+    if (count > battle_limits_actor_cap() - 4)
+        count = battle_limits_actor_cap() - 4;
+    text[0] = 0;
+    for (i = 0; i < EN_ROWS_MOST; i++) {
+        const struct en_spot *s = &mv->row[i];
+        int a = 4 + i, dir;
+        BOOL write;
+
+        if (!(mv->legs & (1u << i)))
+            continue;
+        if (i >= count || (*(const DWORD *)(ADDR_MV_STATUS + a * 0x68) & 1)) {
+            left |= 1 << i;             /* not placed in this battle, or dead: left as it is */
+            continue;
+        }
+        dir = mv_face(a, s, s->x, s->z, &write);
+        mv_put(a, s->x, s->y, s->z, dir, write);
+        if (mv->row_set & (1u << i))
+            *(BYTE *)(ADDR_MV_ROW + a * 0x68) = mv->row_byte[i];
+        if (mv->cover_set & (1u << i))
+            *(WORD *)(ADDR_MV_COVER + i * 0x10) = mv->cover[i];
+        moved++;
+        if (at < (int)sizeof text - 80)
+            at += wsprintfA(text + at, "%s row %d (%d, %d, %d) facing %d%s%s", at ? ";" : "", i + 1, s->x, s->y, s->z, dir,
+                            write ? "" : " (kept)", (mv->row_set | mv->cover_set) & (1u << i) ? " row/cover set" : "");
+    }
+    ((void (__cdecl *)(void))FN_MV_MASKS)();       /* covered and back row from the rows (FUN_00432c60) */
+    if (moved && sur.armed && sur.placed)
+        sur_apply(why);                 /* (enemy legs only there) each enemy's place, side and facing from its new home */
+    if (mv_say())
+        log_line("places: %s: %s %s: %d enemy leg(s) made%s%s; rows left as they are (dead or not placed): %04x", mv_rt.battle, why, mv->name,
+                 moved, moved ? ":" : "", text, left);
+}
+
+/* Wave w's move, as the wave comes (waves_start, at H4): TRUE when it walks (movement M2: queued, the wave waits for its
+   arrival); else made at once. */
+static BOOL mv_wave(int w)
+{
+    char why[24];
+
+    if (!mv_rt.armed || w < 2 || w > EN_WAVES_MOST || !mv_rt.wave[w].on)
+        return FALSE;
+    wsprintfA(why, "wave %d's move", w);
+    if (mv_rt.wave[w].walks && mw_wave_move(w, &mv_rt.wave[w], mv_rt.battle))
+        return TRUE;
+    mv_jump_move(&mv_rt.wave[w], why);
+    mf_area_now(&mv_rt.wave[w], w, why);    /* (movement M3) a move into an area made as jumps: the recentre at once */
+    return FALSE;
+}
+
+/* At the party's placement (0042a6c3) or a `next` formation's (00429f9b): the formation's party_spots, once. */
+static void mv_party_start(const char *why)
+{
+    if (!mv_rt.armed || !mv_rt.start_due)
+        return;
+    mv_rt.start_due = 0;
+    mv_party_to(&mv_rt.start, EN_MV_ROW_KEEP, why);
+}
+
+/* enemies_overwrite: formation f's places armed for this battle (or nothing armed). */
+static void mv_arm(int f, const char *where)
+{
+    char moves[EN_WAVES_MOST * (16 + EN_NAME_MAX) + 1];  /* "; wave %d: move %s": 16 + a name, for each wave (review r1 M1) */
+    int w, n = 0, any = 0;
+
+    mv_rt.armed = mv_rt.start_due = 0;
+    copy_bytes((BYTE *)&mv_rt.start, (const BYTE *)&enemies_staged.party_start[f], sizeof mv_rt.start);
+    for (w = 0; w <= EN_WAVES_MOST; w++) {
+        copy_bytes((BYTE *)&mv_rt.wave[w], (const BYTE *)&enemies_staged.wave_move[f][w], sizeof mv_rt.wave[w]);
+        if (w >= 2 && mv_rt.wave[w].on) {
+            any++;
+            n += wsprintfA(moves + n, "; wave %d: move %s", w, mv_rt.wave[w].name);
+        }
+    }
+    moves[n] = 0;
+    if (!mv_rt.start.given && !any)
+        return;
+    mv_rt.logged = 0;
+    lstrcpynA(mv_rt.battle, where, sizeof mv_rt.battle);
+    mv_rt.start_due = mv_rt.start.given;
+    mv_rt.armed = 1;
+    if (mv_say())
+        log_line("places: %s: armed: party_spots %s%s%s", where, mv_rt.start.given ? mv_rt.start.name : "none (the game's)", moves,
+                 any && waves_on <= 0 ? " (the waves are NOT on: no move will be made)" : "");
+}
+
+/* At a new load and at the battle's end: nothing armed any more. */
+static void mv_release(const char *why)
+{
+    if (!mv_rt.armed)
+        return;
+    mv_rt.armed = mv_rt.start_due = 0;
+    if (mv_say())
+        log_line("places: %s: released (%s)", mv_rt.battle, why);
+}
+/* ==== PLACES END ==== */
+
+/* ==== (movement M2) WALKS BEGIN ====
+   True movement in the arena: the walks (stage6_movement/PLAN.md 3.3, 3.4, 3.8 and 11; PLAN_CHECK m5, m7). A wave's move
+   with a walk or fade leg (en_mv_move) is not made at once: an action CARRIES it, so nothing else can start in the
+   middle, and the wave appears at its arrival.
+   - The carrier (PLAN 3.4, 5c's rules): at H4 (waves_start, as the wave comes) the DLL queues the move's carrier attack
+     with the game's own call FUN_00432687(mover, 0, 0x20, FUN_005c7e7a(id), 1 << mover): priority 0 plays before every
+     party command and is not dropped for death, the stash or statuses (CODE R:34850, 34856; 005c7f94 at death uses 1).
+     The wave's living rows get 0x10 (counted: no victory meanwhile), not drawn, not present, ATB 0 (waves_hold). The
+     battle's time stands from the queueing (009ab0cc bit value 1, which nothing in the exe writes: 5a). The state is
+     QUEUED. At each later H4 while QUEUED: the entry in the queue (009a988c: [0] priority, [2] actor, [3] command, [4]
+     the attack's index) or the mover's stash (009a9a8c): there and the mover alive: wait; there and the mover dead:
+     dropped (FUN_005c7f94(mover, 0)) and queued again for the next mover; gone: the move was LOST: made as jumps (M1's),
+     the wave shown, one line. No mover at all: the same jumps.
+   - The hold (PLAN 3.4, check M2): the carrier's effect holds `N move hold`; when its cast reaches frame N the player
+     asks mw_hold every call. Its first call starts the move (PLAYING) when the caster is the queued mover; then it holds
+     while that move is PLAYING, and ends at the latest one frame after any of: the arrival (every walk over and every
+     fade settled: the state is IDLE again), no move PLAYING whatever the reason (every release leaves PLAYING), or its
+     own cap (the move's time + 3 s of real time from its first call, mw_hold_clock: paused calls not counted).
+   - The walk (H1, 0042e5a6, every drawn frame, before the frame's model scripts): real unpaused time (as 5a). Each leg's
+     path from the actor's place at the start (en_mv_path_build: straight, or a centripetal curve through its points)
+     sampled by arc length, eased at both ends (en_mv_ease), after its delay. Written every frame through the moved-table
+     accessors: the place AND the home (PLAN_CHECK m5: an idle with fa, a6 or ab finds the walk's point, not the old
+     home), the facing and the home direction (script 13's `95` sets the facing to the home direction: written together,
+     no flicker). The facing turns along the path (or is kept, or turns to a fixed one) by turn_rate at most, and toward
+     the arrival facing over the last part of the way. A leg whose actor a game mover on the 10-list names (00be10c0 /
+     00bf2e70 + 8, the eight movers FFNx rescales; READ FROM CODE) waits, at most 1 s, then is put at its target at the
+     arrival (one line).
+   - Animations (check M3): the party's through its base byte 009ab0f2 only (FUN_004326bf rewrites 009a87f5 for actors
+     0-2 each tick): `anim run` sets 0x0d (script 13, the escape run in place, 5a), `anim own N` lends slot 0x0d of the
+     member's own model `N fe c0` (a7 N past 0x8d) and sets 0x0d; an enemy's idle number 009a87f5 is set to its type's
+     slot EN_MV_OWN_SLOT, lent `N fe c0` (the builder refuses an attack of that enemy playing that slot; two walkers of
+     one type share it). Each is saved and put back only while it is still this DLL's (a Defend's 0x13 meanwhile is
+     kept). Not lent when the slot already points into this DLL (a state's script_0d, script_bytes: one line), when N is
+     past the model's animations or not loaded (one line: it glides). Status rule: a walker asleep, stopped or
+     petrified (the tick copy 009a8800 & 0x4404, 5a's m9) is carried with anim none, checked every frame (its lend put
+     back at once).
+   - Fades (00be11b6 |= 2 out, |= 4 in; 00bfd0f0 the game's summon fade length, as 5a and 5b): a `fade` leg fades out,
+     is placed when its fade has had its time (its length + 2 unpaused frames) and fades in; the party's knocked-out
+     members with dead = fade do the same, placed at the end of the walk; dead = carry carries them lying, stay leaves
+     them. A dead enemy is never moved (M1); a hidden row (a later wave) is placed at the start (it is not drawn).
+   - Meanwhile every enemy's present bit 0x08 is cleared and remembered (0x10 kept), FUN_00432c60: no cursor on a moving
+     enemy, no victory (5a m3).
+   - The arrival: every walker at its target exactly; homes, facings and home directions (unwrapped as M1: the party's
+     -2047..2048, the enemies' 0..4095); rows and cover as the legs say; FUN_00432c60; sur_apply in a surrounded battle;
+     the lends and base bytes put back; the knocked-out members placed and faded in; the wave shown (waves_show). Once
+     every fade has had its time: the present bits back, the time bit back, IDLE (the hold ends).
+   - Caps and releases: the walk's own cap (the move's time + 2 s: everyone at the targets, one line); the settle's (240
+     frames); the action ending while PLAYING (H4: cut short); the 3D data changing; a new load; the battle's end. Each
+     leaves IDLE with every actor at a target or its old home, never half-way. The script tables are written back only
+     while the model is the one lent in and the entry still this DLL's, and never after the battle's end (its models
+     are freed by then).
+   Nothing is patched here: the calls are the game's (00432687, 005c7e7a, 005c7f94, 00432c60, 004339c2), the sites
+   M1's, 5b's H4 and stage 4's H1, and the native effect player's task. */
+#define ADDR_MW_IDLE            BAT(A6, 0x009a87f5u)   /* char, 0x10 per actor: the idle script number (FUN_0042db05) */
+#define ADDR_MW_QUEUE           0x009a988cu            /* 64 x 8 bytes: [0] priority (ff free), [2] actor, [3] command, [4] index */
+#define ADDR_MW_STASH           BAT(A14, 0x009a9a8cu)  /* 8 bytes per actor: an entry the dequeue put aside ([0] ff: none) */
+#define ADDR_MW_TEN_FNS         0x00be10c0u            /* the 10-list's routines, 10 dwords (FFNx effect10_array_fn) */
+#define ADDR_MW_TEN_DATA        0x00bf2e70u            /* its data, 0x20 a slot: word 0 ffff ended; a mover's word +8 its actor */
+#define FN_MW_QUEUE             0x00432687u            /* FUN_00432687(actor, priority, command, id, targets): 55 8b ec 83 ec 08 8a 45 */
+#define FN_MW_ATTACK_INDEX      0x005c7e7au            /* FUN_005c7e7a(id): its index in the battle's attack table: 55 8b ec 51 c7 45 fc 00 */
+#define ADDR_MW_ATTACK_IDS      MT(T5, 0x009a9444u)    /* the battle's attack IDs, a word each (FUN_005c7e7a's table; moved by more types) */
+#define FN_MW_DROP              0x005c7f94u            /* FUN_005c7f94(actor, priority): the actor's entries of priority up dropped */
+#define MW_LOG_MAX              80                     /* log lines a battle */
+#define MW_STILL_STATUS         0x00004404u            /* sleep, stop, petrification: carried with anim none (5a m9) */
+#define MW_HOLD_SLACK_US        3000000                /* the hold's cap: the move's time + 3 s (real time, unpaused) */
+#define MW_HOLD_UPDATE_US       66667                  /* (polish) one effect update (15 a second): the hold's step when there is no clock */
+#define MW_CAP_SLACK_US         2000000                /* the walk's cap: the move's time + 2 s */
+#define MW_GUARD_US             1000000                /* a leg waits at most this long for a game mover */
+#define MW_SETTLE_CAP           240                    /* unpaused frames for the fades after the walk */
+#define MW_END_TURN_PART        15                     /* per cent of a leg's way: it turns toward its arrival facing there */
+#define MW_IDLE                 0
+#define MW_QUEUED               1
+#define MW_PLAYING              2
+#define MW_FADE_NONE            0
+#define MW_FADE_OUT             1
+#define MW_FADE_IN              2
+#define MW_FADE_DONE            3
+#define MW_LEND_NONE            0
+#define MW_LEND_BASE            1                      /* the party's base byte set to 0x0d */
+#define MW_LEND_IDLE            2                      /* an enemy's idle number set to EN_MV_OWN_SLOT */
+#define MW_TAIL_PARTY_FRAMES    8                      /* (run facing) a member's run after the arrival is turned at most this many
+                                                          unpaused frames (the game leaves it in 2: 004326bf, then 0042db05) */
+#define MW_TAIL_ENEMY_FRAMES    1200                   /* (run facing) an enemy's lent animation: up to the end of its cycle (a guard) */
+
+/* WALKS PURE BEGIN  (no Win32 call: tested natively, stage6_movement/m2/test) */
+/* The hold's answer (1 keep holding) for the carrier cast `serial` (`first`: its first call), the engine's `state`
+   and the cast it started (`playing`); adds `dt_us` (its real time since its last unpaused call) to *spent_us on an
+   unpaused call and ends at `cap_us`. (Polish, review r2 m1: real time, not calls, so FFNx's speed-up, which runs the
+   battle's updates up to 8 times as often, does not end the hold before the walk.) *why: 0 holding, 1 no move for this
+   carrier at its first call, 2 the move is over (arrival or released), 3 its cap. */
+static int mw_hold_rule(int state, WORD playing, WORD serial, int first, int paused, int *spent_us, int dt_us, int cap_us, int *why)
+{
+    *why = 0;
+    if (first) {
+        *spent_us = 0;
+        if (state != MW_PLAYING || playing != serial) {
+            *why = 1;
+            return 0;
+        }
+        return 1;
+    }
+    if (state != MW_PLAYING || playing != serial) {
+        *why = 2;
+        return 0;
+    }
+    if (!paused) {
+        *spent_us = dt_us > 0 && *spent_us < 0x7fffffff - dt_us ? *spent_us + dt_us : dt_us > 0 ? 0x7fffffff : *spent_us;
+        if (*spent_us >= cap_us) {
+            *why = 3;
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The hold's cap in microseconds of unpaused real time for a move of `total_us`: its time + 3 s. */
+static int mw_hold_cap(int total_us)
+{
+    unsigned us = (unsigned)(total_us > 0 ? total_us : 0) + MW_HOLD_SLACK_US;
+
+    return us > 0x7fffffffu ? 0x7fffffff : (int)us;
+}
+
+/* The queue entry of `actor`'s attack `index` (command 0x20): in the queue (1), in its stash (2), or none (0). */
+static int mw_entry_find(const BYTE *queue, const BYTE *stash, int actor, int index)
+{
+    int i;
+
+    for (i = 0; i < 0x40; i++) {
+        const BYTE *e = queue + i * 8;
+
+        if (e[0] != 0xff && e[2] == (BYTE)actor && (e[3] & 0x3f) == 0x20 && (e[4] | e[5] << 8) == index)
+            return 1;
+    }
+    return stash && stash[0] != 0xff && stash[2] == (BYTE)actor && (stash[3] & 0x3f) == 0x20 && (stash[4] | stash[5] << 8) == index ? 2 : 0;
+}
+
+/* A leg's fade one unpaused frame on (`gate`: it may be placed now): MW_FADE_* after it; *place set when it is placed. */
+static int mw_fade_step(int state, int *quiet, int need, int gate, int *place)
+{
+    *place = 0;
+    if (state == MW_FADE_OUT) {
+        if (*quiet < 0x7fff)
+            ++*quiet;
+        if (*quiet >= need && gate) {
+            *place = 1;
+            *quiet = 0;
+            return MW_FADE_IN;
+        }
+        return MW_FADE_OUT;
+    }
+    if (state == MW_FADE_IN) {
+        if (*quiet < 0x7fff)
+            ++*quiet;
+        return *quiet >= need ? MW_FADE_DONE : MW_FADE_IN;
+    }
+    return state;
+}
+/* WALKS PURE END */
+
+struct mw_leg {
+    BYTE on, how, anim, own, ko, lend, still, waited_said, given_up, fade, owner, base_saved, idle_saved, ended, party, pad;
+    int fade_quiet, delay_us, dur_us, wait_us, facing, end_dir, end_write, hint, target[3];
+    BYTE wface, ease;
+    short wface_angle;
+    int turn_step;                      /* 4096ths a second */
+    DWORD *table;                       /* the script table lent in (NULL: none) */
+    DWORD holder, entry_saved;          /* the model's data when lent; the slot's own pointer */
+    BYTE script[8];                     /* the lent script: N fe c0, or a7 N fe c0; (run facing) an enemy's with face_offset
+                                           95 N 95 fe c0 or 95 a7 N 95 fe c0 (mw_offset_pair) */
+    int qtarget[3], qdir;               /* (movement M3) a move into an area: the target and arrival facing in the area's
+                                           frame (target and end_dir are then in the arena the move starts in) */
+    int off;                            /* (run facing) 4096ths added to the facing while the walk's animation plays */
+    int tail, tail_frames;              /* (run facing) after the arrival: that animation still shown (unpaused frames) */
+    struct en_mv_path path;
+};
+static struct {
+    int state, begun, walk_done, settle, wave, wave_shown, wave_quiet, mover, index, hold_us, hold_cap, hold_have;
+    int elapsed_us, total_us, walk_us, fade_len, time_set, time_said, have_last, row_change;
+    WORD serial;
+    DWORD d3, absent;
+    char battle[128];
+    LONG logged;
+    LARGE_INTEGER last, freq, hold_last;
+    struct en_move mv;
+    struct mw_leg leg[BATTLE_ACTORS];
+} mw_rt;
+
+static BOOL mw_check(void);
+
+static int mw_say(void)
+{
+    return InterlockedIncrement(&mw_rt.logged) <= MW_LOG_MAX;
+}
+
+/* ---- (movement M3) FRAMES: a move's area, its follow camera and its carry (stage6_movement/PLAN.md 3.5, 11 M1;
+   PLAN_CHECK m6, m7; FRAMES PURE has the transform). With `area = NAME` every leg's target is in the area's frame (T, Y);
+   the engine walks in the arena the move starts in ("walk space": target R(Y) q + T, arrival facing + Y), and then:
+   - camera = follow: the actors are written in walk space; around the game's camera build (the hook at 0041bda4,
+     camera_true_build) the eye and the point are carried by F (by the walk's progress, turning about the walkers'
+     centre), F is exactly (T, Y) once the arrival snapped every walker, and held there. The RECENTRE runs at H4 after
+     the carrier's action has ended (mw_after_action), never inside the carrier or a camera script: every actor that
+     moves with the world (the party, the stay rows and the rows of the waves so far, dead or alive; never a later wave's
+     hidden row, whose home is already in the area's frame) to R(-Y)(p - T) (a leg's exactly to its target in the area,
+     the others kept within the shorts, PLAN_CHECK m6), facings - Y, the stage frame (O, th) -> (O + R(th) T, th + Y),
+     the native loops held at targets or actors moved the same way, F dropped, and the camera built again at once, so
+     the world and the camera change in one step (by construction the picture does not change; not seen).
+   - frame = carry: the inverse of the same F goes to the world every frame instead (each such actor written from its
+     walk-space place, the stage turned and moved about the walkers' point), the camera is left alone; at the arrival
+     the world is in the area's frame already (the stage frame as after a recentre).
+   - camera = follow with no area: F during the walk only; it is nothing again at the arrival.
+   Fall-backs (one line each): a section the stage does not name, or no stage drawn moved, for a `section` area: the
+   move stays in the arena (its targets there); a turn while the stage's turns are not on: the same; carry with no stage
+   drawn moved, or follow with no camera hook: the other mode, else the move is made at once (the legs at their
+   targets, the recentre in the same step); a walk-space path past the shorts: at once. */
+#define MF_LOG_CLAMP            8                      /* the m6 lines a move at most */
+static struct {
+    int on, area, follow, carry, now;   /* this move's mode (after its fall-backs); now: made at once */
+    int ty, t[3], section;              /* the area (T in the arena the move starts in, Y), its section (0 offset) */
+    int stage, o0[3], th0;              /* the stage drawn moved, its frame at the start (th0: q16 of 4096ths) */
+    struct mf_xf xf;                    /* F as the last frame left it */
+    int c1[3], walkers;                 /* the walkers' centre at the arrival; how many make it */
+    int applied;                        /* follow: F goes to the camera builds */
+    int final;                          /* the world is in the area's frame (the recentre made, or a carry's arrival) */
+    int recentre_due;                   /* follow: the recentre waits for H4 */
+    unsigned mapped, qset;              /* actors moving with the world; the ones of those with an exact area place */
+    short wpos[BATTLE_ACTORS][3], whome[BATTLE_ACTORS][3], wface[BATTLE_ACTORS], wdir[BATTLE_ACTORS];
+    short qpos[BATTLE_ACTORS][3];
+    int last_cam[2][3], have_cam, cam_clamped;
+    int sky[3];                         /* (fix r1) F(0) at the last camera build: where the still sky is drawn */
+    int rides;                          /* (fix r1) loops at the arena riding with the follow camera */
+    char name[EN_NAME_MAX + 1], area_name[EN_NAME_MAX + 1];    /* (fix r1, m4) the move's names, for the lines */
+} mf_rt;
+
+static BOOL camera_true_install(void);
+static void __cdecl camera_true_build(void);
+static int mf_home_view_now(int *camera);
+static void native_loops_recentre(const int *t, int ty);
+static int native_loops_ride_begin(void);
+static void native_loops_ride(const struct mf_xf *f);
+static void native_loops_ride_end(void);
+static int mw_rows(void);
+
+/* Actor a's place (and home: m5) to p, its facing and home direction to dir when `turn` (M2's write). */
+static void mw_put_raw(int a, const int *p, int dir, BOOL turn)
+{
+    short *home = (short *)(ADDR_MV_HOME + a * 6), *now = (short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE);
+    int i;
+
+    for (i = 0; i < 3; i++)
+        home[i] = now[i] = (short)p[i];
+    if (turn) {
+        *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)dir;
+        *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)dir;
+    }
+}
+
+/* Actor a to p (walk space), its facing to `face` and its home direction to dir when `turn`: written as it is, or, while
+   a carry runs, kept in walk space for this frame's carried write (mf_carry_frame). (run facing) The two differ only
+   while a walk's turning animation is about to start or end (mw_offset_pair). */
+static void mw_put_fd(int a, const int *p, int face, int dir, BOOL turn)
+{
+    int i;
+
+    if (mf_rt.on && !mf_rt.final && a >= 0 && a < BATTLE_ACTORS) {
+        for (i = 0; i < 3; i++)
+            mf_rt.wpos[a][i] = mf_rt.whome[a][i] = (short)p[i];
+        if (turn) {
+            mf_rt.wface[a] = (short)face;
+            mf_rt.wdir[a] = (short)dir;
+        }
+        if (mf_rt.carry)
+            return;
+    }
+    mw_put_raw(a, p, dir, turn);
+    if (turn)
+        *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)face;
+}
+
+static void mw_put(int a, const int *p, int dir, BOOL turn)
+{
+    mw_put_fd(a, p, dir, dir, turn);
+}
+
+/* Actor a moves with the world in a move of wave w (the party; a stay row or a row of the waves so far, dead or alive;
+   never a later wave's hidden row, whose home is in the area's frame already). */
+static BOOL mf_moves_with(int a, int w)
+{
+    int i = a - 4, wave;
+
+    if (a < 3)
+        return *(const signed char *)(ADDR_MV_SLOT_ID + a * 0x10) != -1;
+    if (a < 4 || i >= mw_rows())
+        return FALSE;
+    wave = waves_rt.plan.wave_of[i];
+    return wave == EN_WAVE_STAY || wave <= w;
+}
+
+/* The area of move mv now (T, Y and the stage frame): FALSE when the move stays in the arena (its line said why). */
+static BOOL mf_area_of(const struct en_move *mv, int *t, int *ty, int *stage, int *o0, int *th0)
+{
+    int i, anchor[3], d[3];
+
+    *stage = stage_frame_now(o0, th0);
+    *ty = mv->area_turn;
+    if (!*stage) {      /* (fix r2, M1) an area moves the stage under the fight: without a stage drawn moved the recentre would jump */
+        if (mw_say())
+            log_line("frames: %s: move %s: [area %s]: no stage is drawn moved in this battle (an area moves the stage under the fight): the move stays in the arena (its targets there)",
+                     mw_rt.battle, mv->name, mv->area_name);
+        return FALSE;
+    }
+    if (mv->area_section) {
+        if (!stage_frame_anchor(mv->area_section, anchor)) {
+            if (mw_say())
+                log_line("frames: %s: move %s: [area %s] is section %d, and the stage's stage.ini does not name it: the move stays in the arena (its targets there)", mw_rt.battle,
+                         mv->name, mv->area_name, mv->area_section);
+            return FALSE;
+        }
+        for (i = 0; i < 3; i++)
+            d[i] = anchor[i] - o0[i];
+        mf_rot(d, -(long long)*th0, t);     /* (the anchor in the arena now) */
+    } else
+        for (i = 0; i < 3; i++)
+            t[i] = mv->area_offset[i];
+    if ((*ty & 4095) && !stage_frame_turn_ok()) {
+        if (mw_say())
+            log_line("frames: %s: move %s: [area %s] turns %d/4096, and the stage's turns are NOT on (start-up line \"stage_section: turns\"): the move stays in the arena",
+                     mw_rt.battle, mv->name, mv->area_name, *ty);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* The move's mode, at its plan (the hold's first call): area, follow, carry and their fall-backs. */
+static void mf_plan(const struct en_move *mv)
+{
+    BYTE *b = (BYTE *)&mf_rt;
+    unsigned q;
+
+    for (q = 0; q < sizeof mf_rt; q++)
+        b[q] = 0;
+    if (!mv->area && !mv->follow)
+        return;
+    for (q = 0; q < EN_NAME_MAX && mv->name[q]; q++)
+        mf_rt.name[q] = mv->name[q];
+    for (q = 0; q < EN_NAME_MAX && mv->area_name[q]; q++)
+        mf_rt.area_name[q] = mv->area_name[q];
+    mf_rt.follow = mv->follow;
+    mf_rt.carry = mv->carry;
+    if (mv->area && mf_area_of(mv, mf_rt.t, &mf_rt.ty, &mf_rt.stage, mf_rt.o0, &mf_rt.th0)) {
+        mf_rt.area = 1;
+        mf_rt.section = mv->area_section;
+    } else
+        mf_rt.stage = stage_frame_now(mf_rt.o0, &mf_rt.th0);
+    if (mf_rt.carry && (!mf_rt.area || !mf_rt.stage)) {
+        mf_rt.carry = 0;
+        mf_rt.follow = 1;
+        if (mw_say())
+            log_line("frames: %s: move %s: frame = carry, and %s: camera = follow instead", mw_rt.battle, mv->name,
+                     mf_rt.area ? "no stage is drawn moved in this battle" : "the move stays in the arena");
+    }
+    if (mf_rt.follow && !camera_true_install()) {
+        mf_rt.follow = 0;
+        if (mf_rt.area && mf_rt.stage)
+            mf_rt.carry = 1;
+        else if (mf_rt.area)
+            mf_rt.now = 1;
+        if (mw_say())
+            log_line("frames: %s: move %s: camera = follow, and the camera build is not hooked (the start-up line \"camera roll\"): %s", mw_rt.battle,
+                     mv->name, mf_rt.carry ? "frame = carry instead" : mf_rt.now ? "made at once into its area" : "the carrier's own camera");
+    }
+    if (mf_rt.follow && mf_rt.area) {   /* (fix r1, m1) the camera at the arrival (F exact: R(Y) x + T) within the shorts */
+        int k, i, x[3], r[3], over = 0;
+
+        for (k = 0; k < 2; k++) {
+            for (i = 0; i < 3; i++)
+                x[i] = ((const short *)(k ? ADDR_RUN_CAMERA_FOCUS : ADDR_RUN_CAMERA_EYE))[i];
+            mf_rot(x, MF_Q16(mf_rt.ty), r);
+            for (i = 0; i < 3; i++)
+                over |= r[i] + mf_rt.t[i] > 32767 || r[i] + mf_rt.t[i] < -32767;
+        }
+        if (over) {
+            mf_rt.follow = 0;
+            if (mf_rt.stage)
+                mf_rt.carry = 1;
+            else
+                mf_rt.now = 1;
+            if (mw_say())
+                log_line("frames: %s: move %s: camera = follow would carry the view past the shorts at the arrival (the area is too far for this view): %s",
+                         mw_rt.battle, mv->name, mf_rt.carry ? "frame = carry instead" : "made at once into its area");
+        }
+    }
+    mf_rt.on = mf_rt.area || mf_rt.follow;
+    if (mf_rt.on && mw_say())
+        log_line("frames: %s: move %s: %s%s%s; area %s: T (%d, %d, %d), turn %d/4096%s", mw_rt.battle, mv->name,
+                 mf_rt.carry ? "frame = carry" : mf_rt.follow ? "camera = follow" : "no camera of its own", mf_rt.now ? " (at once)" : "",
+                 mf_rt.stage ? "" : " (no stage drawn moved)", mf_rt.area ? mv->area_name : "none", mf_rt.t[0], mf_rt.t[1], mf_rt.t[2], mf_rt.ty,
+                 mf_rt.section ? " (from its section's anchor)" : "");
+}
+
+/* A leg's target and arrival facing (in the area's frame) into walk space (mw_plan). */
+static void mf_leg_area(struct mw_leg *l)
+{
+    int r[3], i;
+
+    if (!mf_rt.area)
+        return;
+    for (i = 0; i < 3; i++)
+        l->qtarget[i] = l->target[i];
+    l->qdir = l->end_dir;
+    mf_rot(l->qtarget, MF_Q16(mf_rt.ty), r);
+    for (i = 0; i < 3; i++)
+        l->target[i] = r[i] + mf_rt.t[i];
+    l->end_dir = mv_unwrap(l->qdir + mf_rt.ty, l->party);     /* (fix r2, m1) in its side's range */
+}
+
+/* (fix r1, m2) A shown leg that keeps its facing (end_face keep on a fade or a jump: end_write FALSE once the walkers'
+   rule is applied) keeps it in walk space; its facing in the area's frame is that less Y (mf_final writes qdir). */
+static void mf_leg_keep(struct mw_leg *l)
+{
+    if (mf_rt.area && !l->end_write) {
+        l->end_dir = l->qdir;
+        l->qdir = mv_unwrap(l->qdir - mf_rt.ty, l->party);      /* (fix r2, m1) */
+    }
+}
+
+/* The walkers' centre now (walk space): the party's walking legs (standing, not knocked out), else every walking leg. */
+static int mf_centre(int *c, BOOL at_targets)
+{
+    int a, i, n = 0, pass;
+
+    c[0] = c[1] = c[2] = 0;
+    for (pass = 0; pass < 2 && !n; pass++)
+        for (a = 0; a < BATTLE_ACTORS; a++) {
+            const struct mw_leg *l = &mw_rt.leg[a];
+
+            if (!l->on || l->how != EN_MV_HOW_WALK || l->ko || (!pass && a >= 3))
+                continue;
+            for (i = 0; i < 3; i++)
+                c[i] += at_targets ? l->target[i] : mf_rt.wpos[a][i];
+            n++;
+        }
+    if (n)
+        for (i = 0; i < 3; i++)
+            c[i] /= n;
+    return n;
+}
+
+/* The first frame of PLAYING (mw_begin, before the legs start): every actor that moves with the world in walk space; the
+   rows of the move's own wave with no leg (hidden) at their homes carried into walk space; F at its start. */
+static void mf_begin(void)
+{
+    int a, i;
+
+    if (!mf_rt.on)
+        return;
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        const short *now = (const short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE), *home = (const short *)(ADDR_MV_HOME + a * 6);
+
+        if (mw_rt.leg[a].on)            /* (every leg's walk-space place starts where it stands) */
+            for (i = 0; i < 3; i++)
+                mf_rt.wpos[a][i] = mf_rt.whome[a][i] = now[i];
+        if (!mf_rt.area || (!mf_moves_with(a, mw_rt.wave) && !mw_rt.leg[a].on))
+            continue;                   /* (a later wave's hidden row with a leg goes to its target in the area too) */
+        mf_rt.mapped |= 1u << a;
+        for (i = 0; i < 3; i++) {
+            mf_rt.wpos[a][i] = now[i];
+            mf_rt.whome[a][i] = home[i];
+        }
+        mf_rt.wface[a] = *(const short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE);
+        mf_rt.wdir[a] = *(const short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE);
+        if (a >= 4 && !mw_rt.leg[a].on && waves_rt.plan.wave_of[a - 4] == mw_rt.wave && mw_rt.wave >= 2) {
+            int h[3] = { home[0], home[1], home[2] }, w[3];
+
+            mf_rt.qset |= 1u << a;      /* (it comes at the arrival, where its row says, in the area's frame) */
+            for (i = 0; i < 3; i++)
+                mf_rt.qpos[a][i] = home[i];
+            mf_rot(h, MF_Q16(mf_rt.ty), w);
+            for (i = 0; i < 3; i++)
+                w[i] += mf_rt.t[i];
+            mw_put(a, w, mf_rt.wdir[a] + mf_rt.ty, TRUE);
+        }
+    }
+    mf_rt.walkers = mf_centre(mf_rt.xf.c0, FALSE);
+    mf_centre(mf_rt.c1, TRUE);
+    for (i = 0; i < 3; i++) {
+        mf_rt.xf.cp[i] = mf_rt.xf.c0[i];
+        mf_rt.xf.t[i] = mf_rt.area ? mf_rt.t[i] : 0;
+    }
+    mf_rt.xf.ty = mf_rt.area ? mf_rt.ty : 0;
+    mf_e_vector(mf_rt.xf.t, mf_rt.xf.ty, mf_rt.xf.c0, mf_rt.c1, mf_rt.xf.ev);
+    mf_rt.xf.e = 0;
+    mf_rt.xf.full = 0;
+    mf_rt.applied = mf_rt.follow;
+    if (mf_rt.follow && mf_rt.area)
+        mf_rt.rides = native_loops_ride_begin();    /* (fix r1) loops at the arena ride with the follow camera */
+    if (mw_say())
+        log_line("frames: %s: move %s begins: %d walker(s) make the centre (%d, %d, %d) -> (%d, %d, %d); E (%d, %d, %d)%s; %d actor(s) move with the world (%04x)",
+                 mw_rt.battle, mw_rt.mv.name, mf_rt.walkers, mf_rt.xf.c0[0], mf_rt.xf.c0[1], mf_rt.xf.c0[2], mf_rt.c1[0], mf_rt.c1[1], mf_rt.c1[2],
+                 mf_rt.xf.ev[0], mf_rt.xf.ev[1], mf_rt.xf.ev[2],
+                 mf_rt.xf.ev[0] * mf_rt.xf.ev[0] + mf_rt.xf.ev[2] * mf_rt.xf.ev[2] > 1500 * 1500 ? " (large: the walkers drift across the picture)" : "",
+                 mf_count(mf_rt.mapped), mf_rt.mapped);
+}
+
+/* The world in the area's frame, in one step (`why` for the line): legs at their targets there, the others carried out
+   of (T, Y) within the shorts (m6), facings - Y, the stage frame moved and turned, the loops (follow only: a carry's
+   moved with the stage), F dropped. */
+static void mf_final(const char *why)
+{
+    int a, i, clamped_actors = 0, residual = 0, o[3], th;
+
+    if (!mf_rt.on || mf_rt.final)
+        return;
+    mf_rt.final = 1;
+    mf_rt.applied = 0;
+    mf_rt.recentre_due = 0;
+    if (mf_rt.rides) {                  /* (fix r1) the riding loops back at their places: the fight is at the origin again */
+        native_loops_ride_end();
+        mf_rt.rides = 0;
+    }
+    if (!mf_rt.area) {
+        if (mw_say())
+            log_line("frames: %s: move %s: %s: the view is the game's own again (no area)", mw_rt.battle, mf_rt.name, why);
+        return;
+    }
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+        int p[3], h[3], d[3], clamped = 0, f, dir;
+
+        if (!(mf_rt.mapped & (1u << a)))
+            continue;
+        if (l->on) {
+            for (i = 0; i < 3; i++)
+                d[i] = mf_rt.wpos[a][i] - mf_rt.t[i];
+            mf_rot(d, -(MF_Q16(mf_rt.ty)), p);
+            for (i = 0; i < 3; i++)
+                residual = mf_abs(p[i] - l->qtarget[i]) > residual ? mf_abs(p[i] - l->qtarget[i]) : residual;
+            mw_put_raw(a, l->qtarget, mv_unwrap(l->qdir, a < 3), TRUE);   /* (fix r2, m1) */
+            for (i = 0; i < 3; i++)     /* (a placement after this, a fade's, writes the area's own) */
+                l->target[i] = l->qtarget[i];
+            l->end_dir = mv_unwrap(l->qdir, a < 3);
+            continue;
+        }
+        if (mf_rt.qset & (1u << a)) {
+            for (i = 0; i < 3; i++)
+                p[i] = h[i] = mf_rt.qpos[a][i];
+        } else {
+            for (i = 0; i < 3; i++)
+                d[i] = mf_rt.wpos[a][i] - mf_rt.t[i];
+            mf_rot(d, -(MF_Q16(mf_rt.ty)), p);
+            for (i = 0; i < 3; i++)
+                d[i] = mf_rt.whome[a][i] - mf_rt.t[i];
+            mf_rot(d, -(MF_Q16(mf_rt.ty)), h);
+        }
+        for (i = 0; i < 3; i++) {
+            ((short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE))[i] = (short)mf_short(p[i], &clamped);
+            ((short *)(ADDR_MV_HOME + a * 6))[i] = (short)mf_short(h[i], &clamped);
+        }
+        f = mf_rt.wface[a] - mf_rt.ty;
+        dir = mf_rt.wdir[a] - mf_rt.ty;
+        *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)mv_unwrap(f, a < 3);
+        *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)mv_unwrap(dir, a < 3);
+        if (clamped) {
+            clamped_actors |= 1 << a;
+            if (mw_say())
+                log_line("frames: %s: actor %d is left past the shorts by the recentre (it stood at (%d, %d, %d)): put at the nearest place within them (PLAN_CHECK m6)",
+                         mw_rt.battle, a, mf_rt.wpos[a][0], mf_rt.wpos[a][1], mf_rt.wpos[a][2]);
+        }
+    }
+    if (mf_rt.stage && stage_frame_now(o, &th)) {   /* (still the stage of the move's start: a release may have come) */
+        int eye[3] = { ((const short *)ADDR_RUN_CAMERA_EYE)[0], ((const short *)ADDR_RUN_CAMERA_EYE)[1], ((const short *)ADDR_RUN_CAMERA_EYE)[2] };
+
+        mf_stage_next(mf_rt.o0, mf_rt.th0, mf_rt.t, mf_rt.ty, o, &th);
+        stage_frame_static(o, th, eye);
+    }
+    if (!mf_rt.carry)
+        native_loops_recentre(mf_rt.t, mf_rt.ty);
+    if (mw_say())
+        log_line("frames: %s: move %s: %s: the world is in [area %s]'s frame (T (%d, %d, %d), turn %d/4096): %d actor(s) carried (legs exact, rounding %d unit(s)), clamped %04x; the stage %s",
+                 mw_rt.battle, mf_rt.name, why, mf_rt.area_name, mf_rt.t[0], mf_rt.t[1], mf_rt.t[2], mf_rt.ty, mf_count(mf_rt.mapped),
+                 residual, clamped_actors, mf_rt.stage ? (stage_move.turned ? "in the area's own frame" : "at a section's anchor") : "not moved (none drawn moved)");
+}
+
+/* One frame's F (H1, after the walkers were written): the walkers' centre and the move's eased progress; and, while a
+   carry runs, the world written through F's inverse and the stage frame turned about the walkers' point. */
+static void mf_frame(void)
+{
+    int a, i, p, ease = 0;
+
+    if (!mf_rt.on || mf_rt.final || !mw_rt.begun)
+        return;
+    if (mf_rt.walkers)
+        mf_centre(mf_rt.xf.cp, FALSE);
+    for (a = 0; a < 3; a++)
+        if (mw_rt.leg[a].on && mw_rt.leg[a].how == EN_MV_HOW_WALK)
+            ease = mw_rt.leg[a].ease;
+    p = mw_rt.walk_us <= 0 || mw_rt.elapsed_us >= mw_rt.walk_us ? 65536 : (int)en_mv_muldiv((unsigned)(mw_rt.elapsed_us > 0 ? mw_rt.elapsed_us : 0), 65536u, (unsigned)mw_rt.walk_us);
+    mf_rt.xf.e = en_mv_ease(p, ease);
+    if (!mf_rt.carry)
+        return;
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        int w[3], h[3], out[3], ho[3], clamped = 0;
+
+        if (!(mf_rt.mapped & (1u << a)))
+            continue;
+        for (i = 0; i < 3; i++) {
+            w[i] = mf_rt.wpos[a][i];
+            h[i] = mf_rt.whome[a][i];
+        }
+        mf_invert(&mf_rt.xf, w, out);
+        mf_invert(&mf_rt.xf, h, ho);
+        for (i = 0; i < 3; i++) {
+            ((short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE))[i] = (short)mf_short(out[i], &clamped);
+            ((short *)(ADDR_MV_HOME + a * 6))[i] = (short)mf_short(ho[i], &clamped);
+        }
+        *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)mv_unwrap(mf_face_invert(&mf_rt.xf, mf_rt.wface[a]), a < 3);
+        *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)mv_unwrap(mf_face_invert(&mf_rt.xf, mf_rt.wdir[a]), a < 3);
+    }
+    if (mf_rt.stage) {                  /* (pinned at the camera's eye: the stage's whole-4096th turn is exact there) */
+        int pivot[3], r[3], w[3], yaw = mf_turn_reduce((long long)mf_rt.th0 + (long long)mf_rt.xf.e * mf_rt.ty);
+        int eye[3] = { ((const short *)ADDR_RUN_CAMERA_EYE)[0], ((const short *)ADDR_RUN_CAMERA_EYE)[1], ((const short *)ADDR_RUN_CAMERA_EYE)[2] };
+
+        mf_apply(&mf_rt.xf, eye, w);
+        mf_rot(w, mf_rt.th0, r);
+        for (i = 0; i < 3; i++)
+            pivot[i] = mf_rt.o0[i] + r[i];
+        stage_frame_pivot(yaw, pivot, eye);
+    }
+}
+
+/* The walk is over (mw_walk_end: arrived, capped or cut): F exact; a carry's world in the area's frame now; a follow's
+   recentre waits for H4 (none for a follow with no area). */
+static void mf_walk_over(const char *why)
+{
+    if (!mf_rt.on || mf_rt.final)
+        return;
+    if (mf_rt.walkers)
+        mf_centre(mf_rt.xf.cp, FALSE);
+    mf_rt.xf.e = 65536;
+    mf_rt.xf.full = 1;
+    if (mf_rt.carry || !mf_rt.area || mf_rt.now)
+        mf_final(why);
+    else {
+        mf_rt.recentre_due = 1;
+        if (mw_say())
+            log_line("frames: %s: move %s: the walk %s: the follow camera is exactly on [area %s]'s frame; the recentre waits for the carrier's action to end (H4)",
+                     mw_rt.battle, mw_rt.mv.name, why, mw_rt.mv.area_name);
+    }
+}
+
+/* H4 (mw_after_action): a follow move's recentre, with the camera built again in the same step. */
+static void mf_recentre_at_h4(void)
+{
+    int camera = 0, home, i, k, residual = 0, out[3];
+
+    if (!mf_rt.recentre_due || mw_rt.state != MW_IDLE)
+        return;
+    home = mf_home_view_now(&camera);
+    if (mf_rt.have_cam)
+        for (k = 0; k < 2; k++) {       /* the last build's carried eye and point against F exact on the game's now */
+            int x[3];
+
+            for (i = 0; i < 3; i++)
+                x[i] = ((const short *)(k ? ADDR_RUN_CAMERA_FOCUS : ADDR_RUN_CAMERA_EYE))[i];
+            mf_apply(&mf_rt.xf, x, out);
+            for (i = 0; i < 3; i++)
+                residual = mf_abs(out[i] - mf_rt.last_cam[k][i]) > residual ? mf_abs(out[i] - mf_rt.last_cam[k][i]) : residual;
+        }
+    if (!home && mw_say())
+        log_line("frames: %s: move %s: the recentre at H4 finds camera %d running, not the resting view: made now anyway (a step may show)",
+                 mw_rt.battle, mw_rt.mv.name, camera);
+    mf_final("recentred at H4 after its carrier's action");
+    camera_true_build();                /* (the camera of the new world now: the world and the view change in one step) */
+    if (mw_say())
+        log_line("frames: %s: recentre: camera %d (%s), the camera built again at once; residual of the follow camera %d unit(s) (last build against F exact)",
+                 mw_rt.battle, camera, home ? "the resting view" : "NOT the resting view", residual);
+}
+
+/* Around the game's camera build (camera_true_build): the eye and the point carried by F while it applies. */
+static BOOL mf_camera_begin(short *eye_saved, short *focus_saved)
+{
+    short *eye = (short *)ADDR_RUN_CAMERA_EYE, *focus = (short *)ADDR_RUN_CAMERA_FOCUS;
+    int i, k, x[3], out[3], clamped = 0;
+
+    if (!mf_rt.on || !mf_rt.applied || mf_rt.final)
+        return FALSE;
+    for (k = 0; k < 2; k++) {
+        short *v = k ? focus : eye, *saved = k ? focus_saved : eye_saved;
+
+        for (i = 0; i < 3; i++)
+            x[i] = saved[i] = v[i];
+        mf_apply(&mf_rt.xf, x, out);
+        for (i = 0; i < 3; i++) {
+            mf_rt.last_cam[k][i] = out[i];
+            v[i] = (short)mf_short(out[i], &clamped);
+        }
+    }
+    mf_rt.have_cam = 1;
+    {
+        static const int zero[3] = { 0, 0, 0 };
+
+        mf_apply(&mf_rt.xf, zero, mf_rt.sky);   /* (fix r1) where the still sky is drawn for this build's camera */
+    }
+    if (mf_rt.rides)
+        native_loops_ride(&mf_rt.xf);           /* (fix r1) the loops at the arena with this build's F */
+    if (clamped && !mf_rt.cam_clamped++ && mw_say())
+        log_line("frames: %s: the follow camera's eye or point passed the shorts: held at the edge (the area is too far for this view)", mw_rt.battle);
+    return TRUE;
+}
+
+static void mf_camera_end(BOOL swapped, const short *eye_saved, const short *focus_saved)
+{
+    short *eye = (short *)ADDR_RUN_CAMERA_EYE, *focus = (short *)ADDR_RUN_CAMERA_FOCUS;
+    int i;
+
+    if (!swapped)
+        return;
+    for (i = 0; i < 3; i++) {
+        eye[i] = eye_saved[i];
+        focus[i] = focus_saved[i];
+    }
+}
+
+/* (fix r1) While the follow camera is carried: the still sky's offset (F(0) at the last build), for
+   stage_move_sky_first_hook. */
+static BOOL mf_sky_offset(short *off)
+{
+    int i, c = 0;
+
+    if (!mf_rt.on || !mf_rt.applied || mf_rt.final || !mf_rt.have_cam)
+        return FALSE;
+    for (i = 0; i < 3; i++)
+        off[i] = (short)mf_short(mf_rt.sky[i], &c);
+    return TRUE;
+}
+
+/* (fix r1) While the follow camera is carried: the eye the last build used (the picture's), for the loops' wall fades. */
+static BOOL mf_follow_eye(short *eye)
+{
+    int i, c = 0;
+
+    if (!mf_rt.on || !mf_rt.applied || mf_rt.final || !mf_rt.have_cam)
+        return FALSE;
+    for (i = 0; i < 3; i++)
+        eye[i] = (short)mf_short(mf_rt.last_cam[0][i], &c);
+    return TRUE;
+}
+
+/* A move given up: at a new load (`finish`: the world into the area now, a `next` keeps playing in it) or at the
+   battle's end (nothing written). */
+static void mf_release(const char *why, BOOL finish)
+{
+    if (!mf_rt.on)
+        return;
+    if (finish && !mf_rt.final && mf_rt.area && (mw_rt.begun || mf_rt.recentre_due)) {
+        mf_rt.xf.full = 1;
+        mf_final(why);
+        return;
+    }
+    if (mf_rt.rides) {                  /* (fix r1) given up: the riding loops back at their places */
+        native_loops_ride_end();
+        mf_rt.rides = 0;
+    }
+    if (!finish || !mf_rt.final)
+        mf_rt.on = mf_rt.applied = mf_rt.recentre_due = 0;
+}
+
+/* Move mv made as jumps (M1's: its legs at their targets in the area's frame already) into its area: the others that move
+   with the world carried out of (T, Y), the stage frame, the loops; no camera of its own. */
+static void mf_area_now(const struct en_move *mv, int wave, const char *why)
+{
+    int a, i, left = 0;
+
+    if (!mv->area)
+        return;
+    if (mv != &mw_rt.mv && (mw_rt.state != MW_IDLE || (mf_rt.on && !mf_rt.final))) {
+        if (mw_say())
+            log_line("frames: %s: move %s is made as jumps while move %s is under way: it stays in the arena (its targets there)", mw_rt.battle,
+                     mv->name, mw_rt.mv.name);
+        return;
+    }
+    mf_plan(mv);
+    if (!mf_rt.area) {
+        mf_rt.on = 0;
+        return;
+    }
+    mf_rt.on = 1;
+    mf_rt.carry = mf_rt.follow = 0;
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        const short *now = (const short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE), *home = (const short *)(ADDR_MV_HOME + a * 6);
+        BOOL leg = a < 3 ? mv->party != 0 : a >= 4 && (mv->legs & (1u << (a - 4))) && !(*(const DWORD *)(ADDR_MV_STATUS + a * 0x68) & 1);
+
+        if (mv != &mw_rt.mv)
+            mw_rt.leg[a].on = 0;
+        if (!mf_moves_with(a, wave) || leg || (a >= 4 && waves_rt.plan.wave_of[a - 4] == wave && wave >= 2))
+            continue;                   /* (a leg is at its target; the coming wave's rows at their homes, in the area) */
+        mf_rt.mapped |= 1u << a;
+        left++;
+        for (i = 0; i < 3; i++) {
+            mf_rt.wpos[a][i] = now[i];
+            mf_rt.whome[a][i] = home[i];
+        }
+        mf_rt.wface[a] = *(const short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE);
+        mf_rt.wdir[a] = *(const short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE);
+    }
+    for (a = 0; a < BATTLE_ACTORS; a++)
+        if (mf_rt.mapped & (1u << a))
+            mw_rt.leg[a].on = 0;        /* (mf_final carries every mapped actor that is not a leg) */
+    mf_final(why);
+    if (mw_say())
+        log_line("frames: %s: move %s made at once into its area (%s): %d other actor(s) carried with the world", mw_rt.battle, mv->name, why, left);
+}
+
+/* Microseconds since the last call, 0 while paused (5a's clock, its own state). */
+static int mw_clock(int paused)
+{
+    LARGE_INTEGER now;
+    unsigned long long d;
+    int dt;
+
+    if (!mw_rt.freq.QuadPart && !QueryPerformanceFrequency(&mw_rt.freq))
+        mw_rt.freq.QuadPart = -1;
+    if (mw_rt.freq.QuadPart <= 0 || mw_rt.freq.HighPart || !QueryPerformanceCounter(&now))
+        return paused ? 0 : STAGE_RUN_FRAME_US;
+    d = (unsigned long long)(now.QuadPart - mw_rt.last.QuadPart);
+    dt = !mw_rt.have_last ? STAGE_RUN_FRAME_US : d > mw_rt.freq.LowPart ? STAGE_RUN_DT_MAX
+       : (int)stage_run_muldiv((unsigned)d, 1000000u, mw_rt.freq.LowPart);
+    mw_rt.last = now;
+    mw_rt.have_last = 1;
+    if (dt > STAGE_RUN_DT_MAX)
+        dt = STAGE_RUN_DT_MAX;
+    return paused ? 0 : dt;
+}
+
+/* (Polish, review r2 m1) The hold's clock: microseconds since its last UNPAUSED call (`first`: stamped, 0), at most
+   STAGE_RUN_DT_MAX; 0 on a paused call, which keeps the stamp. So FFNx's in-between calls (sent with the pause flag)
+   count with the next update, and a pause of the battle (no call, or paused calls) counts at most STAGE_RUN_DT_MAX.
+   No clock: one effect update a call (the count before the polish). */
+static int mw_hold_clock(int first, int paused)
+{
+    LARGE_INTEGER now;
+    unsigned long long d;
+    int dt;
+
+    if (!mw_rt.freq.QuadPart && !QueryPerformanceFrequency(&mw_rt.freq))
+        mw_rt.freq.QuadPart = -1;
+    if (mw_rt.freq.QuadPart <= 0 || mw_rt.freq.HighPart || !QueryPerformanceCounter(&now)) {
+        mw_rt.hold_have = 0;
+        return first || paused ? 0 : MW_HOLD_UPDATE_US;
+    }
+    if (first || !mw_rt.hold_have) {
+        mw_rt.hold_last = now;
+        mw_rt.hold_have = 1;
+        return first || paused ? 0 : MW_HOLD_UPDATE_US;
+    }
+    if (paused)
+        return 0;
+    d = (unsigned long long)(now.QuadPart - mw_rt.hold_last.QuadPart);
+    mw_rt.hold_last = now;
+    dt = d > mw_rt.freq.LowPart ? STAGE_RUN_DT_MAX : (int)stage_run_muldiv((unsigned)d, 1000000u, mw_rt.freq.LowPart);
+    return dt > STAGE_RUN_DT_MAX ? STAGE_RUN_DT_MAX : dt;
+}
+
+static DWORD mw_status(int a)
+{
+    return *(const DWORD *)(ADDR_TICK_STATUS + a * 0x10);
+}
+
+/* A game mover of the 10-list names actor a this frame. */
+static BOOL mw_game_moves(int a)
+{
+    static const DWORD movers[8] = { 0x00426de3u, 0x00426941u, 0x00426899u, 0x004267f1u, 0x00426a26u, 0x0042739du, 0x00426f58u, 0x004270deu };
+    int i, k;
+
+    for (i = 0; i < 10; i++) {
+        DWORD fn = ((const DWORD *)ADDR_MW_TEN_FNS)[i];
+        const short *data = (const short *)(ADDR_MW_TEN_DATA + i * 0x20);
+
+        if (!fn || data[0] == -1 || data[4] != a)
+            continue;
+        for (k = 0; k < 8; k++)
+            if (fn == movers[k])
+                return TRUE;
+    }
+    return FALSE;
+}
+
+/* The model record of actor a (party: its own slot; enemy: its type's) and its script table; FALSE when unreadable. */
+static BOOL mw_model(int a, DWORD **table, const DWORD **record)
+{
+    int slot = a < 3 ? a : *(const signed char *)(ADDR_ACTOR_MODEL_INDEX + a * 0x74);
+    const DWORD *r;
+
+    *table = NULL;
+    *record = NULL;
+    if (slot < 0 || slot >= mt_model_slots)
+        return FALSE;
+    r = *(const DWORD *const *)(ADDR_MODEL_POINTERS + slot * 4);
+    if (!r || IsBadReadPtr(r, 0x10) || !r[0] || IsBadWritePtr((void *)(r[0] + 0x68), MODEL_SCRIPT_COUNT * 4))
+        return FALSE;
+    *record = r;
+    *table = (DWORD *)(r[0] + 0x68);
+    return TRUE;
+}
+
+/* Whether `entry` points into this DLL (a state's, a stance's or script_bytes' lend, or this engine's). */
+static BOOL mw_ours(DWORD entry)
+{
+    MEMORY_BASIC_INFORMATION info;
+
+    return entry && VirtualQuery((const void *)entry, &info, sizeof info) && (HINSTANCE)info.AllocationBase == dll_module;
+}
+
+static void mw_unlend(struct mw_leg *l, int a, BOOL tables);
+
+/* (run facing) The facing and the home direction actor a's leg l writes for the facing `want` it should show. While the
+   leg's animation turns the model by itself (l->off: `anim run` 180 degrees unless face_offset is given), the facing
+   gets the offset only while the actor's model is RUNNING the lent slot's script (00be117a), and the home direction
+   only while the script the next restart starts (00bf2df8: an `fe c0` or `ee` at an animation's end, FUN_0042db05's
+   copy) is that slot: a script's `95` copies the home direction into the facing as it starts (0041fba4 case 7), so the
+   first frame of the turning animation is drawn turned, and the first frame of the idle after it is not (READ FROM CODE:
+   0042d992 runs H1 before the scripts and 0042db05 after them; 004326bf writes the party's idle after 0042d992). An
+   actor whose model never plays the slot (asleep, stopped, petrified, knocked out: no lend) is never turned. */
+static void mw_offset_pair(const struct mw_leg *l, int a, int want, int *face, int *home)
+{
+    int slot = a < 3 ? EN_MV_RUN_SLOT : EN_MV_OWN_SLOT;
+
+    *face = *home = want;
+    if (!l->off || a < 0 || a >= BATTLE_ACTORS)
+        return;
+    if (*(const short *)(ADDR_ACTOR_SCRIPT + a * ACTOR_EFFECT_STRIDE) == slot)
+        *face = mv_unwrap(want + l->off, a < 3);
+    if (*(const signed char *)(ADDR_IDLE_SHOWN + a) == slot)
+        *home = mv_unwrap(want + l->off, a < 3);
+}
+
+/* (run facing) Leg l of actor a after its arrival: its arrival facing written, turned while its walk's animation is
+   still shown. FALSE when that animation is over (the plain facing written). */
+static BOOL mw_tail_write(struct mw_leg *l, int a)
+{
+    int face, home;
+
+    mw_offset_pair(l, a, l->end_dir, &face, &home);
+    *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)face;
+    *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)home;
+    return face != l->end_dir || home != l->end_dir;
+}
+
+/* (run facing) Every H1 (idle or not): the arrivals whose walk animation is still shown. */
+static void mw_tails_frame(void)
+{
+    int a, paused = *(const BYTE *)ADDR_MOVE_PAUSED != 0;
+
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+
+        if (!l->tail)
+            continue;
+        if (!paused)
+            l->tail_frames++;
+        if (l->tail_frames > (a < 3 ? MW_TAIL_PARTY_FRAMES : MW_TAIL_ENEMY_FRAMES)) {
+            l->tail = 0;
+            *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)l->end_dir;
+            *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)l->end_dir;
+            if (mw_say())
+                log_line("walks: %s: actor %d still plays script %02x %d frames after its arrival: its arrival facing written (no offset)",
+                         mw_rt.battle, a, *(const short *)(ADDR_ACTOR_SCRIPT + a * ACTOR_EFFECT_STRIDE) & 0xff, l->tail_frames - 1);
+        } else
+            l->tail = mw_tail_write(l, a);
+        if (!l->tail && l->owner)
+            mw_unlend(l, a, TRUE);      /* the lent script back now that the model has left it (mw_walk_end kept it) */
+    }
+}
+
+/* (run facing) Every arrival's offset given up (a release, a new plan): the plain arrival facing written; a lent script
+   kept for the tail put back where `tables` (the models are still there). */
+static void mw_tails_end(BOOL tables)
+{
+    int a;
+
+    for (a = 0; a < BATTLE_ACTORS; a++)
+        if (mw_rt.leg[a].tail) {
+            mw_rt.leg[a].tail = 0;
+            *(short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE) = (short)mw_rt.leg[a].end_dir;
+            *(short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE) = (short)mw_rt.leg[a].end_dir;
+            if (mw_rt.leg[a].owner)
+                mw_unlend(&mw_rt.leg[a], a, tables);
+        }
+}
+
+/* Leg l of actor a: its animation lent (anim run / own). */
+static void mw_lend(struct mw_leg *l, int a)
+{
+    const DWORD *record;
+    DWORD *table;
+    int slot = a < 3 ? EN_MV_RUN_SLOT : EN_MV_OWN_SLOT, b;
+    const char *why = NULL;
+
+    l->lend = MW_LEND_NONE;
+    if (l->anim == EN_MV_ANIM_NONE || l->still)
+        return;
+    if (l->anim == EN_MV_ANIM_OWN) {
+        if (!mw_model(a, &table, &record))
+            why = "its model or script table cannot be read";
+        else if (a < 3 && *(const signed char *)(ADDR_SHOWN_MODEL + a * 0x74) != a)
+            why = "it is drawn by another model (a frog)";
+        else if ((int)record[2] <= l->own || !record[3] || IsBadReadPtr((const void *)record[3], (l->own + 1) * 4) ||
+                 !((const DWORD *)record[3])[l->own])
+            why = "its model has no such animation loaded";
+        else if (mw_ours(table[slot])) {
+            for (b = 0; b < BATTLE_ACTORS && !(mw_rt.leg[b].owner && mw_rt.leg[b].table == table); b++)
+                ;
+            if (b < BATTLE_ACTORS && mw_rt.leg[b].own == l->own && (mw_rt.leg[b].off != 0) == (l->off != 0))
+                l->table = NULL;            /* (another walker of its type lent the same: it plays that one) */
+            else
+                why = b < BATTLE_ACTORS ? "another walker of its enemy lent the slot for another animation or face_offset"
+                                        : "the slot is lent by SpellExt already (a state, a stance or script_bytes)";
+        } else {
+            BYTE *s = l->script;
+
+            b = 0;
+            if (l->off && a >= 4)
+                s[b++] = 0x95;              /* (run facing) facing = home direction as it starts (mw_offset_pair) */
+            if (l->own >= 0x8e)
+                s[b++] = 0xa7;              /* (a7 NN: an animation past 0x8d) */
+            s[b++] = l->own;
+            if (l->off && a >= 4)
+                s[b++] = 0x95;              /* (run facing) ... and at its end, before an `fe c0` to the idle */
+            s[b++] = 0xfe;
+            s[b++] = 0xc0;
+            while (b < 8)
+                s[b++] = 0xc0;              /* (padding, never reached: fe c0 loops) */
+            l->table = table;
+            l->holder = record[0];
+            l->entry_saved = table[slot];
+            table[slot] = (DWORD)l->script;
+            l->owner = 1;
+        }
+        if (why) {
+            if (mw_say())
+                log_line("walks: %s: actor %d: anim own %02x is not lent (%s): it %s", mw_rt.battle, a, l->own, why,
+                         a < 3 ? "runs (the escape run, its facing turned 180 for it)" : "glides with its own idle");
+            if (a >= 3) {
+                l->off = 0;
+                return;
+            }
+            l->off = EN_MV_RUN_OFFSET;      /* (run facing) the run plays, not the animation face_offset was given for */
+        }
+    }
+    if (a < 3) {
+        BYTE *base = (BYTE *)(ADDR_IDLE_BASE + a * 0x68);
+
+        l->base_saved = *base;
+        *base = EN_MV_RUN_SLOT;
+        l->lend = MW_LEND_BASE;
+    } else {
+        BYTE *idle = (BYTE *)(ADDR_MW_IDLE + a * 0x10);
+
+        l->idle_saved = *idle;
+        *idle = EN_MV_OWN_SLOT;
+        l->lend = MW_LEND_IDLE;
+    }
+}
+
+/* Leg l of actor a: its lend put back where it is still this DLL's (`tables`: the script tables may be written). */
+static void mw_unlend(struct mw_leg *l, int a, BOOL tables)
+{
+    if (l->lend == MW_LEND_BASE) {
+        BYTE *base = (BYTE *)(ADDR_IDLE_BASE + a * 0x68);
+
+        if (*base == EN_MV_RUN_SLOT)
+            *base = l->base_saved;
+        else if (mw_say())
+            log_line("walks: %s: member %d's base idle is %02x, not the walk's: left as the game wrote it", mw_rt.battle, a, *base);
+    } else if (l->lend == MW_LEND_IDLE) {
+        BYTE *idle = (BYTE *)(ADDR_MW_IDLE + a * 0x10);
+
+        if (*idle == EN_MV_OWN_SLOT)
+            *idle = l->idle_saved;
+    }
+    l->lend = MW_LEND_NONE;
+    if (l->owner && tables) {
+        DWORD *table;
+        const DWORD *record;
+        int slot = a < 3 ? EN_MV_RUN_SLOT : EN_MV_OWN_SLOT;
+
+        if (mw_model(a, &table, &record) && table == l->table && record[0] == l->holder && table[slot] == (DWORD)l->script)
+            table[slot] = l->entry_saved;
+    }
+    if (tables || !l->owner)
+        l->owner = 0;
+}
+
+/* Leg l of actor a over (its lend and its walking put back for the arrival): `tables` as mw_unlend. */
+static void mw_leg_end(struct mw_leg *l, int a, BOOL tables)
+{
+    mw_unlend(l, a, tables);
+    l->ended = 1;
+}
+
+/* The fade of actor a asked: out (2) or in (4), with this engine's length. */
+static void mw_fade(int a, int bit)
+{
+    *(BYTE *)ADDR_FADE_TIMER = (BYTE)mw_rt.fade_len;
+    *(BYTE *)(ADDR_ACTOR_FADE_FLAGS + a * ACTOR_EFFECT_STRIDE) |= (BYTE)bit;
+}
+
+/* The arrival facing for leg l of actor a at its target: the spot's rule with the centres given (both from the
+   targets: PLAN_CHECK r1 m3 of M1), the live kind's rule (mv_kind_allows). */
+static void mw_end_face(struct mw_leg *l, int a, const struct en_spot *s, int pcx, int pcz, BOOL party_ok, int ecx, int ecz, BOOL enemy_ok)
+{
+    BOOL write = TRUE;
+    int dir;
+
+    if (s->face_mode == EN_MV_FACE_ANGLE)
+        dir = mv_kind_allows(a, mv_unwrap(s->face, a < 3), &write);
+    else if (((s->face_mode == EN_MV_FACE_PARTY && party_ok && (pcx != l->target[0] || pcz != l->target[2])) ||
+              (s->face_mode == EN_MV_FACE_ENEMIES && enemy_ok && (ecx != l->target[0] || ecz != l->target[2]))))
+        dir = s->face_mode == EN_MV_FACE_PARTY ? mv_kind_allows(a, mv_unwrap(en_mv_heading(pcx - l->target[0], pcz - l->target[2]), a < 3), &write)
+                                               : mv_kind_allows(a, mv_unwrap(en_mv_heading(ecx - l->target[0], ecz - l->target[2]), a < 3), &write);
+    else {
+        write = FALSE;
+        dir = *(const short *)(ADDR_MV_HOME_DIRECTION + a * MV_ACTOR_STRIDE);
+    }
+    l->end_dir = dir;
+    l->end_write = write;
+}
+
+/* The engine's enemy count now (placed rows, within the battle's actors). */
+static int mw_rows(void)
+{
+    int count = *(const signed char *)ADDR_MV_ENEMY_COUNT;
+
+    if (count < 0)
+        count = 0;
+    if (count > EN_ROWS_MOST)
+        count = EN_ROWS_MOST;
+    if (count > battle_limits_actor_cap() - 4)
+        count = battle_limits_actor_cap() - 4;
+    return count;
+}
+
+/* The move planned from the places now (the hold's first call): each leg's target, path, times and arrival facing.
+   Returns the move's time in microseconds. */
+static int mw_plan(void)
+{
+    const struct en_move *mv = &mw_rt.mv;
+    int k, i, a, members = 0, base = -1, j = 0, count = mw_rows(), total = 0, pcx = 0, pcz = 0, pn = 0, ecx = 0, ecz = 0, en = 0;
+    int start[3][3], cs[3] = { 0, 0, 0 }, ce[3] = { 0, 0, 0 }, row = mv->party_row, spot_of[3] = { 0, 0, 0 }, cew[3], outside = 0;
+    BOOL party = FALSE;
+
+    mw_tails_end(TRUE);                 /* (run facing) an earlier move's arrival not turned any more */
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        BYTE *b = (BYTE *)&mw_rt.leg[a];
+        unsigned q;
+
+        for (q = 0; q < sizeof mw_rt.leg[a] - sizeof mw_rt.leg[a].path; q++)
+            b[q] = 0;
+    }
+    mw_rt.row_change = 0;
+    mf_plan(mv);                        /* (movement M3) the area, follow and carry (and their fall-backs) */
+    for (k = 0; k < 3; k++)
+        members += *(const signed char *)(ADDR_MV_SLOT_ID + k * 0x10) != -1;
+    if (mv->party && (base = mv_layout_base(members)) >= 0 && mv->party_to.spot[base].given)
+        party = TRUE;
+    else if (mv->party && mw_say())
+        log_line("walks: %s: [party_spots %s] gives no places for %d member(s): the party stays where it is", mw_rt.battle,
+                 mv->party_to.name, members);
+    if (party && row != EN_MV_ROW_KEEP && *(const WORD *)ADDR_MV_KIND_WORD >= 3)
+        row = EN_MV_ROW_KEEP;           /* (Change's rule; M1's line says it at the jump, here the rows are kept) */
+    /* the party's targets (the back step with the row it will have), its centres */
+    for (k = 0; k < 3; k++) {
+        struct mw_leg *l = &mw_rt.leg[k];
+        const short *now = (const short *)(ADDR_MV_POSITION + k * MV_ACTOR_STRIDE);
+        const struct en_spot *s;
+
+        if (*(const signed char *)(ADDR_MV_SLOT_ID + k * 0x10) == -1)
+            continue;
+        for (i = 0; i < 3; i++)
+            start[k][i] = now[i];
+        if (!party)
+            continue;
+        spot_of[k] = base + j;
+        s = &mv->party_to.spot[base + j++];
+        l->on = 1;
+        l->party = 1;
+        l->target[0] = s->x;
+        l->target[1] = s->y;
+        l->target[2] = s->z;
+        for (i = 0; i < 3; i++) {
+            cs[i] += start[k][i];
+            ce[i] += l->target[i];
+        }
+        pn++;
+    }
+    if (pn)
+        for (i = 0; i < 3; i++) {
+            cs[i] /= pn;
+            ce[i] /= pn;
+        }
+    /* the centres the arrival facings look at: the party's and the counted enemies' homes after the move */
+    for (k = 0; k < 3; k++)
+        if (*(const signed char *)(ADDR_MV_SLOT_ID + k * 0x10) != -1) {
+            const short *home = (const short *)(ADDR_MV_HOME + k * 6);
+
+            pcx += party ? mw_rt.leg[k].target[0] : home[0];
+            pcz += party ? mw_rt.leg[k].target[2] : home[2];
+        }
+    if (members) {
+        pcx /= members;
+        pcz /= members;
+    }
+    for (i = 0; i < count; i++) {
+        a = 4 + i;
+        if (!(*(const DWORD *)(ADDR_MV_FLAGS + a * 0x68) & 0x10) || (*(const DWORD *)(ADDR_MV_STATUS + a * 0x68) & 1))
+            continue;
+        if ((mv->legs & (1u << i))) {
+            ecx += mv->row[i].x;
+            ecz += mv->row[i].z;
+        } else {
+            ecx += ((const short *)(ADDR_MV_HOME + a * 6))[0];
+            ecz += ((const short *)(ADDR_MV_HOME + a * 6))[2];
+        }
+        en++;
+    }
+    if (en) {
+        ecx /= en;
+        ecz /= en;
+    }
+    /* (movement M3) the party's centre at the end in walk space (an area's targets are carried into it below) */
+    if (mf_rt.area) {
+        mf_rot(ce, MF_Q16(mf_rt.ty), cew);
+        for (i = 0; i < 3; i++)
+            cew[i] += mf_rt.t[i];
+    } else
+        for (i = 0; i < 3; i++)
+            cew[i] = ce[i];
+    /* party legs */
+    for (k = 0; k < 3 && party; k++) {
+        struct mw_leg *l = &mw_rt.leg[k];
+        DWORD status = mw_status(k), flags = *(const DWORD *)(ADDR_MV_FLAGS + k * 0x68);
+        int p[EN_MV_POINTS_MOST][3], n, back;
+        const struct en_spot *s;
+
+        if (!l->on)
+            continue;
+        s = &mv->party_to.spot[spot_of[k]];
+        mw_end_face(l, k, s, pcx, pcz, members > 0, ecx, ecz, en > 0);
+        back = row == EN_MV_ROW_BACK || (row == EN_MV_ROW_KEEP && (flags & 0x40));
+        if (back) {
+            int hx, hz, clamped = 0;
+
+            mv_back(l->target[0], l->target[2], l->end_dir, &hx, &hz, &clamped);
+            l->target[0] = hx;
+            l->target[2] = hz;
+        }
+        mf_leg_area(l);                 /* (movement M3) */
+        l->how = mv->party_walk.how;
+        l->anim = mv->party_walk.anim;
+        l->own = mv->party_walk.own;
+        l->ko = (status & 1) != 0;
+        if (l->ko && l->how == EN_MV_HOW_WALK) {
+            if (mv->dead == EN_MV_DEAD_STAY) {
+                l->on = 0;              /* (left where it lies: its home not changed) */
+                continue;
+            }
+            if (mv->dead == EN_MV_DEAD_FADE)
+                l->how = EN_MV_HOW_FADE;
+            l->anim = EN_MV_ANIM_NONE;
+        }
+        l->still = (status & MW_STILL_STATUS) != 0;
+        if (l->how == EN_MV_HOW_WALK)
+            l->end_write = TRUE;        /* (a walker turns along its way: `keep` turns it back to its home direction) */
+        mf_leg_keep(l);                 /* (movement M3, fix r1) */
+        n = en_mv_party_points(&mv->party_walk, start[k], l->target, cs, cew, p);
+        outside += en_mv_path_build((const int (*)[3])p, l->how == EN_MV_HOW_WALK ? n : 2, mv->party_walk.shape, &l->path);
+        l->delay_us = mv->party_walk.delay_ms * 1000;
+        l->dur_us = l->how == EN_MV_HOW_WALK ? en_mv_walk_ms(&mv->party_walk, l->path.length, TRUE) * 1000 : 0;
+        l->ease = mv->party_walk.ease;
+        l->wface = mv->party_walk.wface;
+        l->wface_angle = mv->party_walk.wface_angle;
+        l->turn_step = (int)en_mv_muldiv(mv->party_walk.turn_rate, 4096u, 360u);
+        l->facing = mv_unwrap(*(const short *)(ADDR_MV_FACING + k * MV_ACTOR_STRIDE), TRUE);
+        l->off = l->how != EN_MV_HOW_WALK || l->anim == EN_MV_ANIM_NONE ? 0 : mv->party_walk.foff_given ? mv->party_walk.face_off
+               : l->anim == EN_MV_ANIM_RUN ? EN_MV_RUN_OFFSET : 0;     /* (run facing) */
+    }
+    if (party && row != EN_MV_ROW_KEEP)
+        mw_rt.row_change = row;
+    /* enemy legs */
+    for (i = 0; i < EN_ROWS_MOST; i++) {
+        struct mw_leg *l;
+        const short *now;
+        int p[EN_MV_POINTS_MOST][3], n, from[3];
+
+        if (!(mv->legs & (1u << i)))
+            continue;
+        a = 4 + i;
+        if (i >= count || (*(const DWORD *)(ADDR_MV_STATUS + a * 0x68) & 1))
+            continue;                   /* (not placed, or dead: left as it is, M1) */
+        l = &mw_rt.leg[a];
+        now = (const short *)(ADDR_MV_POSITION + a * MV_ACTOR_STRIDE);
+        l->on = 1;
+        l->target[0] = mv->row[i].x;
+        l->target[1] = mv->row[i].y;
+        l->target[2] = mv->row[i].z;
+        for (j = 0; j < 3; j++)
+            from[j] = now[j];
+        mw_end_face(l, a, &mv->row[i], pcx, pcz, members > 0, ecx, ecz, en > 0);
+        mf_leg_area(l);                 /* (movement M3) */
+        l->how = mv->walk[i].how;
+        if (!(*(const DWORD *)(ADDR_MV_FLAGS + a * 0x68) & 1))
+            l->how = EN_MV_HOW_JUMP;    /* (hidden, a later wave: placed at once, it is not drawn) */
+        l->anim = mv->walk[i].anim;
+        l->own = mv->walk[i].own;
+        l->still = (mw_status(a) & MW_STILL_STATUS) != 0;
+        if (l->how == EN_MV_HOW_WALK)
+            l->end_write = TRUE;        /* (as the party's: back to its home direction when the leg keeps it) */
+        if (*(const DWORD *)(ADDR_MV_FLAGS + a * 0x68) & 1)
+            mf_leg_keep(l);             /* (movement M3, fix r1; a hidden row's facing is the area's already) */
+        n = en_mv_row_points(&mv->walk[i], from, l->target, p);
+        outside += en_mv_path_build((const int (*)[3])p, l->how == EN_MV_HOW_WALK ? n : 2, mv->walk[i].shape, &l->path);
+        l->delay_us = mv->walk[i].delay_ms * 1000;
+        l->dur_us = l->how == EN_MV_HOW_WALK ? en_mv_walk_ms(&mv->walk[i], l->path.length, FALSE) * 1000 : 0;
+        l->ease = mv->walk[i].ease;
+        l->wface = mv->walk[i].wface;
+        l->wface_angle = mv->walk[i].wface_angle;
+        l->turn_step = (int)en_mv_muldiv(mv->walk[i].turn_rate, 4096u, 360u);
+        l->facing = mv_unwrap(*(const short *)(ADDR_MV_FACING + a * MV_ACTOR_STRIDE), FALSE);
+        l->off = l->how != EN_MV_HOW_WALK || l->anim == EN_MV_ANIM_NONE || !mv->walk[i].foff_given ? 0 : mv->walk[i].face_off;   /* (run facing) */
+    }
+    if (mf_rt.area && outside && !mf_rt.now) {
+        mf_rt.now = 1;                  /* (movement M3) a walk-space path past the shorts: made at once */
+        if (mw_say())
+            log_line("frames: %s: move %s: %d sample(s) of its walks in the arena it starts in pass the shorts (the area is too far for a walk): made at once",
+                     mw_rt.battle, mv->name, outside);
+    }
+    if (mf_rt.now)
+        for (a = 0; a < BATTLE_ACTORS; a++)
+            if (mw_rt.leg[a].on) {
+                mw_rt.leg[a].how = EN_MV_HOW_JUMP;
+                mw_rt.leg[a].dur_us = mw_rt.leg[a].delay_us = 0;
+                mw_rt.leg[a].off = 0;   /* (run facing) */
+            }
+    mw_rt.walk_us = 0;
+    for (a = 0; a < BATTLE_ACTORS; a++)
+        if (mw_rt.leg[a].on && mw_rt.leg[a].how == EN_MV_HOW_WALK && mw_rt.leg[a].delay_us + mw_rt.leg[a].dur_us > mw_rt.walk_us)
+            mw_rt.walk_us = mw_rt.leg[a].delay_us + mw_rt.leg[a].dur_us;
+    total = mw_rt.walk_us;
+    for (a = 0; a < BATTLE_ACTORS; a++)
+        if (mw_rt.leg[a].on && mw_rt.leg[a].how == EN_MV_HOW_FADE && mw_rt.leg[a].delay_us + 2 * (mw_rt.fade_len + 2) * STAGE_RUN_FRAME_US > total)
+            total = mw_rt.leg[a].delay_us + 2 * (mw_rt.fade_len + 2) * STAGE_RUN_FRAME_US;
+    return total + 2 * (mw_rt.fade_len + 2) * STAGE_RUN_FRAME_US;     /* (the settling fades) */
+}
+
+/* The first frame of PLAYING: lends, jumps, fade-outs, present bits. */
+static void mw_begin(void)
+{
+    int a, walking = 0, jumped = 0, faded = 0, still = 0, end = battle_limits_actor_end(), changed = 0;
+
+    mf_begin();                         /* (movement M3) walk space, F at its start (before any leg moves) */
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+
+        if (!l->on)
+            continue;
+        if (l->how == EN_MV_HOW_JUMP) {
+            mw_put(a, l->target, l->end_dir, l->end_write);
+            l->ended = 1;
+            jumped++;
+        } else if (l->how == EN_MV_HOW_FADE) {
+            l->fade = MW_FADE_OUT;
+            l->fade_quiet = 0;
+            if (!(*(const BYTE *)(ADDR_ACTOR_SHOW_FLAGS + a * ACTOR_EFFECT_STRIDE) & 6))
+                mw_fade(a, 2);
+            faded++;
+        } else {
+            still += l->still;
+            mw_lend(l, a);
+            walking++;
+        }
+    }
+    for (a = 4; a < end && a < 32; a++) {
+        DWORD *flags = (DWORD *)(ADDR_MV_FLAGS + a * 0x68);
+
+        if (*flags & 8) {
+            *flags &= ~8u;
+            mw_rt.absent |= 1u << a;
+            changed = 1;
+        }
+    }
+    if (changed)
+        ((void (__cdecl *)(void))FN_MV_MASKS)();
+    mw_rt.begun = 1;
+    mw_rt.elapsed_us = 0;
+    mw_rt.have_last = 0;
+    mw_rt.d3 = *(const DWORD *)ADDR_MOVE_BATTLE_3D;
+    if (mw_say())
+        log_line("walks: %s: move %s starts (carried by actor %d): %d walking (%d asleep, stopped or petrified: carried with anim none), %d jumped, %d fading; %d.%02d s to walk; the battle's time stands; enemies not present meanwhile: %04lx",
+                 mw_rt.battle, mw_rt.mv.name, mw_rt.mover, walking, still, jumped, faded, mw_rt.walk_us / 1000000, mw_rt.walk_us / 10000 % 100,
+                 mw_rt.absent);
+    if (mf_rt.now)
+        mf_walk_over("made at once into its area");     /* (movement M3) the fall-back: the recentre in this step */
+}
+
+/* Every walker at its target, its home and arrival facing written; lends back; rows and cover; masks. `snap`: a fault
+   path (its line says why); `tables`: the script tables may be written. */
+static void mw_walk_end(const char *why, BOOL tables)
+{
+    const struct en_move *mv = &mw_rt.mv;
+    int a, i, placed = 0;
+
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+        int face, home;
+
+        if (!l->on || l->how != EN_MV_HOW_WALK || l->ended)
+            continue;
+        /* (run facing) the arrival facing, turned while the walk's animation is still shown (until the game's next idle
+           starts: mw_tails_frame); not after a fault that changed the models (`tables` FALSE) */
+        if (tables && l->end_write)
+            mw_offset_pair(l, a, l->end_dir, &face, &home);
+        else
+            face = home = l->end_dir;
+        mw_put_fd(a, l->target, face, home, l->end_write);
+        l->tail = face != l->end_dir || home != l->end_dir;
+        l->tail_frames = 0;
+        /* (run facing) a model still in its lent script keeps reading it (0041fba4 takes the table's entry every call):
+           the script stays lent until the model leaves it (mw_tails_frame), so its closing 95 runs; the base byte or
+           idle number goes back now */
+        mw_leg_end(l, a, tables && !l->tail);
+        placed++;
+    }
+    if (mw_rt.row_change)
+        for (a = 0; a < 3; a++)
+            if (mw_rt.leg[a].on) {
+                DWORD *flags = (DWORD *)(ADDR_MV_FLAGS + a * 0x68);
+
+                *flags = mw_rt.row_change == EN_MV_ROW_BACK ? *flags | 0x40 : *flags & ~0x40u;
+            }
+    for (i = 0; i < EN_ROWS_MOST; i++) {
+        if (!mw_rt.leg[4 + i].on)
+            continue;
+        if (mv->row_set & (1u << i))
+            *(BYTE *)(ADDR_MV_ROW + (4 + i) * 0x68) = mv->row_byte[i];
+        if (mv->cover_set & (1u << i))
+            *(WORD *)(ADDR_MV_COVER + i * 0x10) = mv->cover[i];
+    }
+    ((void (__cdecl *)(void))FN_MV_MASKS)();
+    if (sur.armed && sur.placed)
+        sur_apply("a walk's arrival");  /* (enemy legs only there: en_mv_move) */
+    mw_rt.walk_done = 1;
+    mw_rt.settle = 0;
+    if (mw_say())
+        log_line("walks: %s: move %s: the walk %s after %d.%02d s: %d walker(s) at their targets", mw_rt.battle, mv->name, why,
+                 mw_rt.elapsed_us / 1000000, mw_rt.elapsed_us / 10000 % 100, placed);
+    mf_walk_over(why);                  /* (movement M3) F exact; a carry's world in its area now, a follow's recentre at H4 */
+    for (a = 0; a < BATTLE_ACTORS; a++)     /* (run facing) mf_final wrote the plain arrival facings in the area's frame */
+        if (mw_rt.leg[a].tail)
+            mw_rt.leg[a].tail = mw_tail_write(&mw_rt.leg[a], a);
+}
+
+/* The wave that waited for the move, shown (once). */
+static void waves_show(int w, int why);
+static void mw_show_wave(void)
+{
+    if (mw_rt.wave_shown || mw_rt.wave < 2)
+        return;
+    mw_rt.wave_shown = 1;
+    mw_rt.wave_quiet = 0;
+    waves_show(mw_rt.wave, WAVES_WHY_MOVED);
+}
+
+/* IDLE again: the fades placed and asked in (when cut short), the present bits and the time bit back. */
+static void mw_settled(const char *why)
+{
+    int a, changed = 0;
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+
+        if (l->on && l->fade == MW_FADE_OUT) {      /* (cut short: placed now and faded in) */
+            mw_put(a, l->target, l->end_dir, l->end_write);
+            mw_fade(a, 4);
+            l->fade = MW_FADE_DONE;
+        }
+    }
+    mw_show_wave();
+    for (a = 4; a < 32; a++)
+        if (mw_rt.absent & (1u << a)) {
+            *(DWORD *)(ADDR_MV_FLAGS + a * 0x68) |= 8;
+            changed = 1;
+        }
+    mw_rt.absent = 0;
+    if (changed)
+        ((void (__cdecl *)(void))FN_MV_MASKS)();
+    if (mw_rt.time_set)
+        *time &= (WORD)~1u;
+    mw_rt.time_set = 0;
+    mw_rt.state = MW_IDLE;
+    mw_rt.begun = 0;
+    if (mw_say())
+        log_line("walks: %s: move %s %s: the enemies present again, the battle's time runs", mw_rt.battle, mw_rt.mv.name, why);
+}
+
+/* A move given up before its end (`tables`: the script tables may be written): everyone at a target, IDLE. */
+static void mw_cut(const char *why, BOOL tables)
+{
+    int a;
+
+    if (mw_rt.state != MW_PLAYING)
+        return;
+    if (mw_rt.begun) {
+        if (!mw_rt.walk_done)
+            mw_walk_end(why, tables);
+        for (a = 0; a < BATTLE_ACTORS; a++)
+            if (mw_rt.leg[a].on && mw_rt.leg[a].lend)
+                mw_unlend(&mw_rt.leg[a], a, tables);
+    } else {
+        mf_begin();                     /* (movement M3) walk space before the legs are placed */
+        for (a = 0; a < BATTLE_ACTORS; a++)     /* (planned, never begun: placed at once) */
+            if (mw_rt.leg[a].on) {
+                mw_put(a, mw_rt.leg[a].target, mw_rt.leg[a].end_dir, mw_rt.leg[a].end_write);
+                mw_rt.leg[a].ended = 1;
+            }
+        mw_rt.walk_done = 1;
+        mf_walk_over(why);              /* (movement M3) */
+    }
+    if (!tables)
+        mw_tails_end(FALSE);            /* (run facing) the models changed: no arrival turned */
+    mw_settled(why);
+}
+
+/* One frame of PLAYING (H1). */
+static void mw_frame(void)
+{
+    int paused, dt, a, need, place, settled = 1, wave_ready;
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+    mw_tails_frame();                   /* (run facing) arrivals whose walk animation is still shown */
+    if (mw_rt.state == MW_IDLE)
+        return;
+    if (mw_rt.time_set && !(*time & 1)) {
+        *time |= 1;                     /* (5a m8) a script cleared it: once more, one line */
+        if (!mw_rt.time_said++ && mw_say())
+            log_line("walks: %s: the time bit (009ab0cc value 1) was found cleared during the move: set again", mw_rt.battle);
+    }
+    if (mw_rt.state != MW_PLAYING)
+        return;
+    paused = *(const BYTE *)ADDR_MOVE_PAUSED != 0;
+    if (!mw_rt.begun)
+        mw_begin();
+    else if (*(const DWORD *)ADDR_MOVE_BATTLE_3D != mw_rt.d3) {
+        mw_cut("given up: the battle's 3D data is not the one it began in", FALSE);
+        return;
+    }
+    dt = mw_clock(paused);
+    need = mw_rt.fade_len + 2;
+    if (!paused && mw_rt.elapsed_us < 0x7fffffff - STAGE_RUN_DT_MAX)
+        mw_rt.elapsed_us += dt;
+    /* the walkers */
+    for (a = 0; a < BATTLE_ACTORS && !mw_rt.walk_done; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+        int s, p[3], i, heading, target, u;
+
+        if (!l->on || l->how != EN_MV_HOW_WALK || l->ended)
+            continue;
+        if (!l->still && (mw_status(a) & MW_STILL_STATUS)) {
+            l->still = 1;               /* (the status rule: its lend back at once) */
+            mw_unlend(l, a, TRUE);
+            if (mw_say())
+                log_line("walks: %s: actor %d is asleep, stopped or petrified now: carried with anim none", mw_rt.battle, a);
+        }
+        if (l->given_up)
+            continue;
+        if (mw_game_moves(a)) {
+            l->wait_us += dt;
+            /* (polish, review r2 m2) its place on the path waits with it: its start moves on by the wait, and the walk's
+               end (and the caps counted from it) with it when this leg ends last, so it goes on from where it stopped */
+            l->delay_us += dt;
+            if (l->delay_us + l->dur_us > mw_rt.walk_us) {
+                int grow = l->delay_us + l->dur_us - mw_rt.walk_us;
+
+                mw_rt.walk_us += grow;
+                mw_rt.total_us += grow;
+                mw_rt.hold_cap = mw_rt.hold_cap < 0x7fffffff - grow ? mw_rt.hold_cap + grow : 0x7fffffff;
+            }
+            if (l->wait_us >= MW_GUARD_US) {
+                l->given_up = 1;
+                if (mw_say())
+                    log_line("walks: %s: actor %d is moved by a game mover (the 10-list) for %d ms: put at its target at the arrival", mw_rt.battle, a,
+                             l->wait_us / 1000);
+            } else if (!l->waited_said++ && mw_say())
+                log_line("walks: %s: actor %d is moved by a game mover (the 10-list): it waits", mw_rt.battle, a);
+            continue;
+        }
+        u = mw_rt.elapsed_us - l->delay_us;
+        s = u <= 0 ? 0 : u >= l->dur_us ? l->path.length
+          : (int)en_mv_muldiv((unsigned)en_mv_ease((int)en_mv_muldiv((unsigned)u, 65536u, (unsigned)l->dur_us), l->ease), (unsigned)l->path.length, 65536u);
+        i = en_mv_path_at(&l->path, s, &l->hint, p);
+        target = l->wface == EN_MV_WFACE_KEEP ? l->facing : l->wface == EN_MV_WFACE_ANGLE ? l->wface_angle : -1;
+        if (target < 0) {
+            heading = en_mv_path_heading(&l->path, i);
+            target = heading < 0 ? l->facing : heading;
+        }
+        if (l->end_write && (long long)(l->path.length - s) * 100 <= (long long)l->path.length * MW_END_TURN_PART)
+            target = l->end_dir;        /* (the last part of the way: toward the arrival facing) */
+        if (!paused && (mw_rt.elapsed_us > l->delay_us || l->wface == EN_MV_WFACE_ANGLE))
+            l->facing = mv_unwrap(en_mv_turn_toward(l->facing, target, (int)en_mv_muldiv((unsigned)dt, (unsigned)l->turn_step, 1000000u)), a < 3);
+        {
+            int face, home;             /* (run facing) l->facing is the way it should show; its animation's turn added */
+
+            mw_offset_pair(l, a, l->facing, &face, &home);
+            mw_put_fd(a, p, face, home, TRUE);
+        }
+    }
+    if (!mw_rt.walk_done)
+        mf_frame();                     /* (movement M3) F this frame; a carry's world written through its inverse */
+    if (!mw_rt.walk_done && mw_rt.elapsed_us >= mw_rt.walk_us)
+        mw_walk_end("arrived", TRUE);
+    else if (!mw_rt.walk_done && mw_rt.elapsed_us >= mw_rt.total_us + MW_CAP_SLACK_US) {
+        if (mw_say())
+            log_line("walks: %s: move %s: CAPPED at %d.%02d s (its time %d.%02d s + 2 s): everyone at the targets", mw_rt.battle, mw_rt.mv.name,
+                     mw_rt.elapsed_us / 1000000, mw_rt.elapsed_us / 10000 % 100, mw_rt.total_us / 1000000, mw_rt.total_us / 10000 % 100);
+        mw_walk_end("was capped", TRUE);
+    }
+    /* the fades (placed when their fade-out is over; the knocked-out at the end of the walk) */
+    for (a = 0; a < BATTLE_ACTORS; a++) {
+        struct mw_leg *l = &mw_rt.leg[a];
+
+        if (!l->on || l->how != EN_MV_HOW_FADE)
+            continue;
+        if (!paused && mw_rt.elapsed_us >= l->delay_us) {
+            l->fade = mw_fade_step(l->fade, &l->fade_quiet, need, l->ko ? mw_rt.walk_done : 1, &place);
+            if (place) {
+                mw_put(a, l->target, l->end_dir, l->end_write);
+                mw_fade(a, 4);
+            }
+        }
+        settled &= l->fade == MW_FADE_DONE;
+    }
+    if (!mw_rt.walk_done)
+        return;
+    if (!paused && mw_rt.wave_shown && mw_rt.wave_quiet < 0x7fff)
+        mw_rt.wave_quiet++;             /* (counted from the frame after the show, as waves_frame counts its fade) */
+    mw_show_wave();
+    if (!paused && mw_rt.settle < 0x7fff)
+        mw_rt.settle++;
+    wave_ready = mw_rt.wave_quiet >= need;
+    if (settled && wave_ready)
+        mw_settled("arrived and settled");
+    else if (mw_rt.settle >= MW_SETTLE_CAP)
+        mw_settled("settled at its cap (a fade not over in 240 frames)");
+}
+
+/* The hold of the carrier's `move hold` line (native_task, each call at its frame): 1 to keep the cast waiting. */
+static int mw_hold(WORD serial, int actor, int first, int paused)
+{
+    int keep, why;
+
+    if (first && mw_rt.state == MW_QUEUED && actor == mw_rt.mover) {
+        mw_rt.state = MW_PLAYING;
+        mw_rt.serial = serial;
+        mw_rt.begun = mw_rt.walk_done = 0;
+        mw_rt.wave_shown = 0;
+        mw_rt.total_us = mw_plan();
+        mw_rt.hold_cap = mw_hold_cap(mw_rt.total_us);
+        if (mw_say())
+            log_line("walks: %s: move %s: its carrier's hold begins (actor %d's cast %u; the hold's cap %d.%02d s of unpaused time)", mw_rt.battle,
+                     mw_rt.mv.name, actor, serial, mw_rt.hold_cap / 1000000, mw_rt.hold_cap / 10000 % 100);
+    }
+    keep = mw_hold_rule(mw_rt.state, mw_rt.serial, serial, first, paused, &mw_rt.hold_us, mw_hold_clock(first, paused), mw_rt.hold_cap, &why);
+    if (!keep && mw_say())
+        log_line(why == 1 ? "walks: move hold of actor %d's cast %u: no move is queued for it (a lost or refused move, or not its mover): it ends at once (%s)"
+               : why == 2 ? "walks: move hold of actor %d's cast %u: ended, the move is over (%s)"
+                          : "walks: move hold of actor %d's cast %u: CAPPED by its own count (%s): the cast goes on",
+                 actor, serial, mw_rt.battle[0] ? mw_rt.battle : "no battle armed");
+    return keep;
+}
+
+/* The next mover (after `not`, -1 none): `mover = R` first, then the stay rows, the waiting wave's, the others; a row
+   whose enemy lists the carrier, placed and alive. -1 when none. */
+static int mw_pick(int not)
+{
+    const struct en_move *mv = &mw_rt.mv;
+    int count = mw_rows(), pass, i;
+
+    for (pass = 0; pass < 4; pass++)
+        for (i = 0; i < count; i++) {
+            int a = 4 + i, wave = waves_rt.plan.wave_of[i];
+
+            if (!(mv->carrier_rows & (1u << i)) || a == not || (*(const DWORD *)(ADDR_MV_STATUS + a * 0x68) & 1) ||
+                (waves_rt.retired & (1u << a)))
+                continue;               /* ((movement M4) a row `retire fade` took out never carries a move) */
+            if ((pass == 0 && i == mv->mover) || (pass == 1 && wave == EN_WAVE_STAY) || (pass == 2 && wave == mw_rt.wave) || pass == 3)
+                return a;
+        }
+    return -1;
+}
+
+/* The carrier queued for the mover picked (after `not`): FALSE when there is none. */
+static BOOL mw_queue(int not)
+{
+    int a = mw_pick(not);
+
+    if (a < 0)
+        return FALSE;
+    mw_rt.mover = a;
+    mw_rt.index = ((int (__cdecl *)(int))FN_MW_ATTACK_INDEX)(mw_rt.mv.carrier) & 0xffff;
+    if (mw_rt.index >= EN_ATTACKS_MOST || *(const WORD *)(ADDR_MW_ATTACK_IDS + mw_rt.index * 2) != mw_rt.mv.carrier) {
+        if (mw_say())
+            log_line("walks: %s: move %s: carrier %04x is not in the battle's attack table (FUN_005c7e7a gave %d)", mw_rt.battle, mw_rt.mv.name,
+                     mw_rt.mv.carrier, mw_rt.index);
+        return FALSE;
+    }
+    ((void (__cdecl *)(int, int, int, int, int))FN_MW_QUEUE)(a, 0, 0x20, mw_rt.index, 1 << a);
+    if (mw_say())
+        log_line("walks: %s: move %s queued: carrier %04x (attack index %d) for actor %d at priority 0", mw_rt.battle, mw_rt.mv.name,
+                 mw_rt.mv.carrier, mw_rt.index, a);
+    return TRUE;
+}
+
+/* A move that cannot be walked made as jumps (M1's), its wave shown, IDLE. */
+static void mv_jump_move(const struct en_move *mv, const char *why);
+static void mw_as_jumps(const char *why)
+{
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+    if (mw_say())
+        log_line("walks: %s: move %s %s: made as jumps", mw_rt.battle, mw_rt.mv.name, why);
+    mv_jump_move(&mw_rt.mv, why);
+    mf_area_now(&mw_rt.mv, mw_rt.wave, why);    /* (movement M3) into its area at once */
+    mw_rt.state = MW_IDLE;
+    mw_show_wave();
+    if (mw_rt.time_set)
+        *time &= (WORD)~1u;
+    mw_rt.time_set = 0;
+}
+
+/* Wave w's walking move (mv_wave, at H4 as the wave comes): TRUE when it is queued (the wave waits for its arrival). */
+static BOOL mw_wave_move(int w, const struct en_move *mv, const char *where)
+{
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+
+    mw_rt.logged = 0;                   /* (each move its own MW_LOG_MAX lines; review r1 m1) */
+    if (!mw_check())
+        return FALSE;                   /* (its start-up line says why: made as jumps) */
+    if (mw_rt.state != MW_IDLE) {
+        if (mw_say())
+            log_line("walks: %s: wave %d's move %s comes while move %s is still %s: made as jumps", where, w, mv->name, mw_rt.mv.name,
+                     mw_rt.state == MW_QUEUED ? "queued" : "walking");
+        return FALSE;
+    }
+    copy_bytes((BYTE *)&mw_rt.mv, (const BYTE *)mv, sizeof mw_rt.mv);
+    lstrcpynA(mw_rt.battle, where, sizeof mw_rt.battle);
+    mw_rt.wave = w;
+    mw_rt.wave_shown = 0;
+    mw_rt.absent = 0;
+    mw_rt.fade_len = stage_run_fade_frames();
+    if (mw_rt.fade_len <= 0 || mw_rt.fade_len > 127)
+        mw_rt.fade_len = SUMMON_FADE_FRAMES;
+    if (!mw_queue(-1)) {
+        if (mw_say())
+            log_line("walks: %s: wave %d's move %s: no living row lists its carrier %04x: made as jumps", where, w, mv->name, mv->carrier);
+        return FALSE;
+    }
+    mw_rt.state = MW_QUEUED;
+    mw_rt.time_set = !(*time & 1);
+    mw_rt.time_said = 0;
+    *time |= 1;
+    return TRUE;
+}
+
+/* H4, after each action, before the waves' triggers: the queued move watched; a move still walking is cut short.
+   TRUE while a move is queued or walking (no other wave may come meanwhile). */
+static BOOL mw_after_action(void)
+{
+    int found;
+
+    if (mw_rt.state == MW_PLAYING) {
+        mw_cut("cut short (its action ended before the arrival)", TRUE);
+        mf_recentre_at_h4();            /* (movement M3) */
+        return FALSE;
+    }
+    mf_recentre_at_h4();                /* (movement M3) after the carrier's action: the world back at the origin */
+    if (mw_rt.state != MW_QUEUED)
+        return FALSE;
+    /* (no H4 runs between the queueing and the carrier's play: 00435789 dequeues priority 0 next, so this H4 is the one
+       after the carrier; review r1 major 1) */
+    found = mw_entry_find((const BYTE *)ADDR_MW_QUEUE, (const BYTE *)(ADDR_MW_STASH + mw_rt.mover * 8), mw_rt.mover, mw_rt.index);
+    if (found && !(*(const DWORD *)(ADDR_MV_STATUS + mw_rt.mover * 0x68) & 1))
+        return TRUE;
+    if (found) {
+        int dead = mw_rt.mover;
+
+        ((void (__cdecl *)(int, int))FN_MW_DROP)(dead, 0);
+        if (found == 2)
+            *(BYTE *)(ADDR_MW_STASH + dead * 8) = 0xff;
+        if (mw_say())
+            log_line("walks: %s: move %s: its mover %d died while it was queued: its entry dropped", mw_rt.battle, mw_rt.mv.name, dead);
+        if (mw_queue(dead))
+            return TRUE;
+        mw_as_jumps("has no living mover left");
+        return FALSE;
+    }
+    mw_as_jumps("was LOST (its carrier left the queue without playing its hold)");
+    return FALSE;
+}
+
+/* At a new load and at the battle's end (`tables`: the models are still there): nothing walks any more. */
+static void mw_release(const char *why, BOOL tables)
+{
+    WORD *time = (WORD *)ADDR_RUN_TIME_FLAGS;
+    int a;
+
+    mw_tails_end(tables);               /* (run facing) the plain arrival facings: nothing turned after a release */
+    if (mw_rt.state == MW_IDLE) {
+        mf_release(why, tables);        /* (movement M3) a recentre still due: made now at a load, dropped at the end */
+        return;
+    }
+    if (mw_rt.state == MW_PLAYING && mw_rt.begun)
+        for (a = 0; a < BATTLE_ACTORS; a++) {
+            struct mw_leg *l = &mw_rt.leg[a];
+
+            if (!l->on)
+                continue;
+            if ((l->how == EN_MV_HOW_WALK && !l->ended) || l->fade == MW_FADE_OUT)
+                mw_put(a, l->target, l->end_dir, l->end_write);    /* (never half-way: a `next` keeps the party's homes) */
+            if (l->lend || l->owner)
+                mw_unlend(l, a, tables);
+        }
+    mf_release(why, tables);            /* (movement M3) */
+    if (mw_rt.time_set)
+        *time &= (WORD)~1u;
+    mw_rt.time_set = 0;
+    mw_rt.absent = 0;
+    if (mw_say())
+        log_line("walks: %s: move %s released (%s) while %s", mw_rt.battle, mw_rt.mv.name, why, mw_rt.state == MW_QUEUED ? "queued" : "walking");
+    mw_rt.state = MW_IDLE;
+    mw_rt.begun = 0;
+}
+
+/* At start-up: the routines the carrier calls, as the exe has them (one line). FALSE: no walk is queued (made as jumps). */
+static int mw_on;
+static BOOL mw_check(void)
+{
+    static const BYTE queue_head[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x08, 0x8a, 0x45 };        /* 00432687 */
+    static const BYTE index_head[] = { 0x55, 0x8b, 0xec, 0x51, 0xc7, 0x45, 0xfc, 0x00, 0x00, 0x00, 0x00 };  /* 005c7e7a */
+    static const BYTE drop_head[] = { 0x55, 0x8b, 0xec, 0x51, 0xc7, 0x45, 0xfc, 0x00, 0x00, 0x00, 0x00 };   /* 005c7f94 */
+
+    if (mw_on)
+        return mw_on > 0;
+    mw_on = bytes_are(FN_MW_QUEUE, queue_head, sizeof queue_head) && bytes_are(FN_MW_ATTACK_INDEX, index_head, sizeof index_head) &&
+            bytes_are(FN_MW_DROP, drop_head, sizeof drop_head) ? 1 : -1;
+    log_line(mw_on > 0 ? "walks: on (%08lx, %08lx, %08lx as expected): a wave's move with a walk is carried by an action"
+                       : "walks: NOT on: the bytes at %08lx, %08lx or %08lx are not as the exe has them: a walking move is made as jumps",
+             FN_MW_QUEUE, FN_MW_ATTACK_INDEX, FN_MW_DROP);
+    return mw_on > 0;
+}
+/* ==== WALKS END ==== */
+
+/* ==== (movement M4) TRIGGERS BEGIN ====
+   Triggers and the phase options of a DLL formation's [waves N] (stage6_movement/PLAN.md 4.1-4.4 and its M4 row; stage5/
+   PLAN.md 4.3 "Retire", 12 M3 and 13, the user's answers 5-8). READ FROM CODE; nothing here has been seen in the game.
+   - `after attack` (en_waves): the wave comes when its move is ASKED, at the H4 after the action that asked it:
+     - by a native effect's `FRAME move name=NAME` line: any cast that plays it (an enemy's AI attack, a party member's
+       spell, limit or E.Skill) asks at FRAME (native_events -> tr_ask); or
+     - by move_var = WORD ([waves N], EN_MOVE_VAR_WORDS): the AI writes n (1-16) into that word of its global block; after
+       every action (H4) the DLL reads it, writes 0 back, and asks for the scene's n-th [move NAME] (file order).
+     The ask is answered at that H4: when the NEXT wave is an `after attack` wave whose move is NAME, it comes (its move
+     queued or made at once, M1-M3); any other ask (another move, a wave not yet next, a move queued or walking, no waves)
+     does nothing, one line. The last resort (5b) still brings an `after attack` wave when nothing is left to fight.
+   - `retire fade`: as the wave comes, every row of the earlier waves (never a stay row) still in the fight leaves it, in
+     seven steps (stage5/PLAN.md 4.3 "Retire", check M3; READ FROM CODE 00433bd2 and 004342ae), each through the
+     moved-table accessors: (1) its flags 009ab0e0 &= ~0x19 (not drawn, present nor counted: no target, no win test, no
+     ATB: 004320ac runs a counted enemy's gauge only); (2) FUN_005c7f94(actor, 0): every queued entry of it dropped,
+     priority 0 included (the dequeue drops only a DEAD actor's); (3) its stash entry 009a9a8c[actor] = 0xff (00433bd2 at
+     a death; 00433f8a would put it back in the queue); (4) its ATB gauge and step 0 and its status timers 009a8b20 (0x10
+     bytes) and 009a8b30 (8) 0, as 00433bd2 at a death; the gauge and step held at 0 after (waves_hold); (5) Manipulate:
+     each party slot whose link 009a8dbe names it set to 0 and sent the game's event 00435139(0, slot, 6, 0), and its
+     0x400000 cleared (004342ae's own steps); (6) the fade-out (00be11b6 |= 2, length 00bfd0f0: FUN_0042c66d hides the body
+     at its end, 00be119d |= 4); then, once for all, (7) FUN_00432c60. It is not dead: no spoils (the victory sum counts
+     dead or stone rows, 5b).
+   - `music N` (a wave's option, or `music = N` in the [move NAME] the wave names): as the wave comes, the battle's music
+     becomes N through the game's own battle-music call at 004093e6 (main_loop: `push 0x14; call 00740d80` with the music
+     number and seven zeros: sound_operation(0x14, N, 0...)), CALLED, never patched: the DLL reads the call's target and
+     calls it as the game does (nine dwords, cdecl). That target is the game's 00740d80, or what FFNx put there (FFNx 1.24.3
+     music.cpp:1263 replaces that call with ff7_battle_music: channel 1, the battle's own music channel, so the field's
+     music stays paused on channel 0 for after the battle). It is called at the END of the H4 that started the wave, and
+     only while the battle is not ending (waves_music_ok): the victory fanfare (0042dc20 -> 00430c15 after H4's win test)
+     and the escape's or the game over's music (00430c51) are then the game's own, later, on their own channels.
+   Nothing waits on a list; nothing is patched. Armed with the waves (waves_arm), released with them (waves_release). */
+#define ADDR_TR_AI_GLOBALS      0x009ab0a0u  /* the AI's global block (battle_ctx, 0x3c bytes): AI address 2000 + 8k = byte k */
+#define ADDR_TR_END_FLAGS       0x009ab0c2u  /* word (AI 2110, endBattleFlags): 0041c72c |= 0x20 at a win; not 0 during an escape */
+#define ADDR_TR_FANFARE_DUE     0x009a89c0u  /* word: 1 = the victory fanfare is due (004311b2; battle_fight_end 0042dc20 plays it) */
+#define ADDR_TR_END_MUSIC_DUE   0x009a8b04u  /* word: 1 = the other end music is due (00431104; 0042dc20 -> 00430c51, music 0x3a) */
+#define ADDR_TR_LINK            0x009a8dbeu  /* byte, 0x34 per party slot 0-2: the actor the member Manipulates (004342ae, 00433bd2) */
+#define ADDR_TR_TIMERS          BAT(A5, 0x009a8b10u)  /* 0x44 per actor: +2 ATB step, +4 gauge, +0x10 status timers (0x10), +0x20 (8) */
+#define FN_TR_EVENT             0x00435139u  /* FUN_00435139(0, slot, 6, 0), cdecl: the event a member gets as its Manipulate ends */
+#define SITE_TR_MUSIC           0x004093e6u  /* main_loop +0x300: e8 rel32, the battle-music call (FFNx's play_battle_music_call) */
+#define SITE_TR_MUSIC_TESTS     0x004093bbu  /* main_loop: the game's own tests before that call (checked with it, tr_music_check) */
+#define ADDR_TR_SPECIAL         0x00cbfb6cu  /* byte: SPECIAL's flag: not 0, the game plays no battle music (004093bb-004093c4) */
+#define ADDR_TR_BATTLE_MUSIC    0x00cc0dccu  /* dword: the battle's music; 0, the game plays none (004093c6-004093cd; pushed at 004093dd) */
+#define FN_TR_SOUND_OP          0x00740d80u  /* sound_operation(type, a, b, ...), cdecl: the call's target in the exe */
+#define TR_LOG_MAX              40           /* log lines a battle */
+
+static struct {
+    int armed;
+    char battle[128];
+    WORD var;                           /* move_var's AI address (0 none) */
+    int names;                          /* the scene's [move NAME] names, file order (the first EN_MOVE_NAMES_MOST) */
+    char name[EN_MOVE_NAMES_MOST][EN_NAME_MAX + 1];
+    char ask[EN_NAME_MAX + 1];          /* the move asked since the last H4 ("" none) */
+    int ask_actor, ask_var;             /* the cast's actor (-1: move_var), and move_var's n */
+    DWORD ask_effect;                   /* the native effect that asked */
+    int music;                          /* the music this H4's end plays (0 none) */
+    LONG logged;
+} tr_rt;
+static int tr_music_on;                 /* 0 not looked at yet; 1 the call is as the exe has it; -1 not: no music change */
+static DWORD tr_music_fn;               /* what the call at SITE_TR_MUSIC reaches */
+
+static int tr_say(void)
+{
+    return InterlockedIncrement(&tr_rt.logged) <= TR_LOG_MAX;
+}
+
+static int tr_same(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+/* waves_arm: formation f's move_var and the scene's move names (enemies_staged). */
+static void tr_arm(int f, const char *where)
+{
+    int i;
+
+    tr_rt.armed = 1;
+    tr_rt.logged = 0;
+    lstrcpynA(tr_rt.battle, where, sizeof tr_rt.battle);
+    tr_rt.var = enemies_staged.move_var[f];
+    tr_rt.names = enemies_staged.move_names < EN_MOVE_NAMES_MOST ? enemies_staged.move_names : EN_MOVE_NAMES_MOST;
+    for (i = 0; i < tr_rt.names; i++)
+        lstrcpynA(tr_rt.name[i], enemies_staged.move_name[i], sizeof tr_rt.name[i]);
+    tr_rt.ask[0] = 0;
+    tr_rt.music = 0;
+    if (tr_rt.var && tr_say())
+        log_line("triggers: %s: move_var %04x: the AI writes n (1-%d) there to ask for the scene's n-th [move NAME]; read after each action, 0 written back",
+                 where, tr_rt.var, tr_rt.names);
+}
+
+/* waves_release: nothing asked any more. */
+static void tr_release(const char *why)
+{
+    if (!tr_rt.armed)
+        return;
+    if (tr_rt.ask[0] && tr_say())
+        log_line("triggers: %s: move %s was asked and not answered: released (%s)", tr_rt.battle, tr_rt.ask, why);
+    tr_rt.armed = 0;
+    tr_rt.ask[0] = 0;
+    tr_rt.music = 0;
+}
+
+/* native_events: a cast's `move name=NAME` line at its frame (actor's native effect `effect`). Answered at the next H4. */
+static void tr_ask(const char *name, int actor, DWORD effect)
+{
+    static LONG unarmed;
+
+    if (!tr_rt.armed || !waves_rt.armed) {
+        if (InterlockedIncrement(&unarmed) <= 8)
+            log_line("triggers: actor %d's native effect %04lx asks for move %s: this battle has no waves: nothing", actor, effect, name);
+        return;
+    }
+    if (tr_rt.ask[0] && tr_say())
+        log_line("triggers: %s: actor %d's native effect %04lx asks for move %s while move %s is asked: the later ask stands", tr_rt.battle,
+                 actor, effect, name, tr_rt.ask);
+    lstrcpynA(tr_rt.ask, name, sizeof tr_rt.ask);
+    tr_rt.ask_actor = actor;
+    tr_rt.ask_effect = effect;
+    tr_rt.ask_var = 0;
+    if (tr_say())
+        log_line("triggers: %s: actor %d's native effect %04lx asks for move %s (answered after its action)", tr_rt.battle, actor, effect, name);
+}
+
+/* H4, each action: move_var read; n not 0 written back as 0 and asked as the scene's n-th move. */
+static void tr_poll(void)
+{
+    WORD *v;
+    int n;
+
+    if (!tr_rt.armed || !tr_rt.var)
+        return;
+    v = (WORD *)(ADDR_TR_AI_GLOBALS + ((tr_rt.var - 0x2000u) >> 3));
+    n = *v;
+    if (!n)
+        return;
+    *v = 0;
+    if (n > tr_rt.names) {
+        if (tr_say())
+            log_line("triggers: %s: move_var %04x = %d: the scene names %d moves: nothing (0 written back)", tr_rt.battle, tr_rt.var, n, tr_rt.names);
+        return;
+    }
+    if (tr_rt.ask[0] && tr_say())
+        log_line("triggers: %s: move_var %04x = %d (move %s) while move %s is asked: move_var's stands", tr_rt.battle, tr_rt.var, n,
+                 tr_rt.name[n - 1], tr_rt.ask);
+    lstrcpynA(tr_rt.ask, tr_rt.name[n - 1], sizeof tr_rt.ask);
+    tr_rt.ask_actor = -1;
+    tr_rt.ask_var = n;
+    tr_rt.ask_effect = 0;
+    if (tr_say())
+        log_line("triggers: %s: move_var %04x = %d asks for move %s (0 written back)", tr_rt.battle, tr_rt.var, n, tr_rt.ask);
+}
+
+/* H4: the ask answered (and cleared). 1: the next wave is the `after attack` wave whose move was asked: start it. */
+static int tr_answer(BOOL moving)
+{
+    int w = waves_rt.next;
+    char who[64];
+
+    if (!tr_rt.armed || !tr_rt.ask[0])
+        return 0;
+    if (tr_rt.ask_actor >= 0)
+        wsprintfA(who, "actor %d's native effect %04lx", tr_rt.ask_actor, tr_rt.ask_effect);
+    else
+        wsprintfA(who, "move_var %04x = %d", tr_rt.var, tr_rt.ask_var);
+    if (moving) {
+        if (tr_say())
+            log_line("triggers: %s: %s asked for move %s while a move is queued or walking: nothing", tr_rt.battle, who, tr_rt.ask);
+        tr_rt.ask[0] = 0;
+        return 0;
+    }
+    if (w >= 2 && w <= waves_rt.plan.count && waves_rt.plan.after[w] == EN_AFTER_ATTACK && mv_rt.armed && mv_rt.wave[w].on &&
+        tr_same(mv_rt.wave[w].name, tr_rt.ask)) {
+        if (tr_say())
+            log_line("triggers: %s: %s asked for move %s: wave %d (after attack) comes", tr_rt.battle, who, tr_rt.ask, w);
+        tr_rt.ask[0] = 0;
+        return 1;
+    }
+    if (tr_say()) {
+        if (w > waves_rt.plan.count)
+            log_line("triggers: %s: %s asked for move %s: no wave is left: nothing", tr_rt.battle, who, tr_rt.ask);
+        else if (waves_rt.plan.after[w] != EN_AFTER_ATTACK)
+            log_line("triggers: %s: %s asked for move %s: the next wave (%d) comes %s, not when asked: nothing", tr_rt.battle, who, tr_rt.ask, w,
+                     waves_rt.plan.after[w] == EN_AFTER_HP ? "after hp" : "after dead");
+        else
+            log_line("triggers: %s: %s asked for move %s: the next wave (%d, after attack) comes with move %s: nothing", tr_rt.battle, who,
+                     tr_rt.ask, w, mv_rt.armed && mv_rt.wave[w].on ? mv_rt.wave[w].name : "(none)");
+    }
+    tr_rt.ask[0] = 0;
+    return 0;
+}
+
+/* FUN_00435139's head as the exe has it (checked once; the event is not sent otherwise, one line). */
+static BOOL tr_event_ok(void)
+{
+    static const BYTE head[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x08, 0x8b, 0x45, 0x08, 0x8b, 0x0c, 0x85, 0x90, 0xe8, 0x9a, 0x00 };
+    static int ok;
+
+    if (!ok) {
+        ok = bytes_are(FN_TR_EVENT, head, sizeof head) ? 1 : -1;
+        if (ok < 0)
+            log_line("triggers: %08lx is not as the exe has it: a retired row's Manipulate link is cleared without the game's event", FN_TR_EVENT);
+    }
+    return ok > 0;
+}
+
+static int tr_drop_said;                /* (fix r1, m2) "retire without the queue drop" said (once a run) */
+
+/* Retire's steps 1-6 for actor a (step 7, the masks, once after every row). */
+static void tr_retire_one(int a)
+{
+    BYTE *t = (BYTE *)(ADDR_TR_TIMERS + a * 0x44);
+    int k, slot;
+
+    *(DWORD *)(ADDR_WAVES_FLAGS + a * 0x68) &= ~0x19u;                     /* 1 */
+    if (mw_check())                     /* (005c7f94's head, checked at start-up: walks on) */
+        ((void (__cdecl *)(int, int))FN_MW_DROP)(a, 0);                     /* 2 */
+    else if (!tr_drop_said) {           /* (fix r1, m2) one line a run: the row's queued entries stay */
+        tr_drop_said = 1;
+        log_line("triggers: %s: retire without the queue drop: the walks are not on (005c7f94 not as the exe has it); actor %d's queued actions stay", tr_rt.battle, a);
+    }
+    *(BYTE *)(ADDR_MW_STASH + a * 8) = 0xff;                                /* 3 */
+    *(WORD *)(t + 2) = 0;                                                   /* 4 */
+    *(WORD *)(t + 4) = 0;
+    for (k = 0; k < 0x10; k++)
+        t[0x10 + k] = 0;
+    for (k = 0; k < 8; k++)
+        t[0x20 + k] = 0;
+    for (slot = 0; slot < 3; slot++)                                        /* 5 */
+        if (*(BYTE *)(ADDR_TR_LINK + slot * 0x34) == (BYTE)a) {
+            *(BYTE *)(ADDR_TR_LINK + slot * 0x34) = 0;
+            if (tr_event_ok())
+                ((void (__cdecl *)(int, int, int, int))FN_TR_EVENT)(0, slot, 6, 0);
+            *(DWORD *)(ADDR_WAVES_STATUS + a * 0x68) &= ~0x400000u;
+            if (tr_say())
+                log_line("triggers: %s: party slot %d Manipulated actor %d: the link ended (event 6)", tr_rt.battle, slot, a);
+        }
+    *(BYTE *)ADDR_FADE_TIMER = (BYTE)waves_rt.fade;                        /* 6 */
+    *(BYTE *)(ADDR_ACTOR_FADE_FLAGS + a * ACTOR_EFFECT_STRIDE) |= 2;
+}
+
+/* waves_start, as wave w comes (before its move): its retire, and its music asked for this H4's end. */
+static void tr_wave_starts(int w)
+{
+    unsigned rows;
+    DWORD actors = 0;
+    int i, n;
+
+    if (!waves_rt.armed || w < 2 || w > waves_rt.plan.count)
+        return;
+    rows = waves_retiring(&waves_rt.plan, w, waves_live());
+    for (i = 0; i < waves_rt.plan.rows; i++)
+        if (rows & (1u << i)) {
+            if (!(*(const DWORD *)(ADDR_WAVES_STATUS + (4 + i) * 0x68) & 1)) {
+                tr_retire_one(4 + i);
+                actors |= 1u << (4 + i);
+            }
+        }
+    if (actors) {
+        waves_rt.retired |= actors;
+        waves_rt.pending &= ~actors;
+        ((void (__cdecl *)(void))FN_WAVES_MASKS)();                         /* 7 */
+    }
+    if (waves_rt.plan.retire[w] && tr_say())
+        log_line("triggers: %s: wave %d retires the earlier waves: actors %04lx leave the fight (faded out, no spoils)", tr_rt.battle, w, actors);
+    n = waves_rt.plan.music[w] ? waves_rt.plan.music[w] : mv_rt.armed && mv_rt.wave[w].on ? mv_rt.wave[w].music : 0;
+    if (n)
+        tr_rt.music = n;
+}
+
+/* The battle-music call at SITE_TR_MUSIC, once: TRUE when it is as the exe has it, its target in tr_music_fn. */
+static BOOL tr_music_check(void)
+{
+    static const BYTE before[] = { 0x8b, 0x0d, 0xcc, 0x0d, 0xcc, 0x00, 0x51, 0x6a, 0x14 };     /* 004093dd: mov ecx,[00cc0dcc]; push ecx; push 0x14 */
+    static const BYTE after[] = { 0x83, 0xc4, 0x24 };                                           /* 004093eb: add esp,0x24 (nine dwords) */
+    static const BYTE sound_op[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x14, 0xc7, 0x45, 0xf8, 0x00, 0x00, 0x00, 0x00 };   /* 00740d80 */
+    static const BYTE tests[] = { 0x0f, 0xbe, 0x05, 0x6c, 0xfb, 0xcb, 0x00, 0x85, 0xc0, 0x75, 0x2d,               /* 004093bb: movsx eax,byte [00cbfb6c]; test; jne */
+                                  0x83, 0x3d, 0xcc, 0x0d, 0xcc, 0x00, 0x00, 0x74, 0x1f };                          /* 004093c6: cmp dword [00cc0dcc],0; je */
+    static const BYTE call = 0xe8;
+    MEMORY_BASIC_INFORMATION m;
+    DWORD target;
+    const char *whose = "the game's sound_operation";
+
+    if (tr_music_on)
+        return tr_music_on > 0;
+    tr_music_on = -1;
+    if (!bytes_are(SITE_TR_MUSIC - 9, before, sizeof before) || !bytes_are(SITE_TR_MUSIC, &call, 1) || !bytes_are(SITE_TR_MUSIC + 5, after, sizeof after) ||
+        !bytes_are(SITE_TR_MUSIC_TESTS, tests, sizeof tests)) {
+        log_line("triggers: music NOT on: the battle-music call at %08lx or the game's tests before it (%08lx) are not as the exe has them (push 0x14; call; add esp,0x24): no music change",
+                 SITE_TR_MUSIC, SITE_TR_MUSIC_TESTS);
+        return FALSE;
+    }
+    {
+        const BYTE *c = (const BYTE *)(SITE_TR_MUSIC + 1);  /* (the call's rel32, byte by byte: not aligned) */
+
+        target = SITE_TR_MUSIC + 5 + (DWORD)(c[0] | c[1] << 8 | c[2] << 16 | (DWORD)c[3] << 24);
+    }
+    if (target == FN_TR_SOUND_OP) {
+        if (!bytes_are(FN_TR_SOUND_OP, sound_op, sizeof sound_op)) {
+            log_line("triggers: music NOT on: %08lx (sound_operation) is not as the exe has it: no music change", FN_TR_SOUND_OP);
+            return FALSE;
+        }
+    } else {
+        if (!VirtualQuery((const void *)target, &m, sizeof m) || m.State != MEM_COMMIT || m.Type != MEM_IMAGE ||
+            !(m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
+            log_line("triggers: music NOT on: the call at %08lx reaches %08lx, which is not code of a loaded module: no music change", SITE_TR_MUSIC, target);
+            return FALSE;
+        }
+        whose = "another module's (FFNx's ff7_battle_music when FFNx's external music is on)";
+    }
+    tr_music_fn = target;
+    tr_music_on = 1;
+    log_line("triggers: music on: a wave's music N is played through the battle-music call at %08lx, which reaches %08lx (%s)", SITE_TR_MUSIC, target, whose);
+    return TRUE;
+}
+
+/* The end of H4 (waves_after_action): the music a wave asked, unless the battle is ending, and only as the game's own
+   battle-music call would play (SPECIAL's flag 00cbfb6c 0, the battle's music 00cc0dcc not 0) (one line either way). */
+static void tr_music_flush(void)
+{
+    int n = tr_rt.music;
+    unsigned party;
+
+    if (!n)
+        return;
+    tr_rt.music = 0;
+    party = (unsigned)(*(const WORD *)ADDR_WAVES_TARGETABLE & ~*(const WORD *)ADDR_WAVES_STONE) & 0x0fu;   /* the loss test's mask (0041c6df) */
+    if (!waves_music_ok(*(const WORD *)ADDR_TR_END_FLAGS, *(const WORD *)ADDR_TR_FANFARE_DUE, *(const WORD *)ADDR_TR_END_MUSIC_DUE, waves_live(), party)) {
+        if (tr_say())
+            log_line("triggers: %s: music %d not played: the battle is ending (end flags %04x, fanfare %d, end music %d, enemies %04x, party %x)", tr_rt.battle, n,
+                     *(const WORD *)ADDR_TR_END_FLAGS, *(const WORD *)ADDR_TR_FANFARE_DUE, *(const WORD *)ADDR_TR_END_MUSIC_DUE, waves_live(), party);
+        return;
+    }
+    if (!tr_music_check())
+        return;
+    if (*(const BYTE *)ADDR_TR_SPECIAL || !*(const DWORD *)ADDR_TR_BATTLE_MUSIC) {   /* (the game's own conditions, 004093bb-004093cd) */
+        if (tr_say())
+            log_line("triggers: %s: music %d not played: the game plays no battle music now (SPECIAL's flag %d, the battle's music %lu: 004093bb-004093cd)", tr_rt.battle, n,
+                     *(const BYTE *)ADDR_TR_SPECIAL, *(const DWORD *)ADDR_TR_BATTLE_MUSIC);
+        return;
+    }
+    ((DWORD (__cdecl *)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD))tr_music_fn)(0x14, (DWORD)n, 0, 0, 0, 0, 0, 0, 0);
+    if (tr_say())
+        log_line("triggers: %s: music %d (the battle-music call, sound_operation 0x14)", tr_rt.battle, n);
+}
+/* ==== TRIGGERS END ==== */
 
 /* ---- the load (load_scene_hook) ---- */
 
@@ -67954,6 +75334,8 @@ static void enemies_overwrite(DWORD number)
     far_apply(enemies_staged.far_plane[f], where);  /* (far plane) the formation's; without the key a raised one put back */
     stage_arm(f, where);                /* (stage model) the formation's stage served for this battle when it names one */
     stage_move_next(f, where);          /* (stage section) a `next` formation's section: the battle moves there */
+    waves_arm(f, where);                /* (Junon stage 5b) the formation's [waves N], or nothing armed */
+    mv_arm(f, where);                   /* (movement M1) the formation's party_spots and its waves' moves, or nothing armed */
     if (enemies_staged.camera_records[f] && InterlockedIncrement(&stage_logged) <= STAGE_LOG_MAX) {
         const short *r = (const short *)records;
 
@@ -68194,6 +75576,7 @@ static void enemies_start(int *ok, int *total)
     install_far(ok, total);             /* (far plane) the battle's exit call, after every byte it reads is checked */
     install_stage();                    /* (stage model) on when the driver's file opens pass through this DLL */
     install_stage_move(ok, total);      /* (stage section) the stage's three draw calls, all or none (needs stage_model) */
+    install_waves(ok, total);           /* (Junon stage 5b) H4, the call before the win test; before the scenes are read */
     enemies_live = 1;
     enemies_read_registry();
     enemies_static_models();
@@ -71733,9 +79116,26 @@ static void camera_true_build_rolled(void);
 
 static void __cdecl camera_true_build(void)
 {
+    short run_eye[3], mf_eye[3], mf_focus[3];
+    BOOL run_swapped, mf_swapped;
+
     view_lift_begin();
+    run_swapped = stage_run_camera_begin(run_eye);     /* (Junon stage 5a) the travelling camera, on top of a lift */
+    mf_swapped = mf_camera_begin(mf_eye, mf_focus);    /* (movement M3) the follow camera F, on top of both */
     camera_true_build_rolled();
+    mf_camera_end(mf_swapped, mf_eye, mf_focus);
+    stage_run_camera_end(run_swapped, run_eye);
     view_lift_end();
+}
+
+/* (movement M3) The camera running (00c05eb8) and whether the game shows its resting (home) view now (view_home_shown,
+   as FUN_005c20ce chooses it), for a recentre at H4. */
+static int mf_home_view_now(int *camera)
+{
+    *camera = *(const short *)ADDR_CAMERA_NUMBER;
+    return *camera == -1 || view_home_shown(*camera, *(const signed char *)ADDR_CAMERA_RESULT_X4, *(const short *)ADDR_BATTLE_MENU_STATE,
+                                            *(const signed char *)ADDR_SUMMON_ACTIVE, *(const signed char *)ADDR_CAMERA_FINISHED,
+                                            *(const WORD *)ADDR_CAMERA_OPTION, *(const WORD *)ADDR_BATTLE_SCENE_WORD);
 }
 
 static void camera_true_build_rolled(void)
