@@ -86,8 +86,41 @@ static int omc_in_cave(DWORD at)
     return 0;
 }
 
+/* Is GT's mark there? A jump from its site into one of GT's caves, or the first bytes of a rewritten block. */
+static int omc_sig_there(const struct omc_sig *sig, omc_reader read)
+{
+    const BYTE *p = read(sig->at, sig->kind ? sig->length : 5);
+
+    if (!p)
+        return 0;
+    if (sig->kind)
+        return omc_same_bytes(p, omc_gt_sig_bytes + sig->off, sig->length);
+    return p[0] == omc_gt_sig_bytes[sig->off] && omc_in_cave(sig->at + 5 + omc_dword(p + 1));
+}
+
+/* The Enemy Stat Multiplier's value is two bytes (the factor over the divisor) inside the scaler. Its folders
+   EnemyScaling\\NoRando and EnemyScaling\\Rando come with a pair of their own, which the value's folder then overwrites.
+   omc_factor: the folder whose pair is there, or -1. So the scaler's folders are known with any of the five pairs, and a
+   value's folder only with exactly its own. */
+#define OMC_FACTOR_AT           0x009a7836u
+#define OMC_DIVISOR_AT          0x009a783bu
+static int omc_factor(omc_reader read)
+{
+    static const BYTE of[5][3] = { { OMC_F_ENEMYSCALING_10_, 0x0a, 0x0b }, { OMC_F_ENEMYSCALING_20_, 5, 6 }, { OMC_F_ENEMYSCALING_30_, 0x0a, 0x0d },
+                                   { OMC_F_ENEMYSCALING_50_, 2, 3 }, { OMC_F_ENEMYSCALING_100_, 1, 2 } };
+    const BYTE *a = read(OMC_FACTOR_AT, 1), *b = read(OMC_DIVISOR_AT, 1);
+    int i;
+
+    for (i = 0; a && b && i < 5; i++)
+        if (*a == of[i][1] && *b == of[i][2])
+            return of[i][0];
+    return -1;
+}
+
 static int omc_folder_tier(int f, omc_reader read)
 {
+    if (f == OMC_F_ENEMYSCALING_10_ || f == OMC_F_ENEMYSCALING_20_ || f == OMC_F_ENEMYSCALING_30_ || f == OMC_F_ENEMYSCALING_50_ || f == OMC_F_ENEMYSCALING_100_)
+        return omc_factor(read) == f ? OMC_KNOWN : OMC_NONE;
     const struct omc_folder *folder = &omc_gt_folders[f];
     int s, k, known = 1;
 
@@ -100,7 +133,7 @@ static int omc_folder_tier(int f, omc_reader read)
             break;
         }
         for (k = 0; k < span->length; k++)
-            if (p[k] != want[k] && !omc_alt_ok(span->at + k, p[k]) &&
+            if (p[k] != want[k] && ((span->at + k != OMC_FACTOR_AT && span->at + k != OMC_DIVISOR_AT) || omc_factor(read) < 0) && !omc_alt_ok(span->at + k, p[k]) &&
                 (span->essential || p[k] == omc_gt_vanilla[span->vanilla_off + k])) {
                 known = 0;      /* (a span the adaptation does not rest on may hold a third mod's byte; never the game's own) */
                 break;
@@ -108,18 +141,53 @@ static int omc_folder_tier(int f, omc_reader read)
     }
     if (known)
         return OMC_KNOWN;
-    for (s = folder->first_sig; s < folder->first_sig + folder->sigs; s++) {
-        const struct omc_sig *sig = &omc_gt_sigs[s];
-        const BYTE *p = read(sig->at, sig->kind ? sig->length : 5);
-
-        if (!p)
-            continue;
-        if (sig->kind && omc_same_bytes(p, omc_gt_sig_bytes + sig->off, sig->length))
+    for (s = folder->first_sig; s < folder->first_sig + folder->sigs; s++)
+        if (omc_sig_there(&omc_gt_sigs[s], read))
             return OMC_SIGNATURE;
-        if (!sig->kind && p[0] == omc_gt_sig_bytes[sig->off] && omc_in_cave(sig->at + 5 + omc_dword(p + 1)))
-            return OMC_SIGNATURE;
-    }
     return OMC_NONE;
+}
+
+/* Does folder f write exactly the bytes that are at `at`? */
+static int omc_folder_wrote(int f, DWORD at, int n, omc_reader read)
+{
+    const struct omc_folder *folder = &omc_gt_folders[f];
+    const BYTE *p = read(at, n);
+    int s;
+
+    for (s = folder->first_span; p && s < folder->first_span + folder->spans; s++) {
+        const struct omc_span *span = &omc_gt_spans[s];
+
+        if (at >= span->at && at + n <= span->at + span->length)
+            return omc_same_bytes(p, omc_gt_bytes + span->off + (at - span->at), n);
+    }
+    return 0;
+}
+
+/* An option at the signature tier: is every mark of it that is there a KNOWN folder's of another option? (The Enemy Stat
+   Multiplier and the Enemy Randomizer write the same two jumps.) Then it is not on, and the summary does not name it. */
+static int omc_only_anothers(const BYTE *tier, const char *id, omc_reader read)
+{
+    int f, g, s;
+
+    for (f = 0; f < OMC_GT_FOLDER_COUNT; f++) {
+        const struct omc_folder *folder = &omc_gt_folders[f];
+
+        if (tier[f] != OMC_SIGNATURE || folder->shared || !omc_same_text(folder->id, id))
+            continue;
+        for (s = folder->first_sig; s < folder->first_sig + folder->sigs; s++) {
+            const struct omc_sig *sig = &omc_gt_sigs[s];
+
+            if (!omc_sig_there(sig, read))
+                continue;
+            for (g = 0; g < OMC_GT_FOLDER_COUNT; g++)
+                if (tier[g] == OMC_KNOWN && !omc_same_text(omc_gt_folders[g].id, id) &&
+                    omc_folder_wrote(g, sig->at, sig->kind ? sig->length : 5, read))
+                    break;
+            if (g == OMC_GT_FOLDER_COUNT)
+                return 0;
+        }
+    }
+    return 1;
 }
 
 static DWORD omc_folder_bytes(int f)
@@ -275,6 +343,18 @@ static __attribute__((unused)) int omc_command_route(BYTE command, int live)   /
     return live ? 0 : 1;
 }
 
+/* Gameplay Tweaks' "Progressive Level Cap": its own search (007b5a00) in its own table: rows of a game moment (a signed
+   word) and a level, the first row whose moment is not below this one. 0: no row. */
+static int omc_cap_at(const BYTE *row, int moment)
+{
+    int i;
+
+    for (i = 0; i < 8; i++, row += 3)
+        if ((short)(row[0] | row[1] << 8) >= moment)
+            return (signed char)row[2];
+    return 0;
+}
+
 /* OMC PURE END */
 
 /* ---- The DLL's side: the memory, the tiers kept, the names ---------------------------------------------------- */
@@ -318,6 +398,28 @@ static int omc_known(int option)
     return omc_compat && omc_opt_tier[option] == OMC_KNOWN;
 }
 
+/* The level cap at this moment of the story, from GT's own table in memory; 0: the option is not on, or not recognised
+   whole. omc_level_held: the level a character made NOW from its sheet starts at (gameplay_tweaks_compat = yes only). */
+#define OMC_GT_CAP_TABLE        0x007b5a40u
+#define OMC_GAME_MOMENT        0x00dc08dcu
+static int omc_level_cap(void)
+{
+    int tier;
+    const BYTE *row;
+
+    if (!omc_detected || omc_option(omc_tier, "LevelCap", &tier) < 0)
+        return 0;
+    row = omc_read_memory(OMC_GT_CAP_TABLE, 24);
+    return row ? omc_cap_at(row, *(const short *)OMC_GAME_MOMENT) : 0;
+}
+
+static int omc_level_held(int level)
+{
+    int cap = omc_compat ? omc_level_cap() : 0;
+
+    return cap > 0 && level > cap ? cap : level;
+}
+
 static const char *omc_option_name(int option)
 {
     return omc_opt_folder[option] >= 0 ? omc_gt_folders[omc_opt_folder[option]].option : omc_option_ids[option];
@@ -338,6 +440,49 @@ static int omc_key_line(char *start, char *key_end, char *value, char *stop, con
         return -1;
     }
     return 1;
+}
+
+/* Is GT's scaler (its code at 009a77a0: a folder of the Enemy Stat Multiplier or of the Enemy Randomizer) recognised whole? */
+static int omc_scaler_known(void)
+{
+    return omc_known_folder(OMC_F_ENEMYSCALING_NORANDO) || omc_known_folder(OMC_F_RANDOMIZER_BATTLERANDO);
+}
+
+/* Is folder f, or folder g, of option `id` there by its mark only, and is the mark not another option's? */
+static int omc_marked(int f, int g, const char *id)
+{
+    return (omc_tier[f] == OMC_SIGNATURE || omc_tier[g] == OMC_SIGNATURE) && !omc_only_anothers(omc_tier, id, omc_read_memory);
+}
+
+/* One line for each levelling and enemy option recognised: what it does for a new character. One for a part of it that is
+   there and not as known. */
+static void omc_say_levelling(void)
+{
+    static const struct { const char *id, *what; } say[] = {
+        { "LevelCap", "new characters are held at it as the nine are, one made from its sheet too" },
+        { "FixedStatGains", "counts for new characters too, nothing to adapt" },
+        { "EXPShare", "counts for new characters who wait, with or without a seat" },
+        { "StatMult", "new characters get the scaled EXP, AP and gil as the nine do; enemies of a DLL scene keep their file's numbers" },
+        { "BattleRando", "enemies of a DLL scene keep their file's numbers" },
+    };
+    int i, tier;
+
+    for (i = 0; omc_compat && i < (int)(sizeof say / sizeof say[0]); i++) {
+        int f = omc_option(omc_tier, say[i].id, &tier);
+
+        if (f >= 0 && (i < 3 || omc_scaler_known()))        /* (the multiplier's value is two bytes: known without its scaler) */
+            log_line("other mods: \"%s\" (value %d): %s", omc_gt_folders[f].option, omc_option_value(omc_tier, say[i].id), say[i].what);
+    }
+    if (!omc_compat)
+        return;
+    if (!omc_scaler_known() && (omc_marked(OMC_F_ENEMYSCALING_NORANDO, OMC_F_ENEMYSCALING_NORANDO, "StatMult") ||
+                                omc_marked(OMC_F_RANDOMIZER_BATTLERANDO, OMC_F_RANDOMIZER_BATTLERANDO, "BattleRando")))
+        log_line("other mods: \"Enemy Stat Multiplier\" / \"Enemy Randomizer\": the code that scales enemies is there, but not as in Gameplay Tweaks %s: left alone: it may still scale the magic attacks of a DLL scene's enemies",
+                 OMC_GT_VERSION);
+    if (!omc_known_folder(OMC_F_EXPSHARE_AP) && !omc_known_folder(OMC_F_EXPSHARE_EXPANDAP) &&
+        omc_marked(OMC_F_EXPSHARE_AP, OMC_F_EXPSHARE_EXPANDAP, "EXPShare"))
+        log_line("other mods: \"EXP Share\": its code that shares AP is there, but not as in Gameplay Tweaks %s: left alone: whoever waits may get wrong AP with SpellExt's materia, weapons or armour",
+                 OMC_GT_VERSION);
 }
 
 /* Once, at the first reading of the game file (from the first kernel load), before anything SpellExt moves: every GT
@@ -372,8 +517,8 @@ static void omc_detect(void)
             continue;
         for (g = 0; g < f; g++)
             first &= !omc_same_text(omc_gt_folders[g].id, folder->id);
-        if (!first)
-            continue;               /* one entry per option */
+        if (!first || (t == OMC_SIGNATURE && omc_only_anothers(omc_tier, folder->id, omc_read_memory)))
+            continue;               /* one entry per option; none for one whose marks are another's */
         if (n > 860) {
             log_line("%s ...", line);
             n = wsprintfA(line, "other mods: Gameplay Tweaks recognised (more):");
@@ -386,6 +531,7 @@ static void omc_detect(void)
     }
     if (said)
         log_line("%s", line);
+    omc_say_levelling();
     if (omc_opt_tier[OMC_O_MATERIADROPS] != OMC_NONE)
         log_line("other mods: Gameplay Tweaks' \"Materia Drops\" reads drop, steal and morph IDs 320 and up as materia (ID - 320): SpellExt's new weapons (320+), armour (384+) and accessories (416+) given as enemy rewards become materia");
     if (omc_opt_tier[OMC_O_ITEMRANDO] != OMC_NONE)

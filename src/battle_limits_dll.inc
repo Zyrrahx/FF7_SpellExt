@@ -226,7 +226,9 @@ static int blim_guard_prereqs(void);            /* (stage 5a) the guard's sectio
 #include "more_types_sites.inc"
 #define BLIM_MT_ATTACKS_GAME    32              /* the attacks the game's loader copies (and a DLL scene's image holds) */
 #define BLIM_MT_CANARY_LINES    32
-static BYTE blim_mt_space[BLIM_MT_SPACE_BYTES] __attribute__((aligned(16)));    /* the moved tables: zero at load (.bss) */
+/* 0x400: Gameplay Tweaks' scaler steps over an empty type with a 16-bit add (0091718b), from +0x1a0 to +0x3c8 at most: its low
+   word cannot carry then (Windows moves a DLL by 64 KB). The build script checks the address. */
+static BYTE blim_mt_space[BLIM_MT_SPACE_BYTES] __attribute__((aligned(0x400)));     /* the moved tables: zero at load (.bss) */
 static struct blim_row blim_mt_rows[BLIM_MT_ROW_COUNT];        /* more_types_sites.inc's rows, their offsets made addresses */
 static struct blim_row blim_mt_gt_rows[BLIM_MT_GT_COUNT];      /* GT 1.78's reads recognised now, as rows (IMM32, the operand) */
 static int blim_mt_gt_n;                                        /* ... how many */

@@ -32,6 +32,9 @@
 /* An observer of every run (the DLL's lines): called after each step (end 0) and once at the run's end (end 1). It
    reads the state only. NULL in the test (and until the DLL sets it). */
 static void (*aic_watch)(const struct ai_state *s, int end);
+/* (hp battle) A word of memory read, or written: a party member's HP can need more than 16 bits. NULL: as written below. */
+static uint32_t (*aic_word_read)(const uint8_t *p);
+static void (*aic_word_write)(uint8_t *p, uint32_t value);
 
 static int aic_halted(const struct ai_state *s)
 {
@@ -432,6 +435,8 @@ static uint32_t aic_load(struct ai_state *s, int32_t actor, uint32_t size, int32
         return p ? *p : 0;
     case 2:
         p = aic_mem(s, block, actor, (off >> 4) * 2, 2);
+        if (p && aic_word_read)
+            return aic_word_read(p);
         return p ? (uint32_t)p[0] | (uint32_t)p[1] << 8 : 0;
     case 3:
         p = aic_mem(s, block, actor, (off >> 5) * 4, 4);
@@ -465,6 +470,10 @@ static void aic_store(struct ai_state *s, int32_t actor, uint32_t size, int32_t 
         return;
     case 2:
         if ((p = aic_mem(s, block, actor, ((off + (off >> 31 & 15)) >> 4) * 2, 2)) != 0) {
+            if (aic_word_write) {
+                aic_word_write(p, value);
+                return;
+            }
             p[0] = (uint8_t)value;
             p[1] = (uint8_t)(value >> 8);
         }
