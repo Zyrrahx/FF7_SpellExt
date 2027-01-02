@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CAMMY - FF7 Camera Tool</title>
+<title>CAMMY - Battle Camera Tool</title>
 <style>
   :root { --bg:#14161b; --panel:#1d2027; --line:#2c313b; --text:#dde3ea; --dim:#8b95a3; --acc:#5ab0ff; --pos:#ffb347; --foc:#7be07b; --bad:#ff6b6b; }
   * { box-sizing: border-box; }
@@ -55,17 +55,47 @@
   #msg { margin-left:auto; color:var(--dim); max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #msg.bad { color:var(--bad); }
   .problems { color:var(--bad); font-size:12px; }
+  [hidden] { display:none !important; }
+  #view, #timeline, #timeline .top { min-width:0; }
+  header .title small { color:var(--dim); font-weight:400; border:1px solid var(--line); border-radius:3px; padding:0 4px; margin-left:4px; }
+  .menu { position:absolute; left:0; top:28px; z-index:20; min-width:330px; background:var(--panel); border:1px solid var(--acc); border-radius:4px; padding:4px; box-shadow:0 6px 18px rgba(0,0,0,.5); }
+  .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; padding:5px 8px; }
+  .menu button:hover { background:#262a33; }
+  .menu hr { border:0; border-top:1px solid var(--line); margin:3px 0; }
+  .grid2 { display:grid; grid-template-columns: 110px 1fr; gap:5px 8px; align-items:center; }
+  .grid2 select { min-width:0; max-width:100%; }
+  .seg { border:1px solid var(--line); border-radius:5px; padding:6px; margin-bottom:8px; background:#1a1d24; }
+  .seg.active { border-color:var(--acc); }
+  .seghead { display:flex; gap:8px; align-items:center; margin-bottom:4px; flex-wrap:wrap; }
+  .seghead .tools { margin-left:auto; display:flex; gap:2px; } .seghead .tools button { padding:1px 6px; }
+  .segopts { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; margin-bottom:6px; font-size:12px; color:var(--dim); }
+  .segopts label { display:flex; gap:3px; align-items:center; } .segopts .pair { display:flex; gap:3px; align-items:center; }
+  .keyrow { flex-direction:column; align-items:stretch; }
+  .keyrow .pt { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:center; font-size:12px; color:var(--dim); }
+  .keyrow .pt label { display:flex; gap:2px; align-items:center; }
+  .keyrow .pt .ptname { width:42px; color:var(--text); } .keyrow .pt select.ref { max-width:130px; }
+  .keyrow .pt input[type=number] { width:68px; }
+  .keyrow .head { display:flex; gap:6px; align-items:center; }
+  .keyrow .note.bad { color:var(--bad); }
+  .keyrow .tools { align-self:flex-end; }
+  .chips { align-items:center; } .chip { padding:2px 8px; border-radius:11px; } .chip.on { border-color:var(--acc); color:var(--acc); } .chip.dim { color:var(--dim); }
+  .seqwrap { display:flex; gap:0; border:1px solid var(--line); border-radius:4px; background:#111318; }
+  .seqgutter { margin:0; padding:8px 6px; width:128px; flex:none; overflow:hidden; color:#6d7785; font:12px/1.4 ui-monospace, monospace; height:240px; border-right:1px solid var(--line); white-space:pre; }
+  .seqtext { flex:1; height:240px !important; min-height:0 !important; border:0 !important; border-radius:0 !important; white-space:pre; overflow:auto; }
+  details.notes { margin:8px 0; font-size:12px; color:var(--dim); } details.notes ul { margin:2px 0 6px 0; padding-left:18px; }
+  #selfcheck-out { position:fixed; left:50px; top:60px; width:70%; max-height:75%; overflow:auto; z-index:50; background:#0d0f13; color:#cfe8cf; border:2px solid var(--acc); border-radius:6px; padding:10px; font:12px/1.35 ui-monospace, monospace; white-space:pre-wrap; }
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <div class="title">CAMMY <span>FF7 Camera Tool</span></div>
-    <button id="b-new" title="A new camera">New</button>
+    <div class="title">CAMMY <span>Battle Camera Tool</span> <small id="engine-tag" title="The open camera's engine: FF7 (commands) or FF8 (keys the DLL plays)">FF7</small></div>
+    <span style="position:relative"><button id="b-new" title="A new camera">New &#9662;</button><div id="new-menu" class="menu" hidden></div></span>
     <button id="b-open" title="Open a SpellExt camera .txt">Open .txt</button>
     <button id="b-camdat" title="Open the game's camdat0/1/2.bin and take one of its cameras">Open game camera</button>
     <button id="b-save" title="Download the camera as a SpellExt .txt">Save .txt</button>
     <button id="b-copy">Copy text</button>
+    <button id="b-selfcheck" title="Loads the bundled sample cameras (FF7 and FF8), plays and saves them, and says what it found">Self-check</button>
     <label style="margin-left:10px">Camera <input id="cam-number" type="text" size="5" title="Hex, 190 or higher"></label>
     <label>Variant <select id="variant"><option>0</option><option>1</option><option>2</option></select></label>
     <label title="Edits go to all three variants (the usual choice)"><input id="all-variants" type="checkbox" checked> edit all 3</label>
@@ -81,6 +111,8 @@
   <div id="side">
     <div class="tabs"><button data-tab="script" class="on">Script</button><button data-tab="field">Battlefield</button><button data-tab="text">Text</button><button data-tab="help">Help</button></div>
     <div class="pane on" id="pane-script">
+      <div id="ff8-pane" hidden></div>
+      <div id="ff7-pane">
       <div class="help">Each row is one command; the grey number is the frame it runs at. Click a row with x / y / z and drag the handle in the 3D view, or fly the view where you want the camera (or what it should look at) and press <b>Use view</b>. Ctrl+Z / Ctrl+Y undo and redo.</div>
       <div class="bar">
         <select id="template"><option value="">Start from a template...</option></select>
@@ -93,8 +125,10 @@
       <h3 class="f">Focus: the point it looks at</h3>
       <div id="list-focus"></div>
       <div class="bar" id="add-focus"></div>
+      </div>
     </div>
     <div class="pane" id="pane-field">
+      <div id="ff8-inputs" hidden></div>
       <div class="help">The playback places actors here. Positions are in the battle's units (a character is about 1000 tall; up is negative y; the enemies stand at negative z). Party places are an estimate: adjust them if a shot lands wrong in the game.</div>
       <h3>Who acts</h3>
       <div class="grid">
@@ -125,6 +159,8 @@
       <p class="help">Save the .txt into <code>SpellExtConfig/cameras/</code> of the FF7 SpellExt mod, and name the camera in a spell or limit: <code>camera_single = 0x190</code> and <code>camera_multi = 0x190</code>. Cameras are read at each battle's start: change the file, start a new battle, and the change is there.</p>
       <h3>Numbers</h3>
       <p class="help">The game's own cameras are 0 to 18f (hex). Give yours 190 and up, one number per attack.</p>
+      <h3>FF8 cameras</h3>
+      <p class="help">A camera text with <code>engine = ff8</code> is an FF8-engine camera: instead of commands it has <b>keys</b>. Each key says where the eye stands and what the camera looks at, measured from a reference (<code>caster</code>, <code>target</code>, <code>frame1</code> = the line from the caster to the target, <code>world</code>, <code>camera</code> / <code>focus</code> = the battle's own view ...), and how many frames to the next key. Two keys glide (with an ease); three or more are FF8's smooth spline. A segment can also zoom (<b>H</b>) and <b>roll</b>. Segments form <b>chains</b> (A.V): <code>select = 0.0</code> plays one chain, <code>select = sequence</code> lets FF8's own camera program choose. SpellExt plays them only under a SpellExt native effect (or with <code>clock = action</code>). New &#9662; makes a blank one or a template. The preview shows the DLL's own arithmetic; what is only estimated (units, bone heights, the roll's direction) is listed in the pane and is for your game test.</p>
       <h3>How close is the preview?</h3>
       <p class="help">It replays the commands as decoded from the game's interpreters. Not modelled: bones other than the root (placed at the root unless you give heights), the actors' facing, flags and the facing placements (f2 / f3). The game's three variants all run; how the game picks the one shown is not known, so keep them the same. Always check a new camera in a battle.</p>
       <h3>Coordinates</h3>
@@ -150,6 +186,9 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="cammy_core.js"></script>
+<script src="cammy_ff8.js"></script>
+<script src="cammy_ff8_ui.js"></script>
+<script src="tests/selfcheck_samples.js"></script>
 <script>
 'use strict';
 const C = window.CAMMY;
@@ -163,7 +202,7 @@ const DEFAULT_FIELD = { party: [[-700, 1300], [0, 1300], [700, 1300]], enemies: 
   attacker: 2, target: 4, groupSide: 'enemy', presetPos: { x: 2500, y: -2400, z: 5600 }, presetFocus: { x: 0, y: -500, z: -1000 }, fov: 32 };
 let field = JSON.parse(JSON.stringify(DEFAULT_FIELD));
 let cam = C.blankCamera(C.FIRST_FREE);
-let variant = 0, sim = null, frame = 0, playing = false, selected = null, lastTick = 0;
+let variant = 0, sim = null, frame = 0, playing = false, selected = null, lastTick = 0, curFov = null;
 
 function store(key, value) { try { localStorage.setItem('cammy.' + key, JSON.stringify(value)); } catch (e) {} }
 function recall(key) { try { const v = localStorage.getItem('cammy.' + key); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
@@ -183,6 +222,7 @@ function world() {
     presetPos: field.presetPos, presetFocus: field.presetFocus, bones: {} };
 }
 function rerun() {
+  if (cam.engine === 'ff8') return rerunFF8();
   sim = C.simulate(cam, variant, world(), 900);
   renderLists();                                   // the rows show the frames this playback found
   const max = Math.max(1, sim.length + 10);
@@ -197,6 +237,38 @@ function rerun() {
   store('camera', C.toText(cam));
   updateGizmo();
 }
+
+/* FF8 cameras: FF8UI (cammy_ff8_ui.js) does the analysis, the preview and the pane; the page shows the frames with the same scrub, play and corner view */
+function rerunFF8(o) {
+  const r = FF8UI.refresh(o);
+  sim = r.sim;
+  const max = Math.max(1, sim.length + 10);
+  $('scrub').max = max;
+  if (frame > max) frame = 0;
+  drawEvents(max);
+  showFrame(frame);
+  drawPaths();
+  $('problems').innerHTML = '';
+  $('text').value = r.text;
+  store('camera', r.text);
+  syncNumber();
+  updateGizmo();
+  if (sim.note) say(sim.note);
+}
+function camNumber() { return cam.engine === 'ff8' ? FF8UI.numberOf(cam) : cam.number; }
+function syncNumber() { const n = camNumber(); $('cam-number').value = n === null || n === undefined ? '' : n.toString(16); }
+function setEngineUI() {
+  const f = cam.engine === 'ff8';
+  if (!f && sim && sim.ff8) sim = null;
+  $('ff7-pane').hidden = f; $('ff8-pane').hidden = !f; $('ff8-inputs').hidden = !f;
+  $('variant').parentElement.hidden = f; $('all-variants').parentElement.hidden = f;
+  $('engine-tag').textContent = f ? 'FF8' : 'FF7';
+  $('cam-number').title = f ? 'Hex, 1 to 1fff (190 and up is SpellExt\'s range)' : 'Hex, 190 or higher';
+}
+function textNow() { return cam.engine === 'ff8' ? FF8UI.textOf(cam) : C.toText(cam); }
+function bytesToLatin1(buf) { const u = new Uint8Array(buf); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return t; }
+/* the one place a text is read: an engine = ff8 header goes to the FF8 reader, everything else to the FF7 reader as before (which throws on what it cannot read) */
+function parseAny(text, fileName) { return FF8UI.isFF8(text) ? FF8UI.camFromText(text, fileName) : C.parseText(text); }
 
 /* ---------------- 3D scene ---------------- */
 const view = $('view');
@@ -273,13 +345,17 @@ function showFrame(f) {
   frame = Math.max(0, Math.min(f, sim.frames.length - 1));
   const fr = sim.frames[frame];
   const p = toV(fr.pos), q = toV(fr.focus);
+  const isFF8 = cam.engine === 'ff8';
+  const up = isFF8 && fr.up ? new THREE.Vector3(fr.up[0], fr.up[1], fr.up[2]).normalize() : new THREE.Vector3(0, 1, 0);   // the rolled up vector (FF8 cameras with a roll)
+  curFov = isFF8 && fr.fov ? fr.fov : Number(field.fov) || 32;                                                           // FF8's H turned into a field of view
   camMarker.position.copy(p); camMarker.lookAt(q);
   focusMarker.position.copy(q);
   sight.geometry.setFromPoints([p, q]); sight.computeLineDistances();
-  gameCam.position.copy(p); gameCam.lookAt(q);
-  frustCam.position.copy(p); frustCam.lookAt(q); frustCam.fov = Number(field.fov) || 32; frustCam.updateProjectionMatrix(); frustHelper.update();
+  gameCam.up.copy(up); gameCam.position.copy(p); gameCam.lookAt(q);
+  frustCam.up.copy(up); frustCam.position.copy(p); frustCam.lookAt(q); frustCam.fov = curFov; frustCam.updateProjectionMatrix(); frustHelper.update();
   $('scrub').value = frame;
   $('frame').textContent = 'frame ' + frame + ' / ' + (sim.length);
+  if (isFF8) { FF8UI.highlight(fr); return; }
   document.querySelectorAll('.row.active').forEach(r => r.classList.remove('active'));
   for (const k of C.KINDS) { const r = document.querySelector('#list-' + k + ' .row[data-i="' + fr.pc[k] + '"]'); if (r) r.classList.add('active'); }
 }
@@ -310,7 +386,7 @@ function render(t) {
   renderer.clear();
   const handleShown = handle.visible;
   camMarker.visible = focusMarker.visible = sight.visible = false; pathGroup.visible = false; handle.visible = false; frustHelper.visible = false;
-  gameCam.fov = Number(field.fov) || 32; gameCam.aspect = 4 / 3; gameCam.updateProjectionMatrix();
+  gameCam.fov = curFov || Number(field.fov) || 32; gameCam.aspect = 4 / 3; gameCam.updateProjectionMatrix();
   renderer.render(scene, gameCam);
   pathGroup.visible = true; frustHelper.visible = true; handle.visible = handleShown;
   renderer.setScissorTest(false);
@@ -323,7 +399,7 @@ function scripts() { return cam.variants[variant]; }
 const history = [], future = [];
 function snapshot() { return JSON.stringify({ cam, variant }); }
 function remember() { history.push(snapshot()); if (history.length > 200) history.shift(); future.length = 0; }
-function restore(s) { const o = JSON.parse(s); cam = o.cam; variant = o.variant; $('variant').value = variant; $('cam-number').value = cam.number === null ? '' : cam.number.toString(16); selected = null; renderLists(); rerun(); }
+function restore(s) { const o = JSON.parse(s); cam = o.cam; variant = o.variant; $('variant').value = variant; setEngineUI(); syncNumber(); selected = null; if (cam.engine === 'ff8') FF8UI.sel = null; renderLists(); rerun(); }
 function undo() { if (!history.length) return say('Nothing to undo.'); future.push(snapshot()); restore(history.pop()); say('Undone.'); }
 function redo() { if (!future.length) return say('Nothing to redo.'); history.push(snapshot()); restore(future.pop()); say('Redone.'); }
 
@@ -364,6 +440,7 @@ function xyzIndex(kind, op) {
   return i >= 0 && names[i + 1] === 'y' && names[i + 2] === 'z' ? i : -1;
 }
 function renderLists() {
+  if (cam.engine === 'ff8') { if (FF8UI.cur) FF8UI.render({ keepSeq: true }); return; }
   const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;   // kept across the rebuild
   for (const k of C.KINDS) {
     const box = $('list-' + k); box.innerHTML = '';
@@ -462,6 +539,7 @@ function pick(e) {
   ray.setFromCamera(mouse, editCam);
 }
 function selectFor(kind) {
+  if (cam.engine === 'ff8') return FF8UI.selectFor(kind, frame);
   // the command that placed the marker: the last command with x y z run at or before the shown frame
   if (!sim || !sim.frames.length) return false;
   const list = scripts()[kind] || [];
@@ -476,6 +554,7 @@ view.addEventListener('pointerdown', e => {
   pick(e);
   if (handle.visible && ray.intersectObject(handle).length) {
     e.stopPropagation(); e.preventDefault();
+    if (cam.engine === 'ff8') FF8UI.flushSeq();      // the drag keeps the focus where it is: apply a pending sequence-box edit first
     remember(); dragging = true; orbit.enabled = false;
     dragVertical = e.shiftKey;
     const n = dragVertical ? new THREE.Vector3().subVectors(editCam.position, handle.position).setY(0).normalize() : new THREE.Vector3(0, 1, 0);
@@ -499,6 +578,7 @@ window.addEventListener('pointermove', e => {
   hit.add(dragOffset);
   if (dragVertical) { hit.x = handle.position.x; hit.z = handle.position.z; } else hit.y = handle.position.y;
   handle.position.copy(hit);
+  if (cam.engine === 'ff8') { if (FF8UI.dragTo(fromV(handle.position))) { sim = FF8UI.light(); drawPaths(); showFrame(frame); } return; }
   const k = selected.kind, i = selected.i, c = scripts()[k][i];
   const anchor = anchorFor(k, c), xi = xyzIndex(k, c.op);
   if (!anchor || xi < 0) return;
@@ -517,6 +597,11 @@ window.addEventListener('pointerup', () => {
 });
 function updateGizmo() {
   if (dragging) return;
+  if (cam.engine === 'ff8') {
+    const w = selected && selected.kind === 'ff8' ? FF8UI.handlePos() : null;
+    if (!w) { handle.visible = false; return; }
+    handle.position.copy(toV({ x: w[0], y: w[1], z: w[2] })); handle.material.color.set(selected.which === 'eye' ? 0xffe0b0 : 0xd0ffd0); handle.visible = true; return;
+  }
   const list = selected && scripts()[selected.kind];
   const c = list && list[selected.i];
   const anchor = c && anchorFor(selected.kind, c), xi = c ? xyzIndex(selected.kind, c.op) : -1;
@@ -605,21 +690,53 @@ $('b-field-apply').onclick = formToField;
 $('b-field-reset').onclick = () => { field = JSON.parse(JSON.stringify(DEFAULT_FIELD)); fieldToForm(); formToField(); };
 
 /* ---------------- files ---------------- */
+function loadFF8(c, from, first) {
+  if (!first) remember();
+  cam = c; selected = null; frame = 0; FF8UI.sel = null; FF8UI.chain = null;
+  setEngineUI(); syncNumber(); rerun();
+  const A = FF8UI.cur;
+  say(from + (A && A.problem ? ' The DLL would refuse it at line ' + A.line + ': ' + A.problem : ''), !!(A && A.problem));
+}
 function loadCamera(c, from, first) {
+  if (c.engine === 'ff8') return loadFF8(c, from, first);
   if (!first) remember();
   for (let v = 0; v < 3; v++) for (const k of C.KINDS) if (!c.variants[v][k]) c.variants[v][k] = [{ op: 0xff, args: [] }];
-  cam = c; selected = null; frame = 0;
+  cam = c; selected = null; frame = 0; setEngineUI();
   const allSame = C.KINDS.every(k => C.sameScript(cam.variants[0][k], cam.variants[1][k]) && C.sameScript(cam.variants[0][k], cam.variants[2][k]));
   $('all-variants').checked = allSame;
   $('cam-number').value = cam.number === null ? '' : cam.number.toString(16);
   renderLists(); rerun();
   say(from + (allSame ? '' : ' Its three variants differ: "edit all 3" is off.'));
 }
-$('b-new').onclick = () => { if (confirm('Start a new camera? Unsaved changes are lost.')) loadCamera(C.blankCamera(C.FIRST_FREE), 'A new camera.'); };
+/* New: a small menu (FF7 camera as before; FF8 blank, sequence, templates; a copy) */
+(function () {
+  const menu = $('new-menu');
+  const item = (text, fn) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { menu.hidden = true; if (confirm('Start a new camera? Unsaved changes are lost.')) fn(); }; menu.appendChild(b); };
+  const rule = () => menu.appendChild(document.createElement('hr'));
+  item('FF7 camera (commands)', () => loadCamera(C.blankCamera(C.FIRST_FREE), 'A new camera.'));
+  rule();
+  item('FF8 camera, blank (holds the battle view)', () => newFF8('ff8'));
+  item('FF8 sequence camera, blank (a program picks the chain)', () => newFF8('seq'));
+  FF8UI.templates.forEach((t, i) => item('FF8 template: ' + t.name, () => newFF8(i)));
+  rule();
+  item('A copy of the open camera under a new number', () => {
+    if (cam.engine === 'ff8') { const c = JSON.parse(JSON.stringify(cam)); const n = FF8UI.nextFreeNumber(); loadFF8(c, 'A copy, numbered ' + n.toString(16) + '.'); FF8UI.setNumber(n.toString(16)); }
+    else { const c = JSON.parse(JSON.stringify(cam)); c.number = C.FIRST_FREE; loadCamera(c, 'A copy, numbered 190.'); }
+  });
+  $('b-new').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  document.addEventListener('click', () => { menu.hidden = true; });
+})();
+function newFF8(kind) {
+  const n = FF8UI.nextFreeNumber();
+  loadFF8(FF8UI.newCamera(kind, n), 'A new FF8 camera, numbered ' + n.toString(16) + (n === 0x190 ? ' (use Check folder, in the FF8 pane, to find a free number).' : '.'));
+}
 $('b-open').onclick = () => $('file-txt').click();
 $('file-txt').onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader();
-  r.onload = () => { try { loadCamera(C.parseText(String(r.result)), 'Opened ' + f.name + '.'); } catch (err) { say(f.name + ': ' + err.message, true); } };
-  r.readAsText(f); e.target.value = ''; };
+  r.onload = () => { try {
+      const latin = bytesToLatin1(r.result), text = FF8UI.isFF8(latin) ? latin : new TextDecoder('utf-8').decode(r.result);     // FF8 texts are read one byte a character, FF7 texts as before
+      loadCamera(parseAny(text, f.name), 'Opened ' + f.name + '.');
+    } catch (err) { say(f.name + ': ' + err.message, true); } };
+  r.readAsArrayBuffer(f); e.target.value = ''; };
 $('b-camdat').onclick = () => $('file-bin').click();
 $('file-bin').onchange = e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader();
   r.onload = () => { try {
@@ -633,6 +750,16 @@ $('file-bin').onchange = e => { const f = e.target.files[0]; if (!f) return; con
     } catch (err) { say(f.name + ': ' + err.message, true); } };
   r.readAsArrayBuffer(f); e.target.value = ''; };
 $('b-save').onclick = () => {
+  if (cam.engine === 'ff8') {
+    FF8UI.flushSeq();                                // a pending sequence-box edit goes in first, whether or not the browser fired blur
+    const o = FF8UI.saveBytes(cam);
+    if (!o.ok) { say(o.why, true); alert('Not saved.\n\n' + o.why); return; }
+    if (!confirm('Save ' + o.name + '?\n\n' + o.warns.join('\n\n'))) return;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([o.bytes], { type: 'text/plain' }));
+    a.download = o.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    say('Saved ' + o.name + ': put it in SpellExtConfig/cameras/ of the mod.');
+    return;
+  }
   const probs = C.check(cam);
   if (probs.length && !confirm('This camera has problems SpellExt would refuse:\n\n' + probs.join('\n') + '\n\nSave anyway?')) return;
   const name = 'camera_' + (cam.number || 0).toString(16) + '.txt';
@@ -640,9 +767,12 @@ $('b-save').onclick = () => {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   say('Saved ' + name + ': put it in SpellExtConfig/cameras/ of the mod.');
 };
-$('b-copy').onclick = () => { navigator.clipboard.writeText(C.toText(cam)).then(() => say('Copied the camera text.'), () => say('The browser refused to copy; use the Text tab.', true)); };
-$('b-text-apply').onclick = () => { try { loadCamera(C.parseText($('text').value), 'Text applied.'); } catch (err) { say(err.message, true); } };
-$('cam-number').onchange = () => { const n = parseInt($('cam-number').value, 16); if (!isNaN(n)) { cam.number = n; rerun(); } else say('The camera number is hex, like 190.', true); };
+$('b-copy').onclick = () => { if (cam.engine === 'ff8') FF8UI.flushSeq(); navigator.clipboard.writeText(textNow()).then(() => say('Copied the camera text.'), () => say('The browser refused to copy; use the Text tab.', true)); };
+$('b-text-apply').onclick = () => { try { let tv = $('text').value; if (cam.engine === 'ff8' && cam.doc && cam.doc.eol === '\r\n') tv = tv.replace(/\r?\n/g, '\r\n');   // the text box turns CRLF into LF: an FF8 camera that was CRLF stays CRLF
+  const c2 = parseAny(tv, null); if (c2.engine === 'ff8' && cam.engine === 'ff8') c2.stem = cam.stem; loadCamera(c2, 'Text applied.'); } catch (err) { say(err.message, true); } };
+$('cam-number').onchange = () => { const v = $('cam-number').value.trim(), n = parseInt(v, 16);
+  if (cam.engine === 'ff8') { if (/^[0-9a-f]+$/i.test(v)) FF8UI.setNumber(v.toLowerCase()); else say('The camera number is hex, like 190.', true); return; }
+  if (!isNaN(n)) { cam.number = n; rerun(); } else say('The camera number is hex, like 190.', true); };
 $('variant').onchange = () => { variant = Number($('variant').value); selected = null; renderLists(); rerun(); };
 
 /* ---------------- timeline ---------------- */
@@ -652,9 +782,12 @@ $('b-start').onclick = () => { showFrame(0); };
 $('scrub').oninput = () => { setPlaying(false); showFrame(Number($('scrub').value)); };
 function drawEvents(max) {
   const box = $('events'); box.innerHTML = '';
+  if (sim.ff8) { const by = new Map(); (sim.events || []).forEach(ev => { by.set(ev.frame, (by.has(ev.frame) ? by.get(ev.frame) + ' \u00b7 ' : '') + ev.text); });   // FF8 events on one frame share a label
+    by.forEach((text, fr) => { const s = document.createElement('span'); s.style.left = (fr / max * 100) + '%'; s.textContent = '▲ ' + text; box.appendChild(s); }); return; }
   (sim.events || []).forEach(ev => { const s = document.createElement('span'); s.style.left = (ev.frame / max * 100) + '%'; s.textContent = '▲ ' + ev.text; box.appendChild(s); });
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  if (cam.engine === 'ff8') FF8UI.flushSeq();      // a pending sequence-box edit goes in before another tab shows the camera
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
 });
@@ -669,9 +802,36 @@ window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.
 const savedField = recall('field'); if (savedField) field = Object.assign(JSON.parse(JSON.stringify(DEFAULT_FIELD)), savedField);
 fieldToForm(); drawActors(); resize();
 const savedCam = recall('camera');
-let start = null; if (savedCam) { try { start = C.parseText(savedCam); } catch (e) {} }
+FF8UI.attach({
+  cam: () => cam, field: () => field, world, remember, say,
+  change: o => rerunFF8({ keepSeq: !!(o && (o.keep || o.keepSeq)) }),
+  setSelected: s => { selected = s; },
+  updateGizmo: () => updateGizmo(),
+  view: () => ({ eye: fromV(editCam.position), focus: fromV(orbit.target) }),
+  saveField: () => store('field', field),
+  undoLast: () => { history.pop(); }
+});
+let start = null; if (savedCam) { try { start = parseAny(savedCam, null); } catch (e) {} }
 loadCamera(start || C.blankCamera(C.FIRST_FREE), start ? 'Your last camera, restored.' : 'A new camera. Open a .txt or a game camera to start from one.', true);
 requestAnimationFrame(render);
+
+/* ---------------- self-check (the button, or ?selfcheck=1): loads the bundled sample cameras, plays and saves them ---------------- */
+window.CAMMY_PAGE = {
+  loadText: (text, name) => loadCamera(parseAny(text, name), 'Self-check: ' + name), newFF8, getCam: () => cam, getSim: () => sim, showFrame, setFrame: f => showFrame(f),
+  textareaText: () => $('text').value, textNow, undo, redo, field: () => field, rerun, C, world, view: () => ({ eye: fromV(editCam.position), focus: fromV(orbit.target) }), historyLength: () => history.length,
+  handleScreen: () => { if (!handle.visible) return null; const v = handle.position.clone().project(editCam), r = renderer.domElement.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }, say, setTab: t => { document.querySelector('.tabs button[data-tab="' + t + '"]').click(); }
+};
+function runSelfCheck() {
+  const out = $('selfcheck-out') || Object.assign(document.createElement('pre'), { id: 'selfcheck-out' });
+  if (!out.parentNode) { out.onclick = () => out.remove(); document.body.appendChild(out); }
+  out.textContent = 'Self-check running ...';
+  setTimeout(() => { let r; try { let samples = window.CAMMY_SAMPLES || {}; const only = /[?&]only=([^&]*)/.exec(location.search);    // ?only=text keeps the samples whose name contains it
+    if (only) samples = Object.fromEntries(Object.entries(samples).filter(([n]) => n.includes(decodeURIComponent(only[1]))));
+    r = FF8UI.selfcheck(window.CAMMY_PAGE, samples); } catch (e) { r = { text: 'Self-check crashed: ' + e.stack, failed: 1, passed: 0 }; }
+    out.textContent = r.text + '\n(click this box to close it)'; document.title = 'selfcheck: ' + r.passed + ' passed, ' + r.failed + ' failed'; window.__selfcheck = r; }, 50);
+}
+$('b-selfcheck').onclick = () => { if (confirm('The self-check loads its sample cameras into the editor and replaces the camera you have open (Ctrl+Z may not bring it back). Run it?')) runSelfCheck(); };
+if (/[?&]selfcheck=1/.test(location.search)) runSelfCheck();
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-; Camera 195 (new): Yuria's sniper limit (3-2). Version 3: it no longer looks over her shoulder: it stands well back behind her, with her whole
+; Camera 195 (new): A new character's sniper limit (3-2). Version 3: it no longer looks over her shoulder: it stands well back behind her, with her whole
 ; body and the enemy both in view, and goes back to the battle's view from there. Version 2: it stays on her longer and further out (in version 1 only her head
 ; could be seen as she reached over her shoulder, and it left her too soon); the swing behind her comes later.
 ; Close on her at first, then out a little so her whole body is in view; as she takes the rifle and brings it

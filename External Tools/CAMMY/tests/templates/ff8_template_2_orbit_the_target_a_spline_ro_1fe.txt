@@ -1,0 +1,13 @@
+; CAMMY template: an orbit round the target: five keys are FF8's natural cubic spline (every key but the last needs one frame at least).
+camera = 1fe
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]
+snap
+ease 0
+key 12  eye target 3000 -1500 0     target target 0 -600 0
+key 12  eye target 0 -1500 3000     target target 0 -600 0
+key 12  eye target -3000 -1500 0    target target 0 -600 0
+key 12  eye target 0 -1500 -3000    target target 0 -600 0
+key 1   eye target 3000 -1500 0     target target 0 -600 0

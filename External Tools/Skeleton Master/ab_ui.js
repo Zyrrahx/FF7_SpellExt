@@ -320,6 +320,12 @@
 
   /* the Add slots tab hands its built files over here: the new animations can be checked and previewed */
   window.SM_SCRIPTS = {
+    // which scripts of the xxab loaded here play each animation (ab_core playsOf), for the tabs that replace one; null
+    // when none is loaded or it is another model's (rtab goes with rtaa)
+    playsFor(aaName) {
+      if (!doc || stem(abName).slice(0, 2).toLowerCase() !== stem(aaName).slice(0, 2).toLowerCase()) return null;
+      return B.playsOf(doc);
+    },
     useModel(aaName, aa, daName, da) {
       try { setModel(aaName, aa, daName, da); model.handed = true; say('ab-msg', 'Received from Add slots: ' + aaName + ' and ' + daName + ' (' + model.count + ' animations) are the model for checks and the preview. Load the model\'s xxab here if it is not loaded.', 'ok'); }
       catch (err) { say('ab-msg', cap(err.message), 'bad'); }

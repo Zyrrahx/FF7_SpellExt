@@ -1,0 +1,17 @@
+; CAMMY sample: zoom as a dolly (the eye moves), a roll, an ease in, and a second segment that keeps the first one's H.
+camera = 1f5
+engine = ff8
+unit_scale = 0.5
+select = 0.0
+zoom = dolly
+
+[anim 0 variant 0]
+H 512 > 768
+roll 0 > 256
+ease -2
+key 24  eye frame1 -800 -1100 -3200   target frame1 0 0 -2500
+key 1   eye frame1 1400 -900 1800     target frame1 0 0 2500
+[anim 0 variant 0]
+roll 256
+key 10  eye caster.bone 0 0 -1500 -2400   target target.bone 0 0 -300 0
+key 1   eye target.bone 1 0 -1200 -2000   target target 0 -400 0

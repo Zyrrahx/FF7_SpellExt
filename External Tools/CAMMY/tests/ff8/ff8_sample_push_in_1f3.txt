@@ -1,0 +1,12 @@
+; CAMMY sample (hand-made, no game data): a push-in on the target, framed from frame1 (the caster-to-target frame, 5000ths of the distance).
+camera = 1f3
+engine = ff8
+select = 0.0
+zoom = fov                      ; FF8's H as the game's field of view
+
+[anim 0 variant 0]
+snap
+H 512 > 640
+ease 2
+key 20  eye frame1 600 -900 -3500   target frame1 0 0 2500
+key 1   eye frame1 300 -500 1200    target frame1 0 0 2500

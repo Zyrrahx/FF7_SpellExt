@@ -1,0 +1,7 @@
+; CAMMY: a new FF8 camera. It holds the battle's own view (camera / focus) for 30 frames: change the key, or add more.
+camera = 202
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]
+key 30  eye camera 0 0 0   target focus 0 0 0

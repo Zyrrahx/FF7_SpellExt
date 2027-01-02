@@ -2,7 +2,7 @@
    No display code: runs in a browser and under node alike. Animations are copied as whole records, byte for byte;
    nothing is decoded or re-encoded.
 
-   What the game does (read from ff7_en.exe; see FF7_SpellExt/tools/work/anims_extra):
+   What the game does (read from ff7_en.exe; see the SpellExt developer notes):
    - xxda: a u32 count, then per animation a 12-byte head (u32 bones, u32 frames, u32 size) and `size` bytes.
    - xxaa: 13 dwords; dword 7 = body animations (52 for a party model), dword 10 = the rest. The game allocates
      dword 7 + dword 10 pointers (005e14ec) and fills them from the xxda's OWN count with no bound (005e8379):
@@ -28,6 +28,9 @@
      reads every record after the first 16 as a weapon track, so it does not list the band bodies (and a model saved
      from KimeraCS loses them), as it does not list a party model's 68-ff.
    - 'other' (dword 10 > 0 and dword 7 neither 52 nor 16): refused (otherText). None among the 391 vanilla models.
+   Overwriting (an addition with overwrite: true; usedNumbers lists the numbers): the record of a number in use is
+   replaced, and its weapon track with it (or kept: keepWeapon). No record moves and none is added, so the count, the
+   header and every other record stay as they are.
    Header dword 8 (dword 7 + 2 in vanilla models) is left as it is: the game does not read it (read from the code: the
    xxaa is read by read_battle_hrc_005e0fc0, used by model_battle_load_005e149a, which reads dwords 1, 2, 3, 6, 7, 9, 10,
    and freed), and KimeraCS copies it unchanged. */
@@ -157,6 +160,13 @@
     for (let n = 0; n < Math.min(limit, model.count); n++) if (isDummy(model.records[n]) && !(model.character && inLimitPack(n))) out.push(n);
     return out;
   }
+  /* numbers that hold a body animation of the model now: the ones an overwrite can replace (never a weapon track's) */
+  function usedNumbers(model) {
+    const out = []; if (model.kind === 'other') return out;
+    for (let n = 0; n < model.count && n <= MAX_INDEX; n++) if (holdsBody(model, n)) out.push(n);
+    return out;
+  }
+  function holdsBody(model, n) { const r = model.records[n]; return !!r && !isWeaponSlot(model, n) && !isDummy(r) && headOf(r).bones === model.bodyBones; }
   /* [0x68, .., 0x9b, 0xd0, ..] -> '68-9b, d0-ff' */
   function rangeText(list) {
     const out = []; let i = 0;
@@ -167,6 +177,8 @@
 
   /* additions: [{ number, body: Uint8Array, weapon: Uint8Array|null, label }] (a party model's added animation without a
      weapon gets the game's placeholder: the page makes a track by its rule first, see index.html withWeapons)
+     An addition with overwrite: true replaces the animation in use at its number (and nothing else); with keepWeapon:
+     true the weapon track there now stays, else it is replaced by `weapon` as for an added one.
      -> { aa: Uint8Array, da: Uint8Array, count, notes: [..], problems: [..] } */
   function build(model, additions) {
     const problems = [], notes = [];
@@ -178,19 +190,24 @@
       if (numbers.has(a.number)) problems.push('number ' + hex(a.number) + ' is used twice');
       numbers.add(a.number);
       if (a.number > MAX_INDEX) problems.push(hex(a.number) + ': a script can play numbers up to ff only');
-      if (party && a.number >= 0x2c && a.number <= 0x67) problems.push(hex(a.number) + ': 2c-33 are the limit pack and 34-67 the weapon tracks of a party model');
+      const used = holdsBody(model, a.number);
+      if (a.overwrite && !used && !(tracks && isWeaponSlot(model, a.number))) problems.push(hex(a.number) + ' holds no animation to overwrite: add it as a new one');
+      if (party && a.number >= 0x2c && a.number <= 0x67 && !(a.overwrite && used)) problems.push(hex(a.number) + ': 2c-33 are the limit pack and 34-67 the weapon tracks of a party model');
       if (party && a.number >= PARTY_BODY && !inBands(PARTY_BANDS, a.number)) problems.push(hex(a.number) + ' is a weapon track number: use 68-9b or d0-ff');
       if (paired && a.number <= MAX_INDEX && !isPairBody(a.number)) problems.push(hex(a.number) + ' is a weapon track number of this model (body n\'s track is n + 10): use an empty body below 10, or 20-2f, 40-4f, 60-6f, 80-8f, a0-af, c0-cf, e0-ef');
       if (model.character && inLimitPack(a.number)) notes.push(hex(a.number) + ' (' + a.label + '): this is a character\'s skeleton: played as a party member, 2c-33 are its limit pack (the game plays the limit\'s animations there)');
       const hb = headOf(a.body);
       if (hb.bones === 1 && model.bodyBones !== 1) problems.push(a.label + ' is a weapon track (1 bone), not a body animation: choose it as the weapon track of an added animation');
       else if (hb.bones !== model.bodyBones) problems.push(a.label + ': ' + hb.bones + ' bones, this model\'s animations have ' + model.bodyBones + ' (it was made for another skeleton)');
-      if (a.weapon && headOf(a.weapon).bones !== 1) problems.push(a.label + ': its weapon track has ' + headOf(a.weapon).bones + ' bones, a weapon track has 1');
-      if (a.number < model.count && !isDummy(model.records[a.number])) problems.push(hex(a.number) + ' already holds an animation of the model');
+      if (a.weapon && !(a.overwrite && a.keepWeapon) && headOf(a.weapon).bones !== 1) problems.push(a.label + ': its weapon track has ' + headOf(a.weapon).bones + ' bones, a weapon track has 1');
+      if (!a.overwrite && a.number < model.count && !isDummy(model.records[a.number])) problems.push(hex(a.number) + ' already holds an animation of the model');
     }
     if (problems.length) return { problems, notes };
     let count = model.count;
-    for (const a of additions) count = Math.max(count, a.number + 1, tracks ? a.number + offset + 1 : 0);
+    for (const a of additions) if (!a.overwrite) count = Math.max(count, a.number + 1, tracks ? a.number + offset + 1 : 0);
+    // an overwrite never makes the file longer (every vanilla body's weapon track number is inside its file; some mods' are not)
+    for (const a of additions) if (a.overwrite && tracks && !a.keepWeapon && a.number + offset >= count) problems.push(hex(a.number) + ': the file has no record ' + hex(a.number + offset) + ' for its weapon track, and an overwrite adds none: choose "kept"');
+    if (problems.length) return { problems, notes };
     if (count > (party ? 0x134 : MAX_INDEX + 1)) { problems.push('the file would need ' + count + ' entries'); return { problems, notes }; }
     modelWarnings(model).forEach(w => notes.push(w));
     // every slot gets a placeholder of its kind first
@@ -202,23 +219,28 @@
     for (const a of additions) {
       table[a.number] = a.body;
       if (tracks) {
-        const w = a.weapon || dummy(1);
-        table[a.number + offset] = w;
-        const fb = headOf(a.body).frames, fw = headOf(w).frames;
         // KimeraCS lists a model's first dword-7 animations and draws each one's weapon from its track frame by frame
         // with no bound check: a body it lists (party: below 34; paired: below 10) with a shorter track (the placeholder
         // has no frames) fails there
         const kimera = a.number < offset;
-        if (paired && !kimera) hidden.push(hex(a.number));
+        if (a.overwrite && a.keepWeapon) {
+          const k = keptText(model, a); if (k) notes.push(hex(a.number) + ' (' + a.label + '): ' + k + (kimera && keptFrames(model, a.number) < headOf(a.body).frames ? '. KimeraCS fails showing this animation' + (keptFrames(model, a.number) ? ' past frame ' + (keptFrames(model, a.number) - 1) : '') : ''));
+          continue;
+        }
+        const w = a.weapon || dummy(1);
+        table[a.number + offset] = w;
+        const fb = headOf(a.body).frames, fw = headOf(w).frames;
+        if (paired && !kimera && !a.overwrite) hidden.push(hex(a.number));
         if (!a.weapon) notes.push(hex(a.number) + ' (' + a.label + '): no weapon track (the game\'s placeholder): the weapon is not drawn while it plays' + (kimera ? '. KimeraCS fails showing this animation (its weapon track has no frames there): give it a weapon track made at the feet or held as in the idle' : ''));
         else if (fw < fb) notes.push(hex(a.number) + ' (' + a.label + '): the weapon track has ' + fw + ' frames for ' + fb + ': the weapon disappears for the last frames' + (kimera ? '. KimeraCS fails showing this animation past frame ' + (fw - 1) : ''));
       }
     }
     if (hidden.length) notes.push(hidden.join(' ') + ': KimeraCS does not list ' + (hidden.length > 1 ? 'these' : 'this') + ' (it reads every record after the first 16 as a weapon track), and a model saved from KimeraCS loses ' + (hidden.length > 1 ? 'them' : 'it') + '; the game plays ' + (hidden.length > 1 ? 'them' : 'it') + ' with ' + (hidden.length > 1 ? 'their' : 'its') + ' weapon track 16 further on');
-    // every slot of the right kind
+    // every record this build puts in is of the right kind. The model's own are not judged: a mod's file may hold
+    // fillers of another bone count (one bone in body numbers), which stay as they are
     table.forEach((r, i) => {
       const want = isWeaponSlot(model, i) ? 1 : model.bodyBones, got = headOf(r).bones;
-      if (got !== want && tracks) problems.push('slot ' + hex(i) + ' has ' + got + ' bones, it wants ' + want);
+      if (got !== want && tracks && r !== model.records[i]) problems.push('slot ' + hex(i) + ' has ' + got + ' bones, it wants ' + want);
     });
     if (problems.length) return { problems, notes };
     const aa = model.aa.slice();
@@ -226,6 +248,108 @@
     put32(aa, 7 * 4, tracks ? body : count);
     put32(aa, 10 * 4, tracks ? count - body : 0);
     return { aa, da: writeAnimFile(table, model.tail), count, notes, problems };
+  }
+
+  /* ---------- overwriting: what is replaced, and what to watch for ---------- */
+  // the frames of the weapon track at a body's number now (0: none, or the game's placeholder)
+  function keptFrames(model, n) { const w = model.offset === null ? null : model.records[n + model.offset]; return w && !isDummy(w) ? headOf(w).frames : 0; }
+  // a kept weapon track beside a new body: what is wrong with it, or null
+  function keptText(model, a) {
+    const fw = keptFrames(model, a.number), fb = headOf(a.body).frames;
+    if (!fw) return 'its weapon track is kept, and that is ' + (a.number + model.offset < model.count ? 'the game\'s placeholder' : 'none') + ': the weapon is not drawn while it plays';
+    if (fw < fb) return 'the kept weapon track has ' + fw + ' frames for ' + fb + ': the weapon disappears for the last frames';
+    if (fw > fb) return 'the kept weapon track has ' + fw + ' frames for ' + fb + ': it was made for another animation, and its last frames never play';
+    return null;
+  }
+  /* Do these records' frame counts look like a model converted to 60 (4x)? The converters make n frames 4n (a loop) or
+     4n - 3, so every count is 0 or 1 more than a multiple of 4, and long. -> 'converted' | 'original' | null (fewer
+     than 5 animations of 2 frames or more: cannot tell). Measured: none of the vanilla models look converted (the
+     nearest have a middle count of 17), all of the user's converted ones do (21 and up). A guess, for a warning. */
+  function fpsLook(records) {
+    if (!records.length) return null;
+    const bones = headOf(records[0]).bones;
+    const f = records.filter(r => !isDummy(r) && headOf(r).bones === bones && headOf(r).frames > 1).map(r => headOf(r).frames).sort((a, b) => a - b);
+    if (f.length < 5) return null;
+    return f.filter(x => x % 4 < 2).length >= f.length * 0.95 && f[f.length >> 1] >= 20 ? 'converted' : 'original';
+  }
+  /* what a script does with an animation, in words: plays: [{ slots, name, idle, timed: ['d8 00 1a 00', ..] }] (ab_core
+     playsOf) */
+  function playsText(plays, most) {
+    const list = plays.map(p => 'slot' + (p.slots.length > 1 ? 's ' : ' ') + p.slots.join(', ') + ' (' + p.name + ')');
+    return list.length > (most || 99) ? list.slice(0, most).join(', ') + ' and ' + (list.length - most) + ' more' : list.join(', ');
+  }
+  /* what to watch for when the animation at a number is replaced: [text].
+     ctx: { plays: the scripts that play it (as above), null or left out when no xxab is loaded; sourceLook: fpsLook of the
+            file the new one came from; pack: true for a limit pack } */
+  function overwriteWarnings(model, n, body, ctx) {
+    ctx = ctx || {};
+    const out = [], was = headOf(model.records[n]).frames, now = headOf(body).frames, plays = ctx.plays || null;
+    if (was !== now) {
+      const timed = plays ? plays.filter(p => p.timed.length) : [];
+      const head = 'it has ' + now + ' frames, the old one ' + was + ': a script goes on when the animation ends, but what it times in frames (sounds, damage, moves, trails) stays as it was';
+      if (ctx.pack) out.push(head + '; so does the limit\'s own effect');
+      else if (!plays) out.push(head + '. Load the model\'s xxab in the Scripts tab to see which scripts play it');
+      else if (timed.length) out.push(head + '. Check ' + timed.map(p => playsText([p]) + ': ' + p.timed.slice(0, 6).join(' | ') + (p.timed.length > 6 ? ' | ..' : '')).join('; '));
+    }
+    const idle = plays ? plays.filter(p => p.idle) : [];
+    if (!ctx.pack && (n === 0 || idle.length)) out.push((n === 0 ? '00 is the idle' + (idle.length ? ' (' + playsText(idle) + ')' : '') : 'it is played by ' + playsText(idle)) + ': an animation that repeats needs its last frame to lead into its first, and the other animations start and end near the idle\'s pose'
+      + (n === 0 ? '. This page also measures from it: the Retarget tab\'s reference pose and "held as in the idle" take 00 of the file you load' : ''));
+    if (!ctx.pack && inLimitPack(n) && (model.kind === 'party' || model.character)) out.push('2c-33 are a party member\'s limit pack numbers: in a limit the game plays the limit pack\'s animation there, not this one');
+    const look = fpsLook(model.records);
+    if (look === 'converted' && ctx.sourceLook !== 'converted' && (now % 4 > 1 || ctx.sourceLook === 'original' || now * 2 < was)) out.push('this file\'s frame counts look like a model converted to 60 pictures a second (4 frames for 1), and the new animation\'s ' + now + ' frames look like a 15 one: it would play four times too fast. Overwrite the 15 version of the file and convert it again, or convert the animation first');
+    if (look === 'original' && ctx.sourceLook === 'converted') out.push('the new animation comes from a file that looks converted to 60 pictures a second (4 frames for 1), and this one looks like a 15 one: it would play four times too slowly');
+    return out;
+  }
+  /* One overwrite in plain words, before the build: { line, warnings: [..] }. a: the addition as build() takes it (its
+     weapon track may still be to make: weaponText then says how) */
+  function replaceText(model, a, ctx) {
+    const n = a.number, was = headOf(model.records[n]).frames, now = headOf(a.body).frames, warnings = overwriteWarnings(model, n, a.body, ctx);
+    let line = hex(n) + ': the old animation (' + was + ' frames) is replaced by ' + a.label + ' (' + now + ' frames).';
+    if (model.offset !== null) {
+      const old = keptFrames(model, n), oldText = n + model.offset >= model.count ? 'none' : old ? old + ' frames' : 'the empty placeholder', at = ' Its weapon track ' + hex(n + model.offset) + ' (' + oldText + ')';
+      if (a.keepWeapon) { line += at + ' is kept.'; const k = keptText(model, a); if (k) warnings.push(k); }
+      else line += at + ' is replaced by ' + (a.weaponText || (a.weapon ? (a.weaponLabel || 'the new one\'s own') + ' (' + headOf(a.weapon).frames + ' frames)' : 'the empty placeholder: the weapon is hidden while it plays')) + '.';
+    }
+    return { line, warnings };
+  }
+  /* the animation at a number as a file, to put it back later: NAME_NN_old.anim, or with its weapon track (the
+     placeholder too, so that it goes back byte for byte) NAME_NN_old.zip of that and NAME_NN_old_weapon.anim */
+  function oldFile(model, n, fileName, when) {
+    const stem = String(fileName).split(/[\\/]/).pop().replace(/\.[^.]*$/, '') + '_' + hex(n) + '_old', body = model.records[n];
+    const w = model.offset === null ? null : model.records[n + model.offset];
+    if (!w || headOf(w).bones !== 1) return { name: stem + '.anim', bytes: body.slice(), weapon: false };
+    return { name: stem + '.zip', bytes: writeZip([{ name: stem + '.anim', bytes: body }, { name: stem + '_weapon.anim', bytes: w }], when), weapon: true };
+  }
+
+  /* ---------- a limit pack (.a00) as the thing changed ----------
+     Every limit pack seen (vanilla and mods) has 16 records: bodies 0-7, and 8 on the weapon track of each (1 bone). A
+     pack of a character without a weapon has full-size records there instead: those are left alone. */
+  const PACK_BODIES = 8;
+  function openPack(bytes) {
+    const f = readAnimFile(bytes), r = f.records;
+    if (r.length !== 16) throw new Error('this is not a limit pack: it holds ' + r.length + ' animations, a limit pack 16 (8 and their 8 weapon tracks)');
+    const bodyBones = headOf(r[0]).bones;
+    if (bodyBones === 1 || !r.slice(0, PACK_BODIES).every(x => headOf(x).bones === bodyBones)) throw new Error('this is not a limit pack: its first 8 animations do not all have the same number of bones');
+    return { kind: 'pack', records: r, tail: f.tail, bodyBones, count: r.length, offset: PACK_BODIES, header: null, character: false };
+  }
+  function packUsed(pack) { const out = []; for (let n = 0; n < PACK_BODIES; n++) if (!isDummy(pack.records[n])) out.push(n); return out; }
+  function packHasTrack(pack, n) { return headOf(pack.records[n + PACK_BODIES]).bones === 1; }
+  /* replace one animation of a limit pack: a = { number, body, weapon: record | null (the placeholder), label }
+     -> { bytes, notes, problems }: record `number` and, when it is one, its weapon track; nothing else */
+  function overwritePack(pack, a) {
+    const problems = [], notes = [], hb = headOf(a.body);
+    if (!(a.number >= 0 && a.number < PACK_BODIES)) problems.push(hex(a.number) + ' is a weapon track number of the pack: its animations are 00-07');
+    else if (isDummy(pack.records[a.number])) problems.push(hex(a.number) + ' holds no animation to overwrite');
+    if (hb.bones !== pack.bodyBones) problems.push(a.label + ': ' + hb.bones + ' bones, this pack\'s animations have ' + pack.bodyBones + ' (it was made for another skeleton)');
+    if (a.weapon && headOf(a.weapon).bones !== 1) problems.push(a.label + ': its weapon track has ' + headOf(a.weapon).bones + ' bones, a weapon track has 1');
+    if (problems.length) return { problems, notes };
+    const table = pack.records.slice(), old = table[a.number + PACK_BODIES];
+    table[a.number] = a.body;
+    if (!packHasTrack(pack, a.number)) notes.push('the pack has no weapon track for ' + hex(a.number) + ' (a character without a weapon): only the body is replaced');
+    else if (a.weapon) table[a.number + PACK_BODIES] = a.weapon;
+    else if (!isDummy(old)) table[a.number + PACK_BODIES] = dummy(1);
+    if (a.weapon && packHasTrack(pack, a.number) && headOf(a.weapon).frames < hb.frames) notes.push(hex(a.number) + ' (' + a.label + '): the weapon track has ' + headOf(a.weapon).frames + ' frames for ' + hb.frames + ': the weapon disappears for the last frames');
+    return { bytes: writeAnimFile(table, pack.tail), notes, problems };
   }
 
   /* ---------- a .zip of animations (what the Retarget tab's Download gives: NAME.anim + NAME_weapon.anim) ----------
@@ -413,6 +537,6 @@
   }
 
   const api = { PARTY_BODY, WEAPON_OFFSET, PARTY_BANDS, PAIR_BODY, PAIR_OFFSET, PAIR_BANDS, LIMIT_PACK, MAX_INDEX, hex, headOf, isDummy, dummy, readAnimFile, writeAnimFile, readSingle,
-    readHeader, openModel, otherText, kindText, modelWarnings, isWeaponSlot, isPairBody, isBands16, freeNumbers, placeholderNumbers, rangeText, scriptBytes, build, layoutOf, sourceList, crc32, writeZip, readZip, animKey, pairByName, PAIR_MS, PAIR_ONE_MS };
+    readHeader, openModel, otherText, kindText, modelWarnings, isWeaponSlot, isPairBody, isBands16, freeNumbers, placeholderNumbers, usedNumbers, keptFrames, fpsLook, playsText, overwriteWarnings, replaceText, oldFile, openPack, packUsed, packHasTrack, overwritePack, rangeText, scriptBytes, build, layoutOf, sourceList, crc32, writeZip, readZip, animKey, pairByName, PAIR_MS, PAIR_ONE_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SKELETON_MASTER = api;
 })(typeof self !== 'undefined' ? self : this);

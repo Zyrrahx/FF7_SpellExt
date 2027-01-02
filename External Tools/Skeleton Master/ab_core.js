@@ -151,7 +151,7 @@
   const argLen = a => a.split('').reduce((s, c) => s + (c === 'w' ? 2 : 1), 0);
 
   /* ------------------------------------------------------------------ what each slot is for */
-  // party models, read from the code: FF7_SpellExt/tools/work/seph_anims/INVENTORY.md sections 2-3
+  // party models, read from the code: the SpellExt developer notes sections 2-3
   const PARTY_USE = [
     ['Idle', 'always, while nothing else plays'],
     ['Weak idle', 'HP below a quarter, or some statuses'],
@@ -537,6 +537,24 @@
     slots.forEach(i => put32(doc.cur, HEADER + i * 4, at));
     return { at };
   }
+  /* which scripts play each animation number: Map(number -> [{ slots: [the slots that share the script], name, idle (an idle
+     slot whose script loops), timed: [the script's commands that count frames, as hex] }]). The slots whose script the game takes from the exe, unused and
+     broken ones are left out. */
+  function playsOf(doc) {
+    const out = new Map(), done = new Set();
+    for (let i = 0; i < doc.realSlots; i++) {
+      if (done.has(i) || stateOf(doc, i) !== 'ok') continue;
+      const s = slotInfo(doc, i), slots = [i].concat(s.shared).filter(j => !slotUse(doc.kind, j).exe).sort((a, b) => a - b);
+      slots.concat(s.shared).forEach(j => done.add(j));
+      if (s.empty || !slots.length) continue;
+      const items = s.decoded.items, timed = items.filter(it => it.kind === 'op' && it.anim === undefined && it.args.length && /frame/.test(OPS[it.op][1])).map(it => hexBytes(it.bytes));
+      new Set(items.filter(it => it.anim !== undefined).map(it => it.anim)).forEach(n => {
+        if (!out.has(n)) out.set(n, []);
+        out.get(n).push({ slots, name: slotUse(doc.kind, slots[0]).name, idle: slots.some(j => isIdleSlot(doc.kind, j)) && ['idle', 'loop'].includes(s.decoded.end.kind), timed });
+      });
+    }
+    return out;
+  }
   const asLoaded = doc => Object.assign({}, doc, { cur: doc.orig, undo: [] });     // the file as it was loaded
   function undo(doc) { if (!doc.undo.length) return false; doc.cur = doc.undo.pop(); return true; }
   function reset(doc) { doc.cur = doc.orig.slice(); doc.undo = []; }
@@ -606,6 +624,6 @@
 
   const api = { HEADER, FX_AT, PARTY_SLOTS, ENEMY_SLOTS, MAX_LEN, ANIM_LIKE, EXE_SLOTS, OPS, END_TEXT, STATE_TEXT,
     hex, hexBytes, u32, readAb, guessKind, ptrOf, fxOffsets, header, stateOf, boundaries, regionEnd, sharers, slotUse, isIdleSlot,
-    asLoaded, decode, describe, animText, opNote, parseHex, formatScript, validate, scriptOf, slotInfo, setScript, undo, reset, write, changes, simulate };
+    asLoaded, decode, describe, animText, opNote, parseHex, formatScript, validate, scriptOf, slotInfo, setScript, undo, reset, write, changes, simulate, playsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SKELETON_MASTER_AB = api;
 })(typeof self !== 'undefined' ? self : this);

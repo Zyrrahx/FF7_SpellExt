@@ -1,0 +1,10 @@
+; CAMMY sample: hold the game's view, glide to a wide shot of the target side (group), blend back over the effect's last 12 frames.
+camera = 1f6
+engine = ff8
+blend = 12
+select = 0.0
+
+[anim 0 variant 0]
+key 10  eye camera 0 0 0              target focus 0 0 0
+key 30  eye group 0 -2500 -6000       target group 0 -500 0
+key 20  eye group 0 -2500 -6000       target group 0 -500 0

@@ -1,0 +1,11 @@
+; CAMMY: a new FF8 sequence camera. The program starts chain 0.0 and ends.
+camera = 203
+engine = ff8
+select = sequence
+
+[sequence]
+        start 0x00
+        end
+
+[anim 0 variant 0]
+key 30  eye camera 0 0 0   target focus 0 0 0

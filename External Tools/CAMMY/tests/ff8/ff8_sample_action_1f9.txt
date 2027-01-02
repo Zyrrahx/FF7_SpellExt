@@ -1,0 +1,16 @@
+; CAMMY sample: the action's clock (clock = action), the caster's home spot, frame0.home, a one-key segment, a zero-frame segment.
+camera = 1f9
+engine = ff8
+clock = action
+select = 0.0
+zoom = fov
+
+[anim 0 variant 0]
+H 512 > 480
+key 30  eye home 0 -900 1800                  target frame0.home 0 -500 1000
+key 1   eye frame0.home 900 -700 -1200        target frame0.home 0 -500 1000
+[anim 0 variant 0]
+key 0   eye world 0 -2000 4000   target world 0 -400 0
+[anim 0 variant 0]
+H 480
+key 40  eye effect 0 -1500 3500  target effect 0 -300 0

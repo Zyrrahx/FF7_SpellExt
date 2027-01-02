@@ -1,0 +1,10 @@
+; CAMMY sample, written with CRLF: a window onto the keys of FF8's other frame (frame2) with a trailing comment on a key line.
+camera = 1fc
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]   ; the only segment
+snap
+ease -3
+key 18  eye frame2 -1200 -300 4000   target frame2 0 0 0     ; behind the caster
+key 1   eye frame4 1200 -300 -4000   target frame4 0 0 0

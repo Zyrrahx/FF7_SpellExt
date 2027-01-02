@@ -25,7 +25,7 @@
   td.mono, .mono { font-family:ui-monospace, monospace; }
   .scroll { max-height:340px; overflow:auto; border:1px solid var(--line); border-radius:4px; }
   .tag { font-size:11px; padding:1px 6px; border-radius:8px; background:#2a2f3a; color:var(--dim); white-space:nowrap; }
-  .tag.body { color:#9fd3ff; } .tag.weapon { color:#c9a0ff; } .tag.pack { color:var(--warn); } .tag.ph { color:#a0705a; } .tag.new { color:var(--ok); }
+  .tag.body { color:#9fd3ff; } .tag.weapon { color:#c9a0ff; } .tag.pack { color:var(--warn); } .tag.ph { color:#a0705a; } .tag.new { color:var(--ok); } .tag.over { color:var(--warn); border:1px solid var(--warn); }
   tr.sel { background:#1d2a3a; } tr.pick { cursor:pointer; } tr.pick:hover { background:#222833; }
   .msg { padding:8px 10px; border-radius:4px; margin:8px 0; font-size:13px; }
   .msg.bad { background:#3a1f22; color:#ffb4b4; } .msg.warn { background:#3a2f1c; color:#ffd59a; } .msg.ok { background:#1f3a24; color:#b8f0b8; }
@@ -66,14 +66,20 @@
   @media (max-width: 700px) { .views, .files { grid-template-columns: 1fr; } .files label.wide { grid-column:auto; } .view { height:260px; } .grid2 { grid-template-columns: 1fr; } }
   textarea { width:100%; font:13px/1.4 ui-monospace, monospace; color:var(--text); background:#262a33; border:1px solid var(--line); border-radius:4px; padding:6px; resize:vertical; }
   .tag.bad { color:var(--bad); }
+  /* add bones */
+  .drop { border:2px dashed var(--line); border-radius:6px; padding:10px; } .drop.on { border-color:var(--acc); background:#1b2836; }
+  .bn-chain { border:1px solid var(--line); border-radius:4px; padding:4px 10px 10px; margin:8px 0; } .bn-chain.on { border-color:var(--warn); }
+  .bn-chain input[type=range] { flex:0 1 140px; min-width:60px; } #bn-chains input[type=number] { width:52px; appearance:textfield; -moz-appearance:textfield; } #bn-chains td, #bn-chains th { padding:3px 4px; }
+  #bn-view { height:560px; } #bn-view canvas { cursor:grab; touch-action:none; } #tab-bones .msg { overflow-wrap:anywhere; }
+  @media (max-width: 700px) { #bn-view { height:340px; } }
   @media (max-width: 600px) { header { padding:12px 16px; } main { padding:16px; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Skeleton Master <span style="color:var(--dim);font-weight:400;font-size:14px">FF7 battle animation slots</span></h1>
-  <p id="tab-intro">Add extra animations to a battle model, with no game files changed: load the model, pick animations, download the two new files.</p>
-  <nav class="tabs"><button id="tab-b-add" class="on">Add slots</button><button id="tab-b-retarget">Retarget</button><button id="tab-b-scripts">Scripts (ab)</button></nav>
+  <p id="tab-intro">Add extra animations to a battle model, or overwrite ones it has, with no game files changed: load the model, pick animations, download the two new files.</p>
+  <nav class="tabs"><button id="tab-b-add" class="on">Add slots</button><button id="tab-b-retarget">Retarget</button><button id="tab-b-scripts">Scripts (ab)</button><button id="tab-b-bones">Add bones</button></nav>
 </header>
 <main id="tab-add">
   <section>
@@ -91,33 +97,37 @@
     <div id="source-msg"></div>
     <div class="scroll"><table id="sources"><thead><tr><th>File</th><th>No.</th><th>Frames</th><th>Bones</th><th>Weapon</th></tr></thead><tbody></tbody></table></div>
     <div class="row">
-      <label>Add as number <select id="target"></select></label>
+      <label style="min-width:0;max-width:100%">Add as number <select id="target" style="max-width:100%"></select></label>
       <button id="b-add" class="primary" disabled>Add the selected animation</button>
     </div>
+    <div id="target-note"></div>
+    <p class="help"><b>To overwrite</b> an animation the model has, choose its number in the list's last group, <b>Overwrite an animation in use</b>: the new one takes its place, so every script that plays that number plays the new one. Nothing else in the files changes. Load the model's <code>xxab</code> in the Scripts tab first and the list also says which scripts play each number.</p>
   </section>
 
   <section class="wide">
-    <h2><span class="n">3</span>What will be added</h2>
+    <h2><span class="n">3</span>What will be added or overwritten</h2>
     <div class="scroll" style="max-height:240px"><table id="adds"><thead><tr><th>Number</th><th>Play it with</th><th>Animation</th><th>Frames</th><th>Weapon track</th><th></th></tr></thead><tbody></tbody></table></div>
     <div class="row"><label>An added animation with no weapon track of its own gets one <select id="weapon-rule"><option value="feet" selected>at the feet (lying on the floor)</option><option value="idle">held as in this model's idle</option><option value="">empty (the game's placeholder)</option></select></label>
       <label>at the feet: side front lift <input id="weapon-feet" type="text" size="12" placeholder="250 250 30"></label></div>
     <p class="help">The <b>Weapon track</b> of each added animation is what the game plays for the weapon while it plays (written at number + 34 on a party model; 16 further on, number + 10 in hex, on an enemy with a weapon: 16 bodies + 16 weapon tracks, such as <code>mu</code>; a model with no weapon tracks gets none). It is filled in from the file the animation came from; to change it, choose any weapon track loaded in step 2 (a <code>NAME_weapon.anim</code>, or a 1-bone animation of an <code>xxda</code> or a limit pack), or one made here. An animation that brings none (from a model without a weapon) gets the one chosen above: <b>at the feet</b> (the default) makes a track in which the weapon lies on the floor beside the feet for the whole animation, turning and moving with the model (side front lift place its grip: by default 250 to the model's left, 250 ahead, 30 above the floor; raise lift if the weapon sinks into the floor, lower it if it floats; Barret's gun-arm needs about 450 250 70, and Cloud's sword comes close to his legs when he steps to the side); <b>held as in this model's idle</b> keeps it in the hand as the idle (00 with its weapon track: 34, or 10 on a 16 + 16 model) holds it; <b>empty</b> writes the game's placeholder, which hides the weapon while it plays. A made track has exactly the body's frame count. KimeraCS fails showing an animation whose weapon track has fewer frames than it (the placeholder has none), at the numbers it lists (below 34; below 10 on a 16 + 16 model): the build says so when that would happen.</p>
+    <div id="replaced"></div>
     <div class="row">
       <button id="b-build" class="primary" disabled>Build the two files</button>
-      <span class="help">Then download each with its own button. They keep the names you loaded (e.g. <code>rtaa</code>, <code>rtda</code>) and belong together: never use the new xxaa with the old xxda. Every animation the model already has stays byte for byte as it was.</span>
+      <span class="help">Then download each with its own button. They keep the names you loaded (e.g. <code>rtaa</code>, <code>rtda</code>) and belong together: never use the new xxaa with the old xxda. Every animation the model already has stays byte for byte as it was, except the ones the list above says are replaced.</span>
     </div>
     <div id="build-msg"></div>
   </section>
 
   <section class="wide">
     <h2>The model's animation table</h2>
-    <p class="help"><span class="tag body">body</span> plays as the model's own animation &nbsp; <span class="tag weapon">weapon</span> the weapon track of body animation (number &minus; 34; &minus; 10 on a 16 + 16 model) &nbsp; <span class="tag pack">limit pack</span> numbers 2c-33: a party member's limit animations &nbsp; <span class="tag ph">placeholder</span> empty &nbsp; <span class="tag new">new</span> added here</p>
+    <p class="help"><span class="tag body">body</span> plays as the model's own animation &nbsp; <span class="tag weapon">weapon</span> the weapon track of body animation (number &minus; 34; &minus; 10 on a 16 + 16 model) &nbsp; <span class="tag pack">limit pack</span> numbers 2c-33: a party member's limit animations &nbsp; <span class="tag ph">placeholder</span> empty &nbsp; <span class="tag new">new</span> added here &nbsp; <span class="tag over">overwritten</span> replaced here</p>
     <div class="scroll"><table id="slots"><thead><tr><th>No.</th><th>Kind</th><th>Frames</th><th>Bones</th><th>Script byte</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <section class="wide">
     <h2>How it works</h2>
     <p class="help"><b>Why this was hard.</b> A party model has 52 body animations: 0-2b its own, 2c-33 the limit pack's. The game finds the weapon track of body animation <i>n</i> at <i>n</i>+34 (hex), so the slots after the 52 are taken by weapon tracks, and a new animation cannot simply be added at the end. The free numbers are <b>68-9b</b> and <b>d0-ff</b>; each new animation's weapon track goes 34 further on, and every slot in between is filled with the game's own placeholder. The skeleton file's header is updated so the game makes room for all of them. No DLL is needed.</p>
+    <p class="help"><b>Overwriting.</b> An animation can also take the place of one the model has. Only that number's record is replaced, and its weapon track (number + 34 on a party model, + 10 on an enemy with a weapon): the new animation's own track, one made here, the empty placeholder, or the old track kept: choose in step 3. The skeleton file does not change. Before you build, the page lists what is replaced, with the old and new frame counts and what to watch for; <b>Save the old one</b> gives the old animation as a file, which step 2 reads: overwrite the number with it and the model is as it was, byte for byte.</p>
     <p class="help"><b>Playing them.</b> In the model's action scripts (the <code>xxab</code> file, edited in the Scripts tab), a byte from 00 to 8d plays that animation: numbers 68-8d are played by their own byte. Numbers above 8d are played with <code>a7 NN</code>. The table above shows the bytes for each new number. Never use 2c-33 (the limit pack) or 34-67 (weapon tracks) as body animations on a party model.</p>
     <p class="help"><b>Models with no weapon tracks</b> (the header's second count 0: most enemies, and any model that carries no weapon) have their new animations simply added after the last, up to ff, or put into an empty slot; the header's first count becomes the new total. A character's skeleton (type 2) is not offered 2c-33, since a party member plays its limit pack there.</p>
     <p class="help"><b>An enemy with a weapon</b>: a model whose header gives 16 bodies + 16 weapon tracks (19 vanilla enemies, and the final-duel Sephiroth <code>mu</code> with his sword) keeps body <i>n</i>'s weapon track at <i>n</i>+10 (hex: 16 further on): the game draws an enemy's weapon from that number, and KimeraCS from the header's 16 + <i>n</i>, which is the same. Step 1 lists its <b>empty bodies</b> (0d-0f on <code>mu</code>, 0a-0f or 0e-0f on the others): fill those first; their weapon tracks are 1d-1f and so on, and both the game and KimeraCS show them. Beyond those, new bodies go in <b>bands of 16</b>: 20-2f, 40-4f, 60-6f, 80-8f, a0-af, c0-cf and e0-ef, each band followed by its 16 weapon tracks (30-3f .. f0-ff), so every body's track stays 16 further on; the gaps are filled with placeholders. The header keeps 16 bodies, and its second count becomes the rest. KimeraCS reads every record after the first 16 as a weapon track: it does not list the band bodies, and saving the model from KimeraCS turns them into 1-bone tracks (they are lost), as it does with a party model's 68-ff. Its animations also come with their own weapon tracks in step 2 and in the Retarget tab (where its sword's own movement is retargeted into the target's hand). A model of some other N bodies + M weapon tracks is not handled: the game's 16 further on and KimeraCS's N further on would disagree (no vanilla model is so).</p>
@@ -137,6 +147,7 @@
       <label>Target skeleton (xxaa)<input id="rt-tgt-aa" type="file"></label>
       <label>Target animations (xxda)<input id="rt-tgt-da" type="file"></label>
       <label class="wide">Animations to retarget: an <code>xxda</code> (pick animations from it), a limit pack <code>.a00</code>, or a single <code>.anim</code>; several at once<input id="rt-anims" type="file" multiple></label>
+      <label class="wide">The target's own limit pack .a00 (optional), to put a retargeted animation over one inside it<input id="rt-tgt-pack" type="file"></label>
       <label class="wide">Other files a map names (optional), for example a target weapon reference kept in another <code>xxda</code><input id="rt-other" type="file" multiple></label>
     </div>
     <div id="rt-files-msg"></div>
@@ -154,6 +165,7 @@
     <div id="rt-map-msg"></div>
     <div id="rt-needs"></div>
     <div id="rt-problems"></div>
+    <div id="rt-facing"></div>
   </section>
 
   <section>
@@ -179,6 +191,7 @@
         <span id="rt-frame" class="mono">0 / 0</span>
         <label>speed <select id="rt-fps"><option value="15">15 frames/s</option><option value="30" selected>30 frames/s</option><option value="5">5 frames/s</option></select></label>
       </div>
+      <div class="row seg"><span class="help">On the target:</span><button id="rt-see-new" class="on">The new animation</button><button id="rt-see-old" disabled>The old one it replaces</button></div>
       <div id="rt-prev-msg"></div>
     </section>
 
@@ -195,6 +208,13 @@
       </div>
       <div id="rt-packs"></div>
       <div id="rt-exp-msg"></div>
+      <h3>Put it over an existing animation of the target</h3>
+      <p class="help">Choose an animation of the target's own <code>xxda</code> (or of its limit pack, step 1): <b>Put it over</b> replaces that one with the animation shown in the preview, its weapon track with it. The preview's "The old one it replaces" shows what goes. Do it again for others: they add up, and Undo takes the last one back. Then download the file; the skeleton <code>xxaa</code> does not change. (To keep the old weapon track, or to add and overwrite in one go, use Send to Add slots.)</p>
+      <div class="row"><label style="min-width:0;max-width:100%">Over <select id="rt-over-n" style="max-width:100%"></select></label>
+        <button id="rt-over" class="primary">Put it over</button>
+        <button id="rt-over-old">Save the old one</button></div>
+      <div id="rt-over-msg"></div>
+      <div id="rt-over-list"></div>
     </section>
   </div>
 
@@ -203,7 +223,7 @@
     <p class="help"><b>What it does.</b> Each frame of the source animation, every paired target bone takes the movement of its source bone: how far the source bone has turned away from the source's reference pose, the target bone turns away from the target's reference pose. With <b>aim</b> it is then pointed exactly where the source bone points; with <b>reach</b> it points from the model's origin to where the source bone ends. Bones without a pair keep their reference pose and ride on their parent, or swing behind it if they are loose. The model's position is the source's, scaled, and the feet keep the source's height above the floor.</p>
     <p class="help"><b>Choosing pairs.</b> Pair bones that do the same job: chest to chest, upper arm to upper arm. Limbs are usually <b>aim</b>; a pelvis that points the other way on one model is <b>follow</b>; a bone that only carries a shoulder out from the body is <b>follow</b> or <b>reach</b>. A target with a hand where the source has none can pair the hand with the source's forearm. Check the numbers on the hover label: bone numbers differ from model to model.</p>
     <p class="help"><b>What only your eye can judge.</b> The page measures nothing for you: hands through the body, feet sliding, a snap between frames or an odd twist must be looked for in the preview, and in the game. The preview draws the skeleton only (no model parts), so a pose that looks right as sticks can still show a gap or a crease on the model. Test in the game before you share an animation.</p>
-    <p class="help"><b>Where the results go.</b> A retargeted animation is for the target's skeleton. Add it to the target model with the Add slots tab, or use the .anim with your own tools. Its weapon track goes with it: retargeted when the source has one and the map has a target weapon bone (the hand); otherwise, when the target has weapon tracks, made by the map's <b>Weapon when missing</b> (step 3: at the feet, the default; held as in the target's idle; or empty). "Send to Add slots" carries both, and Download's <code>.zip</code> holds both (with "empty", the <code>.anim</code> alone). Loaded back into Add slots, the step 2 Weapon column must name <code>NAME_weapon.anim</code>. A limit pack (<code>.a00</code>) goes in the <code>magic</code> folder under its own name, replacing the one it was made from: keep the original.</p>
+    <p class="help"><b>Where the results go.</b> A retargeted animation is for the target's skeleton. Put it over one of the target's own animations (step 5), add it to the target model with the Add slots tab, or use the .anim with your own tools. Its weapon track goes with it: retargeted when the source has one and the map has a target weapon bone (the hand); otherwise, when the target has weapon tracks, made by the map's <b>Weapon when missing</b> (step 3: at the feet, the default; held as in the target's idle; or empty). "Send to Add slots" carries both, and Download's <code>.zip</code> holds both (with "empty", the <code>.anim</code> alone). Loaded back into Add slots, the step 2 Weapon column must name <code>NAME_weapon.anim</code>. A limit pack (<code>.a00</code>) goes in the <code>magic</code> folder under its own name, replacing the one it was made from: keep the original.</p>
     <p class="help"><b>Internet.</b> The 3D views use three.js, loaded from cdn.jsdelivr.net the first time (the browser keeps it afterwards). Without it the views stay empty; maps, retargeting and downloads still work, and bones can be paired by number.</p>
   </section>
 </main>
@@ -279,6 +299,89 @@
   </section>
 </main>
 
+<main id="tab-bones" hidden>
+  <section>
+    <h2><span class="n">1</span>Load the model and all its animations</h2>
+    <p class="help">Choose together: the skeleton <code>xxaa</code>, the animations <code>xxda</code>, every limit pack <code>.a00</code> the model plays, and the 60 frames/s copies of these if the mod has them. With them, if you like: the scripts <code>xxab</code> (they say which animations repeat) and the part files (<code>xxam</code> and so on), to see the body in grey. Files of one name are kept apart. Add more at any time.</p>
+    <div id="bn-drop" class="drop">
+      <div class="row"><label>Files <input id="bn-files" type="file" multiple></label></div>
+      <div class="row"><label>or a whole folder <input id="bn-folder" type="file" webkitdirectory multiple></label><label>Only the model <input id="bn-only" type="text" size="3" maxlength="2" placeholder="rt"></label></div>
+      <div class="help">or drop files and folders here.</div>
+    </div>
+    <div id="bn-load-msg"></div>
+    <div class="scroll"><table id="bn-list"><thead><tr><th>File</th><th>Kind</th><th>State</th><th>Speed</th><th>Folder in the .zip</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div id="bn-files-msg"></div>
+    <div class="row"><label>Animations that repeat <input id="bn-loops" type="text" size="18" title="In hex. Read from the xxab when it is loaded"></label><button id="bn-clear">Start again</button></div>
+    <h3>Used these bones before?</h3>
+    <p class="help">Open the recipe (<code>.bones</code>) you saved, and load the OLD skeleton and any number of old animation files: all of them get the same bones at once.</p>
+    <div class="row"><label>Open a recipe <input id="bn-open" type="file" accept=".bones"></label></div>
+    <div id="bn-recipe-msg"></div>
+  </section>
+
+  <section>
+    <h2>The model</h2>
+    <p class="help"><b>Click a bone</b> to hang the new chain from it. Drag to turn, wheel to zoom, right-drag (or Shift) to move. Drag the <b>end of a new bone</b> to shape it.</p>
+    <div class="view" id="bn-view"></div>
+    <div class="legend"><span><i style="background:#6f7a8a"></i>old bones</span><span><i style="background:#5ab0ff"></i>the bone to hang from</span><span><i style="background:#ff5a5a"></i>new bones</span><span><i style="background:#ffb347"></i>the chosen chain</span><span><i style="background:#ffe066"></i>what "Add" would make</span></div>
+    <div class="row">Look from <button id="bn-v-front" title="Turns the camera only">Front</button><button id="bn-v-right" title="Turns the camera to the model's right side; changes nothing in the model">Right</button><button id="bn-v-back" title="Turns the camera only">Back</button><button id="bn-v-left" title="Turns the camera to the model's left side; changes nothing in the model">Left</button>
+      <label><input id="bn-body" type="checkbox" checked> the body</label><label><input id="bn-numbers" type="checkbox"> every bone number</label><label><input id="bn-drag" type="checkbox" checked> drag new bones</label></div>
+    <div class="row"><label>File <select id="bn-file" style="max-width:100%"></select></label><button id="bn-prev" title="The animation before">&lt;</button><label>Animation <select id="bn-anim"></select></label><button id="bn-next" title="The next animation">&gt;</button></div>
+    <div class="timeline"><button id="bn-play">Play</button><input id="bn-scrub" type="range" min="0" max="0" value="0" aria-label="frame"><span id="bn-frame" class="mono">0 / 0</span>
+      <label>speed <select id="bn-speed"><option value="1" selected>as in the game</option><option value="0.5">half</option><option value="0.2">a fifth</option></select></label></div>
+    <div id="bn-shown" class="help"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">2</span>Add a chain of bones</h2>
+    <div class="grid2">
+      <span>Hang it from</span><span><select id="bn-parent" style="max-width:100%"></select></span>
+      <span>How many bones</span><span><input id="bn-count" type="number" min="1" max="60" value="3"></span>
+      <span>Name</span><span><input id="bn-name" type="text" size="12" value="wing"> <span class="help">numbers are added</span></span>
+      <span>Length</span><span><input id="bn-length" type="text" size="16" value="200"> <span class="help">one for all, or one for each: 185 256 233</span></span>
+      <span>Direction</span><span class="row"><select id="bn-way"><option value="">own numbers</option><option value="1 0 0">right</option><option value="-1 0 0">left</option><option value="0 1 0">back</option><option value="0 -1 0">front</option><option value="0 0 1">up</option><option value="0 0 -1">down</option><option value="1 0.7 0.4" selected>right, back and up</option><option value="-1 0.7 0.4">left, back and up</option></select>
+        <input id="bn-dir" type="text" size="12" value="1 0.7 0.4" title="right, back, up; negative: left, front, down"> <span class="help">right back up</span></span>
+      <span>Bend at each joint</span><span class="row">up <input id="bn-bend-up" type="number" value="0"> back <input id="bn-bend-back" type="number" value="0"> <span class="help">degrees; negative: down, forward</span></span>
+      <span>Start</span><span class="row"><input id="bn-offset" type="text" size="12" value="0 0 0"> <span class="help">right back up, from the end of the bone it hangs from</span></span>
+      <span>Reach the start with</span><span><select id="bn-reach" style="max-width:100%"><option value="bone" selected>the first bone itself (it gets longer)</option><option value="link">an extra bone without a part</option></select></span>
+      <span>Parts</span><label><input id="bn-parts" type="checkbox" checked> each bone has its own part (.p) file</label>
+      <span>Movement</span><span><select id="bn-start-move"><option value="0">still</option><option value="100" selected>gentle</option><option value="200">strong</option></select></span>
+      <span>Right, back, up are</span><span class="row"><select id="bn-axes" style="max-width:100%"><option value="bone" selected>the bone's own directions (nearest)</option><option value="model">the standing model's</option></select> front <input id="bn-front" type="number" value="0" step="15"> <span class="help">degrees to correct it</span></span>
+    </div>
+    <p id="bn-front-note" class="help"></p>
+    <div class="row"><button id="bn-add" class="primary" disabled>Add the chain</button><button id="bn-replace" disabled>Give the chosen chain this shape</button><button id="bn-undo" disabled>Undo</button><button id="bn-redo" disabled>Redo</button></div>
+    <div id="bn-pick-msg"></div>
+    <div id="bn-chain-msg"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">3</span>The new bones</h2>
+    <p class="help">They come after the model's own bones, so no old number changes. <b>Works in Kimera 0.96/0.97</b>: those programs lose a bone that hangs from a limb they are done with. With the tick the chain hangs from the root and copies the movement of the bone it belongs to; that can cost some extra bones, and the page says how many. <b>Movement</b>: the chain leans after its parent's motion, more toward the tip, and comes to rest at the start and end of every animation. A part's zero point is where its bone starts; the bone runs along the part's -Z. Turns go in steps of 16 (4096 is a full turn).</p>
+    <div id="bn-chains"></div>
+  </section>
+
+  <section class="wide">
+    <h2><span class="n">4</span>Lengths of the model's own bones</h2>
+    <p class="help">Longer legs, shorter arms: choose a bone (or click it in the view) and give it another length. Every joint after it moves along. Works with or without new bones. The new lengths are in the skeleton alone: no animation file changes unless you tick "feet" or "weapon" below.</p>
+    <div class="row"><label>Bone <select id="bn-len-bone" style="max-width:100%"></select></label><label>Length <input id="bn-len" type="number" min="1" max="5000" step="any"></label><input id="bn-len-slide" type="range" min="50" max="200" step="1" value="100" aria-label="length, percent of the old one"><span id="bn-len-text" class="mono"></span><button id="bn-len-reset">As it was</button><button id="bn-len-reset-all">All as they were</button><button id="bn-len-undo" title="The same as in step 2">Undo</button><button id="bn-len-redo">Redo</button></div>
+    <div class="row"><label><input id="bn-len-both" type="checkbox" checked> both sides</label><label>the other side is <select id="bn-len-other" style="max-width:100%"></select></label><span id="bn-len-found" class="help"></span></div>
+    <div id="bn-len-list"></div>
+    <div class="row"><label><input id="bn-stretch" type="checkbox"> stretch the parts to fit</label><span class="help">the bone's own part file, along the bone; load the part files (every look's) in step 1</span></div>
+    <div class="row"><label><input id="bn-floor" type="checkbox"> keep the feet on the floor</label><label>feet: bones <input id="bn-feet" type="text" size="10"></label><span class="help">moves the whole body up or down in each frame; lying down, it rests on its trunk</span></div>
+    <div class="row"><label><input id="bn-hold" type="checkbox"> keep the weapon in the hand</label><label>held by bone <select id="bn-hold-bone" style="max-width:100%"></select></label><span class="help">moves the weapon only while it is in the hand</span></div>
+    <div id="bn-len-msg"></div>
+    <div id="bn-len-notes"></div>
+  </section>
+
+  <section class="wide">
+    <h2><span class="n">5</span>Check and save</h2>
+    <div id="bn-notes"></div>
+    <div class="row"><button id="bn-check" disabled>Check every animation</button><button id="bn-zip" class="primary" disabled>Save everything (.zip)</button><label><input id="bn-test-parts" type="checkbox"> with plain test parts, to see the bones in the game before you model</label><button id="bn-save-recipe" disabled>Save the recipe (.bones)</button></div>
+    <p class="help">The <code>.zip</code> holds the new skeleton, every converted animation file in its own folder, the recipe, and a READ ME that says what goes where. Files in which nothing changes are left out. Copy the animations first and the skeleton last. A file that already has the bones is refused, not done twice: to change the bones, start from the old files and the recipe. An animation file changed only for the feet or the weapon does not show it: keep the old files, and always start from them.</p>
+    <div id="bn-save-msg"></div>
+    <div id="bn-results"></div>
+  </section>
+</main>
+
 <script src="anim_core.js"></script>
 <script>
 'use strict';
@@ -302,6 +405,8 @@ function feetValues() {           // the "side front lift" field: null = the def
 
 // the model has weapon tracks (a party model: at number + 34; an enemy with a weapon, 16 + 16: at number + 10)
 const hasTracks = () => !!model && (model.kind === 'party' || model.kind === 'paired');
+// a model of one bone (ed, fi, if, ..): its body animations have 1 bone, as a weapon track has
+const oneBone = () => !!model && model.bodyBones === 1;
 function msg(box, text, kind) { $(box).innerHTML = text ? '<div class="msg ' + (kind || 'ok') + '">' + text + '</div>' : ''; }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function readFile(f) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result)); r.onerror = () => rej(r.error); r.readAsArrayBuffer(f); }); }
@@ -326,7 +431,7 @@ $('model-files').onchange = async e => {
     const warns = A.modelWarnings(model).map(cap);
     if (model.kind === 'other') msg('model-msg', esc(cap(A.otherText(model))) + '.', 'warn');
     else msg('model-msg', warns.length ? 'Loaded. ' + warns.map(esc).join('. ') + '.' : 'Loaded.', warns.length ? 'warn' : 'ok');
-  } catch (err) { model = null; $('model-summary').innerHTML = ''; msg('model-msg', esc(err.message), 'bad'); }
+  } catch (err) { model = null; adds = []; picked = null; version++; $('model-summary').innerHTML = ''; msg('model-msg', esc(err.message), 'bad'); }
   refresh();
 };
 
@@ -347,13 +452,13 @@ $('source-files').onchange = async e => {
   const p = A.pairByName(sources); sources = p.items;
   p.pairs.forEach(({ body, weapon }) => {
     said.push('Paired ' + body.label + ' with its weapon track ' + weapon.label + '.');
-    adds.forEach(a => { if (a.src === body && !a.weapon && !a.weaponSet && hasTracks()) { a.weapon = body.weapon; a.weaponLabel = body.weaponLabel; version++; said.push('Its added animation ' + hx(a.number) + ' now has it as its weapon track.'); } });
+    adds.forEach(a => { if (a.src === body && !a.weapon && !a.weaponSet && !a.keepWeapon && hasTracks()) { a.weapon = body.weapon; a.weaponLabel = body.weaponLabel; version++; said.push('Its added animation ' + hx(a.number) + ' now has it as its weapon track.'); } });
   });
   const mins = ms => ms < 120000 ? Math.round(ms / 1000) + ' s' : Math.round(ms / 60000) + ' min';
   p.unsure.forEach(u => said.push(u.gap !== undefined
     ? 'Not paired: ' + u.bodies[0].label + ' and ' + u.weapons[0].label + ' were saved ' + mins(u.gap) + ' apart, so they may not belong together. If they do, choose ' + u.weapons[0].label + ' in step 3\'s Weapon track list for that added animation.'
     : 'Not paired: ' + u.bodies.map(x => x.label).join(', ') + ' and ' + u.weapons.map(x => x.label).join(', ') + ' share a name, and the times they were saved do not tell which weapon file goes with which body (a browser numbers each name on its own, so (1) need not go with (1)). Add each body, then choose its weapon file in step 3\'s Weapon track list.'));
-  const lone = sources.filter(x => x.weaponTrack);
+  const lone = oneBone() ? [] : sources.filter(x => x.weaponTrack);
   if (lone.length) said.push(lone.map(x => x.label).join(', ') + (lone.length === 1 ? ' is a weapon track' : ' are weapon tracks') + ' with no body paired with it (NAME.anim goes with NAME_weapon.anim): load its body too, or choose it in step 3\'s Weapon track column.');
   picked = keep && sources.includes(keep) ? sources.indexOf(keep) : null;
   $('source-msg').innerHTML = (bad.length ? '<div class="msg bad">' + esc(bad.join(' | ')) + '</div>' : '') + (said.length ? '<div class="msg ' + (lone.length ? 'warn' : 'ok') + '">' + said.map(esc).join('<br>') + '</div>' : '');
@@ -364,7 +469,7 @@ function renderSources() {
   sources.forEach((s, i) => {
     const h = A.headOf(s.body), tr = document.createElement('tr'); tr.className = 'pick' + (picked === i ? ' sel' : '');
     const fits = !model || h.bones === model.bodyBones || s.weaponTrack;
-    const wcell = s.weaponTrack ? '<span class="tag weapon">this is a weapon track</span> <span class="help">not paired: choose it in step 3</span>'
+    const wcell = s.weaponTrack && !oneBone() ? '<span class="tag weapon">this is a weapon track</span> <span class="help">not paired: choose it in step 3</span>'
       : s.weapon ? A.headOf(s.weapon).frames + ' frames' + (s.weaponLabel ? ' <span class="help">(' + esc(s.weaponLabel) + ')</span>' : '') : '<span class="help">none</span>';
     tr.innerHTML = '<td>' + esc(s.file) + '</td><td class="mono">' + hx(s.index) + '</td><td>' + h.frames + '</td><td>' + h.bones + (fits ? '' : ' <span class="tag ph">other skeleton</span>') + '</td><td>' + wcell + '</td>';
     tr.onclick = () => { picked = i; refresh(); };
@@ -372,9 +477,48 @@ function renderSources() {
   });
   if (!sources.length) tb.innerHTML = '<tr><td colspan="5" class="help">No animations loaded yet.</td></tr>';
 }
+// which scripts play each number of this model, when its xxab is loaded in the Scripts tab (else null)
+function playsNow() { try { return model && window.SM_SCRIPTS ? window.SM_SCRIPTS.playsFor(modelNames.aa) : null; } catch (e) { return null; } }
+const playsOf = (plays, n) => (plays ? plays.get(n) || [] : null);
+const isUsed = n => !!model && A.usedNumbers(model).includes(n);
+function trackText(n) {           // the weapon track a body in use has now
+  if (!hasTracks()) return '';
+  const w = n + model.offset, f = A.keptFrames(model, n);
+  return w >= model.count ? ', no weapon track' : ', weapon track ' + hx(w) + (f ? ' ' + f + ' frames' : ' empty');
+}
 function renderTargets() {
-  const sel = $('target'); sel.innerHTML = '';
-  if (!model) return;
+  const sel = $('target'), was = sel.options.length ? Number(sel.value) : null; sel.innerHTML = '';
+  if (!model) { renderTargetNote(); return; }
+  fillTargets(sel);
+  const taken = new Set(adds.map(a => a.number)), used = A.usedNumbers(model).filter(n => !taken.has(n)), plays = playsNow();
+  if (used.length) {
+    const g = document.createElement('optgroup'); g.label = 'Overwrite an animation in use (the old one is REPLACED)';
+    used.forEach(n => {
+      const p = playsOf(plays, n), h = A.headOf(model.records[n]);
+      g.appendChild(new Option(hx(n) + '  OVERWRITE  (now ' + h.frames + ' frames, ' + h.bones + ' bones' + trackText(n) + (p ? '; ' + (p.length ? 'played by ' + A.playsText(p, 2) : 'no script plays it') : '') + ')', n));
+    });
+    sel.appendChild(g);
+    if (was !== null && used.includes(was)) sel.value = String(was);      // choosing another animation in step 2 keeps the number to overwrite
+  }
+  renderTargetNote();
+}
+function renderTargetNote() {
+  const box = $('target-note'), sel = $('target'), n = model && sel.options.length ? Number(sel.value) : null; box.innerHTML = '';
+  const over = n !== null && isUsed(n);
+  $('b-add').textContent = over ? 'Overwrite ' + hx(n) + ' with the selected animation' : 'Add the selected animation';
+  if (!over) return;
+  const d = document.createElement('div'); d.className = 'msg warn'; const p = playsOf(playsNow(), n), h = A.headOf(model.records[n]);
+  d.textContent = hx(n) + ' is in use: ' + h.frames + ' frames' + trackText(n) + '. ' + (p ? (p.length ? 'Played by ' + A.playsText(p) + '.' : 'No script of the xxab in the Scripts tab plays it.') : 'What plays it is not known here: load the model\'s xxab in the Scripts tab.') + ' The animation you add takes its place. ';
+  d.appendChild(oldButton(n)); box.appendChild(d);
+}
+function oldButton(n) {           // the animation there now as a file, to put it back later
+  const b = document.createElement('button'); b.textContent = 'Save the old ' + hx(n);
+  b.title = 'The animation at ' + hx(n) + ' as it is in the file you loaded' + (hasTracks() ? ', with its weapon track' : '') + ': load it in step 2 to put it back';
+  b.onclick = () => { const f = A.oldFile(model, n, modelNames.da, new Date()); download(f.name, f.bytes); msg('source-msg', 'Saved ' + esc(f.name) + ': the old animation ' + hx(n) + (f.weapon ? ' with its weapon track' : '') + '. To put it back, load it in step 2 and overwrite ' + hx(n) + ' with it.', 'ok'); };
+  return b;
+}
+$('target').onchange = () => renderTargetNote();
+function fillTargets(sel) {       // the empty numbers, as before
   const taken = new Set(adds.map(a => a.number));
   const free = A.freeNumbers(model, taken), ph = A.placeholderNumbers(model).filter(n => !taken.has(n));
   if (model.kind === 'paired') {   // its empty bodies first: the game and KimeraCS both show them
@@ -388,10 +532,12 @@ function renderTargets() {
 $('b-add').onclick = () => {
   if (!model || picked === null) return;
   const s = sources[picked], n = Number($('target').value);
-  if (s.weaponTrack || (A.headOf(s.body).bones === 1 && model.bodyBones !== 1)) { msg('source-msg', esc(s.label) + ' is a weapon track (1 bone), not a body animation: it cannot be added as one. Add its body animation, then choose this file in step 3, in that row\'s Weapon track column. (NAME.anim and NAME_weapon.anim chosen together pair by themselves.)', 'bad'); return; }
+  if (A.headOf(s.body).bones === 1 && model.bodyBones !== 1) { msg('source-msg', esc(s.label) + ' is a weapon track (1 bone), not a body animation: it cannot be added as one. Add its body animation, then choose this file in step 3, in that row\'s Weapon track column. (NAME.anim and NAME_weapon.anim chosen together pair by themselves.)', 'bad'); return; }
   if (A.headOf(s.body).bones !== model.bodyBones) { msg('source-msg', 'That animation has ' + A.headOf(s.body).bones + ' bones; this model\'s have ' + model.bodyBones + '. It was made for another skeleton.', 'bad'); return; }
-  const party = hasTracks();
-  adds.push({ number: n, body: s.body, weapon: party ? s.weapon : null, weaponLabel: party && s.weapon ? s.weaponLabel : null, label: s.file + ' ' + hx(s.index), src: s,
+  const party = hasTracks(), over = isUsed(n);
+  // an overwrite in a file with no record for its weapon track (some mods' models; no vanilla one) can only keep it so
+  const keep = over && party && n + model.offset >= model.count;
+  adds.push({ number: n, overwrite: over, keepWeapon: keep, body: s.body, weapon: party ? s.weapon : null, weaponLabel: party && s.weapon ? s.weaponLabel : null, label: s.file + ' ' + hx(s.index), src: s,
     weaponRule: s.weaponRule || pageRule(), ruleSet: !!s.weaponRule });
   adds.sort((a, b) => a.number - b.number); version++;
   msg('source-msg', ''); refresh();
@@ -403,6 +549,7 @@ function weaponPicker(a) {        // step 3: the weapon track of an added animat
   sel.appendChild(new Option('made here: at the feet (lying on the floor)', 'rule:feet'));
   sel.appendChild(new Option('made here: held as in this model\'s idle', 'rule:idle'));
   sel.appendChild(new Option('empty: the game\'s placeholder (the weapon is hidden)', ''));
+  if (a.overwrite) { const f = A.keptFrames(model, a.number); sel.appendChild(new Option('kept: the old one there now (' + (a.number + model.offset >= model.count ? 'none' : f ? hx(a.number + model.offset) + ', ' + f + ' frames' : 'the empty placeholder') + ')', 'keep')); }
   const known = weapons.some(w => w.rec === a.weapon);
   if (a.weapon && !known) { const o = new Option((a.weaponLabel || 'its own') + ' (' + A.headOf(a.weapon).frames + ' frames)', 'own'); o.selected = true; sel.appendChild(o); }
   const byFile = new Map(); weapons.forEach((w, i) => { if (!byFile.has(w.file)) byFile.set(w.file, []); byFile.get(w.file).push([w, i]); });
@@ -411,10 +558,13 @@ function weaponPicker(a) {        // step 3: the weapon track of an added animat
     list.forEach(([w, i]) => { const o = new Option(w.label + ' (' + A.headOf(w.rec).frames + ' frames)', String(i)); if (w.rec === a.weapon) o.selected = true; g.appendChild(o); });
     sel.appendChild(g);
   });
-  if (!a.weapon) sel.value = a.weaponRule === 'feet' || a.weaponRule === 'idle' ? 'rule:' + a.weaponRule : '';
+  if (a.keepWeapon) sel.value = 'keep';
+  else if (!a.weapon) sel.value = a.weaponRule === 'feet' || a.weaponRule === 'idle' ? 'rule:' + a.weaponRule : '';
   sel.onchange = () => {
     const v = sel.value;
-    if (v === 'own') return;
+    if (v === 'own' && !a.keepWeapon) return;
+    a.keepWeapon = v === 'keep';
+    if (v === 'own' || v === 'keep') { version++; refresh(); return; }     // the one it came with is remembered
     if (v === '' || v.startsWith('rule:')) { a.weapon = null; a.weaponLabel = null; a.weaponRule = v ? v.slice(5) : 'empty'; a.ruleSet = true; }
     else { const w = weapons[Number(v)]; a.weapon = w.rec; a.weaponLabel = w.label; }
     a.weaponSet = true; version++; refresh();
@@ -426,22 +576,34 @@ function renderAdds() {
   const party = hasTracks(), off = party ? model.offset : 0;
   adds.forEach((a, i) => {
     const tr = document.createElement('tr');
-    tr.innerHTML = '<td class="mono">' + hx(a.number) + '</td><td class="mono">' + A.scriptBytes(a.number) + '</td><td>' + esc(a.label) + '</td><td>' + A.headOf(a.body).frames + '</td>';
+    tr.innerHTML = '<td class="mono">' + hx(a.number) + (a.overwrite ? ' <span class="tag over">overwrites</span>' : '') + '</td><td class="mono">' + A.scriptBytes(a.number) + '</td><td>' + esc(a.label) + '</td><td>' + (a.overwrite ? 'was ' + A.headOf(model.records[a.number]).frames + ', now ' : '') + A.headOf(a.body).frames + '</td>';
     const wtd = document.createElement('td');
     if (party) {
       wtd.appendChild(weaponPicker(a));
       const fb = A.headOf(a.body).frames, fw = a.weapon ? A.headOf(a.weapon).frames : 0, note = document.createElement('span'); note.className = 'help';
       const kimera = a.number < off ? '; KimeraCS fails showing it' : '';
-      note.textContent = a.weapon ? ' at ' + hx(a.number + off) + (fw < fb ? ': ' + fw + ' frames for ' + fb + ', the weapon disappears for the last frames' + kimera : '')
+      const kept = a.keepWeapon ? A.keptFrames(model, a.number) : 0;
+      note.textContent = a.keepWeapon ? (kept === fb ? ' at ' + hx(a.number + off) + ': ' + kept + ' frames, as the new animation' : ' ' + (kept ? kept + ' frames for ' + fb : 'the weapon is hidden while it plays') + (kept < fb ? kimera : ''))
+        : a.weapon ? ' at ' + hx(a.number + off) + (fw < fb ? ': ' + fw + ' frames for ' + fb + ', the weapon disappears for the last frames' + kimera : '')
         : a.weaponRule === 'feet' || a.weaponRule === 'idle' ? ' at ' + hx(a.number + off) + ': made at build, ' + RULE_TEXT[a.weaponRule] + ', ' + fb + ' frames'
         : ' the weapon is hidden while it plays' + kimera;
       wtd.appendChild(note);
     } else wtd.innerHTML = '<span class="help">none (the model has no weapon tracks)</span>';
     tr.appendChild(wtd);
-    const td = document.createElement('td'); const b = document.createElement('button'); b.textContent = 'Remove'; b.onclick = () => { adds.splice(i, 1); version++; refresh(); }; td.appendChild(b); tr.appendChild(td);
+    const td = document.createElement('td'); const b = document.createElement('button'); b.textContent = 'Remove'; b.onclick = () => { adds.splice(i, 1); version++; refresh(); }; td.appendChild(b); if (a.overwrite) td.appendChild(oldButton(a.number)); tr.appendChild(td);
     tb.appendChild(tr);
   });
   if (!adds.length) tb.innerHTML = '<tr><td colspan="6" class="help">Nothing added yet.</td></tr>';
+}
+/* before the build: every animation that is replaced, old and new, and what to watch for */
+const sourceLook = a => { const s = a.src; if (!s || s.look || s.single || !s.file) return s && s.look || null; const recs = sources.filter(x => x.file === s.file && !x.weaponTrack).map(x => x.body); return A.fpsLook(recs); };
+function replacedList() {
+  const plays = playsNow();
+  return adds.filter(a => a.overwrite).map(a => A.replaceText(model, Object.assign({}, a, { weaponText: !a.weapon && RULE_TEXT[a.weaponRule] && a.weaponRule !== 'empty' ? 'one made here, ' + RULE_TEXT[a.weaponRule] + ' (' + A.headOf(a.body).frames + ' frames)' : null }), { plays: playsOf(plays, a.number), sourceLook: sourceLook(a) }));
+}
+function renderReplaced() {
+  const list = model ? replacedList() : [];
+  $('replaced').innerHTML = list.length ? '<div class="msg warn"><b>This build REPLACES ' + (list.length > 1 ? list.length + ' animations' : 'an animation') + ' of ' + esc(modelNames.da) + ':</b><br>' + list.map(r => esc(r.line) + r.warnings.map(w => '<br>&nbsp;&nbsp;&nbsp;Watch: ' + esc(w) + '.').join('')).join('<br>') + '</div>' : '';
 }
 function download(name, bytes) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })); a.download = name;
@@ -455,7 +617,7 @@ function download(name, bytes) {
 function withWeapons() {
   const party = hasTracks(), R = window.SKELETON_MASTER_RETARGET, feet = feetValues();
   return adds.map(a => {
-    if (!party || a.weapon || (a.weaponRule !== 'feet' && a.weaponRule !== 'idle')) return a;
+    if (!party || a.keepWeapon || a.weapon || (a.weaponRule !== 'feet' && a.weaponRule !== 'idle')) return a;
     if (!R) throw new Error('the Retarget tab\'s core (retarget_core.js) did not load: reload the page');
     const w = R.modelWeapon(a.weaponRule, model.aa, model.records, a.body, { feet, weaponIndex: model.offset });
     return Object.assign({}, a, { weapon: w, weaponLabel: w ? 'made here, ' + RULE_TEXT[a.weaponRule] : null, made: w ? a.weaponRule : null });
@@ -466,11 +628,12 @@ $('b-build').onclick = () => {
   try { adds2 = withWeapons(); } catch (err) { built = null; msg('build-msg', 'Not built: ' + esc(err.message), 'bad'); return; }
   const r = A.build(model, adds2);
   if (r.problems.length) { built = null; msg('build-msg', 'Not built:<br>' + r.problems.map(esc).join('<br>'), 'bad'); return; }
-  const list = adds2.map(a => hx(a.number) + '  play with: ' + A.scriptBytes(a.number) + '   (' + a.label + ', ' + A.headOf(a.body).frames + ' frames' + (hasTracks() ? '; weapon track at ' + hx(a.number + model.offset) + ': ' + (a.weapon ? (a.weaponLabel || 'its own') + ', ' + A.headOf(a.weapon).frames + ' frames' : 'none (the game\'s placeholder)') : '') + ')').join('\n');
+  const over = replacedList(), sameAa = r.aa.every((x, i) => x === model.aa[i]);
+  const list = adds2.map(a => hx(a.number) + '  play with: ' + A.scriptBytes(a.number) + '   ' + (a.overwrite ? 'OVERWRITES the old one, ' + A.headOf(model.records[a.number]).frames + ' frames ' : '') + '(' + a.label + ', ' + A.headOf(a.body).frames + ' frames' + (hasTracks() ? '; weapon track at ' + hx(a.number + model.offset) + ': ' + (a.keepWeapon ? 'the old one, kept' : a.weapon ? (a.weaponLabel || 'its own') + ', ' + A.headOf(a.weapon).frames + ' frames' : 'none (the game\'s placeholder)') : '') + ')').join('\n');
   const files = [[modelNames.aa, r.aa, 'the skeleton'], [modelNames.da, r.da, 'the animations'],
-    [modelNames.da + '_added.txt', new TextEncoder().encode(modelNames.aa + ' / ' + modelNames.da + ': ' + r.count + ' animations (was ' + model.count + ')\n\n' + list + '\n' + (r.notes.length ? '\nNotes:\n' + r.notes.join('\n') + '\n' : '')), 'the list of the new numbers']];
+    [modelNames.da + '_added.txt', new TextEncoder().encode(modelNames.aa + ' / ' + modelNames.da + ': ' + r.count + ' animations (was ' + model.count + ')\n\n' + list + '\n' + (over.length ? '\nReplaced:\n' + over.map(x => x.line + x.warnings.map(w => '\n    watch: ' + w).join('')).join('\n') + '\n' : '') + (r.notes.length ? '\nNotes:\n' + r.notes.join('\n') + '\n' : '')), 'the list of the new numbers']];
   built = { version, files, saved: new Set() };
-  msg('build-msg', 'Built: ' + r.count + ' animations (was ' + model.count + '). Download ' + esc(modelNames.aa) + ' and ' + esc(modelNames.da) + ' with the buttons below: they belong together.' + (r.notes.length ? '<br>' + r.notes.map(esc).join('<br>') : ''), r.notes.length ? 'warn' : 'ok');
+  msg('build-msg', 'Built: ' + r.count + ' animations (was ' + model.count + '). Download ' + esc(modelNames.aa) + ' and ' + esc(modelNames.da) + ' with the buttons below: they belong together.' + (over.length ? '<br>Replaced: ' + adds2.filter(a => a.overwrite).map(a => hx(a.number) + ' (' + A.headOf(model.records[a.number]).frames + ' frames before, ' + A.headOf(a.body).frames + ' now)').join(', ') + '.' + (sameAa ? ' ' + esc(modelNames.aa) + ' is the file you loaded, byte for byte: only ' + esc(modelNames.da) + ' changed.' : '') : '') + (r.notes.length ? '<br>' + r.notes.map(esc).join('<br>') : ''), r.notes.length ? 'warn' : 'ok');
   const row = document.createElement('div'); row.className = 'row'; const state = document.createElement('div'); state.className = 'help';
   const tell = () => { const left = files.filter(f => !built.saved.has(f[0])).map(f => f[0]); state.textContent = built.saved.size ? 'Saved: ' + files.filter(f => built.saved.has(f[0])).map(f => f[0]).join(', ') + '.' + (left.length ? ' Not yet: ' + left.join(', ') + '.' : '') : 'Nothing downloaded yet.'; };
   files.forEach(([name, bytes, what]) => {
@@ -491,11 +654,11 @@ function renderSlots() {
   const tb = $('slots').tBodies[0]; tb.innerHTML = '';
   if (!model) { tb.innerHTML = '<tr><td colspan="5" class="help">Load a model first.</td></tr>'; return; }
   const party = model.kind === 'party', off = hasTracks() ? model.offset : 0, byNum = new Map(adds.map(a => [a.number, a]));
-  const weaponOf = new Map(); if (off) adds.forEach(a => weaponOf.set(a.number + off, a));
-  let last = model.count - 1; adds.forEach(a => { last = Math.max(last, a.number + off); });
+  const weaponOf = new Map(); if (off) adds.forEach(a => { if (!a.keepWeapon) weaponOf.set(a.number + off, a); });
+  let last = model.count - 1; adds.forEach(a => { if (!a.overwrite) last = Math.max(last, a.number + off); });
   for (let i = 0; i <= last; i++) {
     let kind, frames = '', bones = '', bytes = '';
-    if (byNum.has(i)) { const a = byNum.get(i); kind = '<span class="tag new">new: ' + esc(a.label) + '</span>'; frames = A.headOf(a.body).frames; bones = A.headOf(a.body).bones; bytes = A.scriptBytes(i); }
+    if (byNum.has(i)) { const a = byNum.get(i); kind = '<span class="tag new">new: ' + esc(a.label) + '</span>'; frames = A.headOf(a.body).frames; bones = A.headOf(a.body).bones; bytes = A.scriptBytes(i); if (a.overwrite) kind = '<span class="tag over">overwritten: ' + esc(a.label) + ' (was ' + A.headOf(model.records[i]).frames + ' frames)</span>'; }
     else if (weaponOf.has(i)) { const a = weaponOf.get(i), mk = !a.weapon && (a.weaponRule === 'feet' || a.weaponRule === 'idle'); kind = '<span class="tag new">new weapon track of ' + hx(a.number) + (mk ? ' (made, ' + RULE_TEXT[a.weaponRule] + ')' : '') + '</span>'; frames = a.weapon ? A.headOf(a.weapon).frames : mk ? A.headOf(a.body).frames : 1; bones = 1; }
     else if (i < model.count) {
       const r = model.records[i], h = A.headOf(r); frames = h.frames; bones = h.bones;
@@ -514,7 +677,7 @@ $('weapon-rule').onchange = () => { adds.forEach(a => { if (!a.weapon && !a.rule
 $('weapon-feet').onchange = () => { version++; refresh(); };
 function refresh() {
   if (built && built.version !== version) { built = null; msg('build-msg', 'Changed since the last build: build again before downloading.', 'warn'); }
-  renderSources(); renderTargets(); renderAdds(); renderSlots();
+  renderSources(); renderTargets(); renderAdds(); renderReplaced(); renderSlots();
   $('b-add').disabled = !model || picked === null || model.kind === 'other' || !$('target').options.length;
   $('b-build').disabled = !model || !adds.length || model.kind === 'other';
 }
@@ -532,13 +695,15 @@ window.SM_ADD_SLOTS = {
 
 /* ---------- tabs ---------- */
 const TAB_INTRO = {
-  add: 'Add extra animations to a battle model, with no game files changed: load the model, pick animations, download the two new files.',
+  add: 'Add extra animations to a battle model, or overwrite ones it has, with no game files changed: load the model, pick animations, download the two new files.',
   retarget: 'Move animations from one model\'s skeleton to another\'s: load both models, pair their bones, preview, download.',
+  bones: 'Add new bones to a battle model (a wing, a tail, a longer braid) and give every animation file made for it the same bones.',
   scripts: 'Read and change a battle model\'s action scripts (xxab): which animations each slot plays, and when. Load, edit, preview, download.'
 };
 function showTab(name) {
-  ['add', 'retarget', 'scripts'].forEach(t => { $('tab-' + t).hidden = t !== name; $('tab-b-' + t).classList.toggle('on', t === name); });
+  ['add', 'retarget', 'scripts', 'bones'].forEach(t => { $('tab-' + t).hidden = t !== name; $('tab-b-' + t).classList.toggle('on', t === name); });
   $('tab-intro').textContent = TAB_INTRO[name];
+  if (name === 'add') refresh();                 // the Scripts tab may have an xxab now: which scripts play each number
   try { history.replaceState(null, '', name === 'add' ? '#' : '#' + name); } catch (e) {}
   window.dispatchEvent(new Event('sm-tab'));
 }
@@ -546,7 +711,8 @@ window.SM_SHOW_TAB = showTab;
 $('tab-b-add').onclick = () => showTab('add');
 $('tab-b-retarget').onclick = () => showTab('retarget');
 $('tab-b-scripts').onclick = () => showTab('scripts');
-if (location.hash === '#retarget' || location.hash === '#scripts') showTab(location.hash.slice(1));
+$('tab-b-bones').onclick = () => showTab('bones');
+if (location.hash === '#retarget' || location.hash === '#scripts' || location.hash === '#bones') showTab(location.hash.slice(1));
 </script>
 <!-- the Retarget tab: three.js for its 3D views (needs the internet once), the retarget core, its page logic -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
@@ -557,5 +723,8 @@ if (location.hash === '#retarget' || location.hash === '#scripts') showTab(locat
 <!-- the Scripts tab: its core (no display code) and its page logic, which borrows the Retarget tab's 3D view -->
 <script src="ab_core.js"></script>
 <script src="ab_ui.js"></script>
+<!-- the Add bones tab: its core (no display code) and its page logic; its 3D view is its own and needs no internet -->
+<script src="bones_core.js"></script>
+<script src="bones_ui.js"></script>
 </body>
 </html>

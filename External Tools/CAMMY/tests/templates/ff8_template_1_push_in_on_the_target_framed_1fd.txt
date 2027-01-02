@@ -1,0 +1,11 @@
+; CAMMY template: a push-in on the target, framed from frame1 (frame1 = the line from the caster to the target; offsets in 5000ths of its length: z -2500 is the caster, +2500 the target; up is -y).
+camera = 1fd
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]
+snap
+H 512 > 640
+ease 2
+key 20  eye frame1 600 -900 -3500   target frame1 0 0 2500
+key 1   eye frame1 300 -500 1200    target frame1 0 0 2500

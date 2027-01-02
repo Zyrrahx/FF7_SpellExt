@@ -1,0 +1,28 @@
+; CAMMY sample: a sequence camera. FF8's program rolls a dice and starts one of two chains; one blends back to the game's view.
+camera = 1f8
+engine = ff8
+select = sequence
+camera_mode = 0, 1
+
+[sequence]
+        acc = var1c            ; the dice, 0 or 1
+        jeq L_short            ; zero: the short shot
+        start 0x01
+        wait
+        wait
+        blend 6
+        end
+L_short: start 0x00
+        end
+
+[anim 0 variant 0]
+snap
+ease 1
+key 10  eye frame1 0 -800 -3000   target frame1 0 0 2500
+key 1   eye frame1 0 -600 1000    target frame1 0 0 2500
+[anim 0 variant 1]
+H 512 > 700
+key 16  eye target.bone 0 2000 -1200 0   target target 0 -300 0
+key 1   eye target.bone 0 -2000 -1200 0  target target 0 -300 0
+[anim 1 variant 0]
+empty

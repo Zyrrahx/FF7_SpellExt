@@ -1,0 +1,112 @@
+{
+ "ff8_sample_action_1f9.txt": {
+  "decoded": "c9418b772073fa18e3dc4856217a2a445d8d76b9",
+  "frames": "227abe63a1c1a44e7ca9cda6bf70c0b68c5a01a3",
+  "nframes": 94,
+  "wrote": 94,
+  "first": [
+   700,
+   -900,
+   3100
+  ]
+ },
+ "ff8_sample_blank_1fb.txt": {
+  "decoded": "7ffbcacbca7818f33b42cff676e38382afdd90b3",
+  "frames": "6f0b8358bc4e4ce81997f878ccfdd6c8cd3a1c50",
+  "nframes": 35,
+  "wrote": 35,
+  "first": [
+   2500,
+   -2400,
+   5600
+  ]
+ },
+ "ff8_sample_crlf_1fc.txt": {
+  "decoded": "0a7e9c4f4e4f5fd00700eb316ff05909f209da8a",
+  "frames": "6b22436b6acb633168d75e40dce5559439231c48",
+  "nframes": 24,
+  "wrote": 24,
+  "first": [
+   832,
+   -413,
+   -4456
+  ]
+ },
+ "ff8_sample_hold_blend_1f6.txt": {
+  "decoded": "fbff1b3710e7c9a3452be5dcbf8cd53833721870",
+  "frames": "85c939062b55a052c2b7b7291725542bff447065",
+  "nframes": 77,
+  "wrote": 77,
+  "first": [
+   2500,
+   -2400,
+   5600
+  ]
+ },
+ "ff8_sample_orbit_spline_1f4.txt": {
+  "decoded": "6ebf4e23e190a4991977a62e5e917478cb4b469b",
+  "frames": "5c37dd167f728ae3fd53368e68653a0c6b89c47b",
+  "nframes": 54,
+  "wrote": 54,
+  "first": [
+   3000,
+   -1500,
+   -3000
+  ]
+ },
+ "ff8_sample_push_in_1f3.txt": {
+  "decoded": "0fe15968668356258839bb0afb0ca1914923a3ac",
+  "frames": "7837b565b382ae0b5a4a95e3e4400a446955f237",
+  "nframes": 26,
+  "wrote": 26,
+  "first": [
+   324,
+   -852,
+   2254
+  ]
+ },
+ "ff8_sample_roll_dolly_1f5.txt": {
+  "decoded": "debe9b269b499a4a2288de8e252053fda5023430",
+  "frames": "598c5cb3c3287197ad265cb37677a5cfe0dfa8a5",
+  "nframes": 41,
+  "wrote": 41,
+  "first": [
+   1472,
+   -1012,
+   1795
+  ]
+ },
+ "ff8_sample_roll_section_1fa.txt": {
+  "decoded": "cc6be371b98ed893695c44fef5112fb0ec3b8314",
+  "frames": "6f0b8358bc4e4ce81997f878ccfdd6c8cd3a1c50",
+  "nframes": 35,
+  "wrote": 35,
+  "first": [
+   2500,
+   -2400,
+   5600
+  ]
+ },
+ "ff8_sample_seq_1f8.txt": {
+  "decoded": "7eb763f0b3c73d999bc9b2a28fb92e9fb91c0cb8",
+  "frames": "8fd6c6c46cb3a35763beac6eb62f2a9e9cdb3a01",
+  "nframes": 269,
+  "wrote": 269,
+  "first": [
+   771,
+   -771,
+   1740
+  ]
+ },
+ "ff8_sample_zoom_none_1f7.txt": {
+  "decoded": "e931fd08b9ded034ea2571f20ef5366c50c72252",
+  "frames": "94ff8ade208fc8c68e0f639bc3e1b046fbcddb63",
+  "nframes": 26,
+  "wrote": 26,
+  "first": [
+   100,
+   -1600,
+   1500
+  ]
+ }
+}

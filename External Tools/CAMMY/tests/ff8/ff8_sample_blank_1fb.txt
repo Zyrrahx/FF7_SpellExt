@@ -1,0 +1,6 @@
+camera = 1fb
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]
+key 30  eye camera 0 0 0   target focus 0 0 0

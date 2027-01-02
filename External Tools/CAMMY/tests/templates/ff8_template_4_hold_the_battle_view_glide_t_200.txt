@@ -1,0 +1,10 @@
+; CAMMY template: keeps the battle's own view for 10 frames, glides to a wide shot of the target side, holds it, and blends back over the last 12 frames of the effect.
+; `group` turns half a turn when no party member is a target.
+camera = 200
+engine = ff8
+select = 0.0
+blend = 12
+
+[anim 0 variant 0]
+key 10  eye camera 0 0 0   target focus 0 0 0
+key 30  eye group 0 -2500 -6000   target group 0 -500 0

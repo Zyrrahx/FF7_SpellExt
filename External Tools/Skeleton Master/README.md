@@ -1,12 +1,15 @@
 # Skeleton Master
 
-A browser page for Final Fantasy VII battle animations, with three tabs:
-- **Add slots**: add extra animations to a battle model.
-- **Retarget**: move animations from one model's skeleton to another's (Cloud's limit on Vincent, say).
+A browser page for Final Fantasy VII battle animations, with four tabs:
+- **Add slots**: add extra animations to a battle model, or overwrite ones it has.
+- **Retarget**: move animations from one model's skeleton to another's (Cloud's limit on Vincent, say), and put the result
+  straight over one of the target's animations if you like.
 - **Scripts (ab)**: read and change a battle model's action scripts: which animations each slot plays, and when.
+- **Add bones**: give a battle model new bones (a wing, a tail, a longer braid) and put the same bones into every
+  animation file made for it, all at once.
 
-Open `index.html` in Firefox, Chrome or Edge; nothing to install, nothing sent anywhere. Add slots works offline; the
-Retarget and Scripts tabs' 3D views need the internet once (see below).
+Open `index.html` in Firefox, Chrome or Edge; nothing to install, nothing sent anywhere. Add slots and Add bones work
+offline; the Retarget and Scripts tabs' 3D views need the internet once (see below).
 
 ## Add slots
 
@@ -36,6 +39,28 @@ Retarget and Scripts tabs' 3D views need the internet once (see below).
 4. **Build**, then download each file with its own button: the `xxaa`, the `xxda` (they belong together) and a list of
    the new numbers with the script bytes that play them and the weapon track each got. Every download is its own
    click: a browser may block a second download a page starts by itself, without a word.
+
+### Overwriting an animation the model has
+In step 2, choose the number in the list's last group, **Overwrite an animation in use**. The list gives each one's
+frames, bones and weapon track, and which scripts play it when the model's `xxab` is loaded in the Scripts tab. The new
+animation takes that number: everything that played the old one plays the new one.
+- **What changes**: that number's record in the `xxda` and its weapon track's record. The number of animations, the `xxaa`
+  and every other record stay byte for byte. Adding and overwriting can go in one build.
+- **The weapon track** (step 3): the new animation's own (the default); one made here when it brings none; the empty
+  placeholder; or **kept**, the old one. A kept track was made for the old movement: the page says when its frame count
+  differs.
+- **Before the build** the page lists what is replaced, old and new frame counts, and what to watch for: another frame
+  count while a script times things in frames (it names the scripts and commands when the `xxab` is loaded), idles, the
+  limit pack numbers 2c-33, and a 15 picture animation going into a model that looks converted to 60 (or the reverse;
+  guessed from the frame counts: a converted file's are all 4n or 4n - 3). These are warnings, not refusals.
+- **Going back**: **Save the old NN** gives `rtda_05_old.zip` (or `.anim` on a model with no weapon tracks). Load it in
+  step 2 and overwrite the same number with it: the file is then the original again, byte for byte.
+- Refused: another bone count, a weapon track's number, the same number twice.
+- Some mods' models end before the weapon track number of some bodies. Such a body can be overwritten here with its
+  weapon track **kept** (chosen by itself); the Retarget tab's Put it over refuses it and sends you here.
+- Records the file already has with another bone count (some mods fill empty numbers with one-bone records) stay as they
+  are and do not stop a build.
+- Party slots 46-50 and 52-59 run the game's own scripts, which are not in the `xxab`: the page cannot say what they play.
 
 ### Adding a retargeted animation with its weapon (the round trip)
 - **In one session**: Retarget tab, preview the animation (its message must say "with its weapon track"), then **Send
@@ -98,8 +123,10 @@ track; with "empty" it carries the body alone, and Send to Add slots keeps "empt
   so. It is the same limit as a party model's 68-ff. "Held as in the idle" uses the model's idle 00 with its track 10.
 - Header dword 8 (dword 7 + 2 in the vanilla models) is left as it is: the game does not read it (read from the code)
   and KimeraCS copies it.
-- The Python twin does the same: `anim_tool.py add XXAA XXDA` lists the kind and numbers, `anim_tool.py add XXAA XXDA
+- The Python twin does the same for added numbers (it has no overwrite; `anim_tool.py replace FILE OUT NN=ITEM` swaps
+  records): `anim_tool.py add XXAA XXDA` lists the kind and numbers, `anim_tool.py add XXAA XXDA
   OUT_AA OUT_DA NN=ITEM[,WEAPON] ...` builds the same two files byte for byte (see `FF7_SpellExt/tools/README_tools.txt`).
+  One difference: it still refuses a file that already holds records of another bone count, which the page leaves alone.
 
 ### Why it works
 A party model has 52 body animations (0-2b its own, 2c-33 the limit pack). The game finds body animation n's weapon
@@ -177,6 +204,13 @@ victory pose, or borrow an enemy's attack.
      .anim only** save one file each, each its own click.
    - **Retarget the whole pack**: a limit pack in, the same pack for the target out, with a report.
    - **Send to Add slots**: hands the result to the other tab; load the target model there and give it a new number.
+   - **Put it over an existing animation of the target**: choose one of the target `xxda`'s animations in use (or one in
+     the target's own limit pack, loaded in section 1) and press **Put it over**. That animation and its weapon track are
+     replaced by the one in the preview. **The old one it replaces**, under the preview, shows the old one on the target
+     instead; **Save the old one** keeps it as a file. Several add up; **Undo the last** and **Undo all** take them back.
+     **Download** then gives the target's `xxda` (or pack) under its own name. The `xxaa` does not change. The loaded files
+     stay as they are, so the reference pose does not move even when 00 is replaced; to go on from the result (in Add
+     slots, say) load the downloaded file. To keep the old weapon track, use Send to Add slots and overwrite there.
 7. **Save the map** (section 2) so you can come back to it.
 
 ### The choices, in plain words
@@ -191,8 +225,14 @@ victory pose, or borrow an enemy's attack.
 - **Bones without a pair** keep their reference pose and ride on their parent (hair, a cape, a tail), unless they are
   made loose.
 - **Reference poses**: one frame of each model in which both stand the same way. Every movement is measured from
-  these, so they must mean the same pose. The default, frame 0 of animation 00, is each model's idle stance, which
-  usually works.
+  these. The default, frame 0 of animation 00, is each model's idle stance. Two idles are rarely *turned* alike, so
+  leave **Facing** on with them.
+- **Facing** (`facing = source`, on for new maps): the chest and hips face as the source's do. Without it they keep
+  the difference between the two idles in every frame (onto Cloud, 33 degrees at the chest from Tifa, 52 at the hips
+  from Sephiroth) while the arms and legs land right: the waist looks wrung, and the stick view cannot show it. A map
+  that does not have the line is worked as it always was; section 2 then says how many degrees the chest and hips are
+  off, and one button corrects it. It needs both arms and both legs paired, and says so when it cannot tell. A spine bone under the chest
+  turns with it.
 - **Feet**: each frame the target is raised or lowered so its lowest foot is as high off the floor as the source's.
   Leave them out and feet may float or sink.
 - **Weapon**: the target's weapon hand, and a weapon reference for each model (the weapon track of its idle, frame
@@ -222,8 +262,9 @@ victory pose, or borrow an enemy's attack.
   - *key*: the precision the angles are stored with (0 finest; the default keeps the source's).
 
 ### Making a good map
-- **Start with the trunk.** Pair the torso or chest and the head with **aim**, and the pelvis with **follow**, and
-  look at the preview before going on.
+- **Start with the trunk.** Pair the torso or chest and the head with **aim**, and the pelvis with **follow** (an
+  aimed pelvis that points the other way than the source's comes out upside down when Facing is off), and look at the
+  preview before going on.
 - **Then the limbs, one side at a time**, root to tip: upper arm, forearm, hand; thigh, shin, foot, toe, all **aim**.
   Make sure left goes to left: hover the bones and compare. A crossed pair shows at once as a twisted limb.
 - **Shoulders and hips**: where the target hangs its arms or legs from a bone that the source does not have, or from
@@ -241,7 +282,8 @@ victory pose, or borrow an enemy's attack.
   `magic` folder); with FF7 SpellExt a new character's limit can name its own pack in `FF7_SpellExt_Limits.ini`. Keep
   the original pack: the new one replaces it for everyone who uses that name.
 - **A single animation**: **Send to Add slots** (or download it and load the `.zip` there), load the target model in
-  that tab, give it a free number and build. The list the build gives says which script byte plays it and which
+  that tab, give it a free number (or overwrite one in use) and build. Or put it straight over one of the target's
+  animations in the Retarget tab (step 6 above). The list the build gives says which script byte plays it and which
   weapon track it got. See "Adding a retargeted animation with its weapon" above.
 
 ### The map file
@@ -253,6 +295,7 @@ source_skeleton  = rtaa
 target_skeleton  = zaaa
 source_reference = rtda:00 frame 0          # file:animation frame
 target_reference = zada:00 frame 0
+facing = source                             # source | reference (the same as no line): which way chest and hips face
 source_feet = 16 17 21 22
 target_feet = 30 31 35 36
 source_weapon_reference = rtda:34 frame 0
@@ -356,14 +399,123 @@ and changed again is rewritten where it is.
 - Animations added in the Add slots tab: build there, then "Use them in Scripts" hands the new files over, so their
   numbers are checked and previewed here.
 
+## Add bones
+
+New bones go after the model's own, whatever bone they hang from. So no old bone changes its number, and the part files,
+scripts, cameras, effects and skins the model has stay right. Two kinds of file change: the skeleton `xxaa`, and every
+animation file made for it. The old movement in them is copied bit for bit, never worked out again.
+
+### Step by step
+
+1. **Load the model and all its animations**, together: `xxaa`, `xxda`, every limit pack `.a00` it plays, and the
+   60 frames/s copies if the mod has them. Two files of one name (the 15 and 60 frames/s `xxda`) may be chosen together:
+   the page tells them apart by their folder or their length, shows which is which under **Speed** (change it if it is
+   wrong; "not known" means it could not tell: choose), and keeps them in different folders in the `.zip`, also when they
+   came from two folders of one name, one after the other. You can also choose or drop a whole folder; if it holds several
+   models, write the one you mean (its two letters) under "Only the model". Useful with them, not needed:
+   - the scripts `xxab`: which animations repeat (without it 00 and 01 are taken);
+   - the part files (`xxam`, `xxan`, ..), to see the body in grey.
+
+   SpellExt's own enemy models, whose files are named `aa`, `da`, `am` without the first two letters, are read too.
+2. **Click the bone** the new ones hang from in the view, or choose it from the list. Then describe the chain: how many
+   bones, their length, the direction, a bend at each joint, where it starts. The dashed yellow line shows what **Add the
+   chain** will make. "Right", "back" and "up" are the model's own; the green arrows show them.
+   - A bone starts where the bone it hangs from ENDS (the chest's end is the base of the neck). With a **Start** away from
+     there, either the first bone reaches it by itself (and gets longer), or an extra bone without a part does.
+   - For something on the shoulder, hang it from the chest, not from the arm: the arm would throw it about.
+3. **Shape it**: drag the end of a new bone in the view, or type its length and turns. Undo and Redo go back and forth.
+   Remove takes a bone and all that hangs from it. "Copy to the other side" makes the second of a pair, for a bone in the
+   middle of the body.
+4. **Movement**, for each chain: still, gentle, strong, or the slider. The chain leans after its parent's motion, more
+   toward the tip. Every animation begins and ends with the chain at rest, so nothing jumps from one to the next. However
+   strong it is, no bone turns faster than 25 degrees in 1/15 of a second. Play the
+   animations in the view to see it.
+   Step 4 of the tab, the lengths of the old bones, is described below.
+5. **Check every animation** lists the largest turns; click one to look at it. **Save everything** gives one `.zip`: the new
+   skeleton, every converted file in its own folder, the recipe, and `READ ME.txt`, which says what goes where. Copy the
+   animations first and the skeleton last.
+
+### Works in Kimera 0.96/0.97 (a tick for each chain, off by default)
+
+Those programs, and KimeraCS without our patch, forget a limb once they have drawn it. A new bone at the end of the list that hangs from
+such a limb is drawn in the wrong place. With the tick the chain hangs from the root instead and repeats the movement of the bone it belongs to:
+
+- the bone is still open at the end of the list: nothing is needed, and it costs nothing;
+- it hangs from the root itself, and the chain's first bone has no part: no extra bone. The first bone then runs straight from the root to where it
+  ends, and stays still by itself. Its turns are rounded; **Check every animation** says how far off a bone's end can be (it grows with the bone's length);
+- otherwise: one extra bone without a part for each bone between the root and the chain. Their movement is copied exactly. Two chains on one bone share them.
+
+Extra bones move the numbers of the chain's own bones up, and with them the part names. The page shows the new names, and which numbers can have a part.
+**If you change the parent's movement in Kimera later, the chain does not go along**: change the old files, and make the new ones here again.
+
+### Lengths of the model's own bones
+
+Step 4 of the tab. Choose a bone, or click it in the view, and give it a length by number or slider. "Both sides" changes the bone on the other side in the same
+proportion; the page says which one it found, and you can choose another. A recipe may hold lengths only. A length is from 1 to 5000, and from a
+quarter to 4 times the old one; a bone of length 0 is only a joint and stays one.
+
+By themselves new lengths change **the skeleton and no animation file**. Three ticks do more:
+
+- **stretch the parts to fit**: the bone's own part file, along the bone; the end at the joint stays. Load the part files of every look; each
+  look's copy is kept in its own folder.
+  Choose the whole mod folder, or one folder for each look, and each look keeps its files. If a second look comes from a folder of
+  the same name as the first one's (such as `battle`), a file of it that is the same as the first look's is kept for it as well, but only when
+  that load also brings a file that differs; the page says which. Otherwise it says that the files were loaded before and not added again.
+- **keep the feet on the floor**: the whole body goes up or down in each frame, so that the lowest foot is as high as before; a jump stays as high.
+  When the feet are about as high as the body's middle (lying, knocked out) it rests on its trunk and is not moved.
+  Where the page finds no feet it says "No feet found": write the bones of the feet in the feet field yourself (such as `17 22`).
+  The weapon is not moved by this tick: with the feet alone the weapon may leave the hand. Tick the weapon as well.
+- **keep the weapon in the hand**: the weapon goes with the hand while it is in it. Thrown, it leaves the new hand and flies to the old place.
+
+With the last two, always start from the OLD files: a file with lengths only does not show that it was done, and would be moved twice.
+
+What else hangs on a length: effects, hits and cameras that follow a bone go with it. Fixed numbers in the `xxab` do not (how far off others stop,
+the shadow's size, the height of the status marks). A `.skin` file (SpellExt) that names a changed bone or its part has to be made again: load it in
+step 1 and the page says whether it is touched.
+
+### Parts
+
+A new bone with "Part" ticked needs a part file of its own; the table names it (`xx??`). Its zero point is where the bone
+starts, and the bone runs along its -Z. A bone without a part is only a joint. Do not start the game with a part ticked
+and its file missing. "With plain test parts" adds a simple block for each, so you can see the bones in the game before you
+model anything.
+
+On a model with weapons, the names of bones 50 to 65 are the weapons' (`xxCK` to `xxCZ`), and bone 66's is the animation file's
+(`xxDA`). From bone 100 on the game cannot tell the part from an earlier bone's. Such bones can be added, but not with a part of their own: the page refuses the tick and says why.
+
+### The recipe, and many files at once
+
+**Save the recipe** (`xx_new.bones`, also in the `.zip`). It is a small text file with the bones and their movement. To give
+other animation files the same bones later, load the OLD skeleton, open the recipe, and choose or drop as many files as you
+like. To change the bones, do the same with the old files: a file that already has them is refused, not done twice. A recipe
+fits only the skeleton it was made for (it holds a check number). A limit pack has no skeleton of its own: it is checked by
+its number of bones only.
+
+### What to know
+
+- **More than 48 bones need SpellExt**, with `breaking_limits = on` and `wide_skeletons = on`. Without it the game overwrites
+  its own memory. 127 is the most the page allows.
+- **Kimera 0.96/0.97** (and KimeraCS without our patch) draws bones added at the end in the wrong place; **KimeraCS -Patched-**
+  draws them right, and so does the game. The tick above avoids it. Do not "correct" the model in the ones that draw it wrong.
+- **Every file must be converted.** The new skeleton with an old animation file: the new bones fly about in it. The page says when it
+  has seen no limit pack or no 60 frames/s copy.
+- If other outfits or forms of a character play the same limit packs, their skeletons need the same bones.
+- Weapon tracks and one-bone fillers stay byte for byte. A record whose written frame count is not what the game plays, and
+  one made for another skeleton, is named when you check or save.
+- The movement follows what is in the animation. When a script slides the model over the ground, the chain does not feel it.
+- Models of one bone cannot be given bones. A bone cannot be put between two old ones.
+
 ## Files
 - `index.html`: the page. `anim_core.js`: Add slots' file handling. `retarget_core.js`: retargeting (the codec, the
   pose, the map format). `ui_logic.js`: the Retarget tab's names, map editing and checks. `retarget_ui.js`: the
   Retarget tab's display. `ab_core.js`: the Scripts tab's reading, explaining, checking and saving. `ab_ui.js`: the
-  Scripts tab's display (it borrows the Retarget tab's 3D view). The `.js` files other than the two `_ui.js` and the
+  Scripts tab's display (it borrows the Retarget tab's 3D view). `bones_core.js`: the Add bones tab's work;
+  `bones_ui.js`: its display, with a 3D view of its own. The `.js` files other than the three `_ui.js` and the
   page have no display code.
 - `tests/` (for whoever changes the page; run with node): `run_tests.js` (Add slots), `retarget_tests.js` (the
-  retarget core against stored results), `ui_tests.js` (the Retarget tab's logic), `page_smoke.js` (the page's own
+  retarget core against stored results), `facing_tests.js` (Facing: the page = the Python twin byte for byte, the chest
+  and hips measured against the source in every frame, maps without the line unchanged, the page's message and button;
+  against `facing_expected/`, made by `make_facing_expected.py`), `ui_tests.js` (the Retarget tab's logic), `page_smoke.js` (the page's own
   scripts driven step by step against a stand-in for the browser; with `THREE_DIR=<folder holding three.js 0.128's
   three.min.js and OrbitControls.js>` it also builds the 3D views and clicks bones in them), `weapon_tests.js` (the
   weapon track's round trip with real files: Retarget's one-file Download, the `.zip` and the paired `.anim` files in
@@ -379,8 +531,13 @@ and changed again is rewritten where it is.
   `make_pair16_expected.py`), `addslots_tests.js` (Add slots on a sample of every kind of battle model: the core =
   the Python twin `anim_tool.py add` byte for byte, with the same refusals and notes; every built pair read back by the
   page's reader, by the game's rules and by KimeraCS's; the page itself on mu, am, rs and a 17 + 15 model; against
-  `addslots_expected/`, made by `make_addslots_expected.py`; the five `make_*_expected.py` take `--py DIR` to use a
+  `addslots_expected/`, made by `make_addslots_expected.py`; the six `make_*_expected.py` take `--py DIR` to use a
   changed copy of the Python tools),
+  `overwrite_tests.js` (overwriting: every battle model, only the chosen record and its weapon track change and the old one
+  put back gives the original file; the weapon track's choices, refusals, warnings, limit packs, and both tabs' pages; with
+  the path of `anim_tool.py` as argument also against its `replace`),
+  `bones_tests.js` (Add bones: the core and the page, on a figure made up in the file, no game files; `bones_twin.py` is the same
+  work in Python, for comparing files byte for byte),
   `ab_tests.js` (the
   scripts core: every xxab of an extracted battle.lgp read and saved back byte for byte, every script decoded and
   checked, edits on real files; the folder is its first argument, by default the project's `Battle.lgp Files`).

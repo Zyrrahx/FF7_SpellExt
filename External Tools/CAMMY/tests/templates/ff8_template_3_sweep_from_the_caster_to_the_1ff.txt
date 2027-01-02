@@ -1,0 +1,12 @@
+; CAMMY template: a sweep along the caster-target line: from behind the caster, looking at the middle, to beside the target, with a zoom (H) and a roll.
+camera = 1ff
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]
+snap
+H 512 > 768
+roll 0 > 256
+ease -2
+key 24  eye frame1 -1400 -1100 -3600   target frame1 0 -300 0
+key 1   eye frame1 1400 -900 1800    target frame1 0 0 2500

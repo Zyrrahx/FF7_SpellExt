@@ -1,0 +1,758 @@
+[
+ {
+  "name": "H without >",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nH 512 352\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "H looks like: H 512 or H 512 > 352"
+ },
+ {
+  "name": "roll without >",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nroll 0 5\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "roll looks like: roll 0 or roll 0 > 1024"
+ },
+ {
+  "name": "roll out of range",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nroll 40000\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "roll is followed by FF8's roll, -32768 to 32767 (4096 a turn), then > and its end if it changes (roll 0 > 1024)"
+ },
+ {
+  "name": "H out of range",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nH 5000\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "H is followed by FF8's zoom, 1 to 4096, then > and its end if it changes (H 512 > 352)"
+ },
+ {
+  "name": "ease twice values",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nease 1 2\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "ease has one number"
+ },
+ {
+  "name": "ease out of range",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nease 16\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "ease is followed by FF8's ease count, -16 to 15 (0 straight, below 0 easing in, above easing out)"
+ },
+ {
+  "name": "snap twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nsnap\nsnap\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 6,
+  "problem": "snap is given twice in this segment"
+ },
+ {
+  "name": "snap with a word",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nsnap now\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "snap stands alone on its line"
+ },
+ {
+  "name": "empty after a key",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\nempty\n",
+  "line": 6,
+  "problem": "empty stands alone in its [anim A variant V] section"
+ },
+ {
+  "name": "empty with a word",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nempty now\n",
+  "line": 5,
+  "problem": "empty stands alone on its line"
+ },
+ {
+  "name": "empty chain twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nempty\n",
+  "line": 7,
+  "problem": "empty: a chain is empty or has segments, not both"
+ },
+ {
+  "name": "lines after empty",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nempty\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 6,
+  "problem": "an empty chain has no other lines"
+ },
+ {
+  "name": "key frames over 600",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 601 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "key: the frames are 0 to 600"
+ },
+ {
+  "name": "segment frames over 2047",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 600 eye world 0 0 0 target world 0 0 0\nkey 600 eye world 0 0 0 target world 0 0 0\nkey 600 eye world 0 0 0 target world 0 0 0\nkey 600 eye world 0 0 0 target world 0 0 0\n",
+  "line": 8,
+  "problem": "a segment's keys last 2047 frames at most together (FF8 counts its time in a short)"
+ },
+ {
+  "name": "three keys, a zero in the middle",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye world 0 0 0 target world 0 0 0\nkey 0 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 7,
+  "problem": "in a segment of three keys or more every key but the last lasts one frame at least (FF8's spline divides by it)"
+ },
+ {
+  "name": "33 keys",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 37,
+  "problem": "a segment has 32 keys at most (FF8's)"
+ },
+ {
+  "name": "17 segments in the played chain",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 36,
+  "problem": "more than 16 segments in the chain played"
+ },
+ {
+  "name": "a key without eye",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 camera 0 0 0\n",
+  "line": 5,
+  "problem": "a key looks like: key FRAMES eye REF X Y Z target REF X Y Z"
+ },
+ {
+  "name": "a key with three words short",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye world 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a key's offsets are three numbers each (FF8 units, -32768 to 32767)"
+ },
+ {
+  "name": "a key with extra words",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye world 0 0 0 target world 0 0 0 7\n",
+  "line": 5,
+  "problem": "a key looks like: key FRAMES eye REF X Y Z target REF X Y Z"
+ },
+ {
+  "name": "a bad reference",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye nowhere 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a reference is camera, focus, world, frame0 to frame4, frame0.home, target, caster, home, target.bone N, caster.bone N, group, effect or #hhhh"
+ },
+ {
+  "name": "home.bone",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye home.bone 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "home is a spot on the floor and has no bones (home, or caster.bone N)"
+ },
+ {
+  "name": "bone 64",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye caster.bone 64 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "target.bone and caster.bone are followed by the bone, 0 to 63"
+ },
+ {
+  "name": "bone missing",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye caster.bone\n",
+  "line": 5,
+  "problem": "target.bone and caster.bone are followed by the bone, 0 to 63"
+ },
+ {
+  "name": "#hhhh too long",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye #12345 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "#hhhh is a reference word of one to four hex digits (FF8 reads its low byte)"
+ },
+ {
+  "name": "#hhhh entity slot",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye #0050 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "#hhhh: FF8's entity slots (low byte 00-8f) are not played; caster, target, group and the frames are"
+ },
+ {
+  "name": "an offset too big",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 5 eye world 40000 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a key's offsets are three numbers each (FF8 units, -32768 to 32767)"
+ },
+ {
+  "name": "a segment line that is not one",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nspeed 4\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a segment's lines are snap, H, roll, ease and key lines"
+ },
+ {
+  "name": "a segment without a key",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nsnap\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 6,
+  "problem": "the segment that ends here has no key line"
+ },
+ {
+  "name": "a heading with a bad word",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 4,
+  "problem": "an ff8 segment's heading looks like [anim 0 variant 0] (animation 0-15, variant 0-7)"
+ },
+ {
+  "name": "a heading unclosed",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 4,
+  "problem": "a heading looks like [variant 0 1 2 position]"
+ },
+ {
+  "name": "anim 16",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 16 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 4,
+  "problem": "an ff8 segment's heading looks like [anim 0 variant 0] (animation 0-15, variant 0-7)"
+ },
+ {
+  "name": "[variant] in an ff8 camera",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[variant 0 1 2 position]\nff\n",
+  "line": 4,
+  "problem": "an engine = ff8 camera has no [variant] scripts (they are made for it)"
+ },
+ {
+  "name": "[anim] before select",
+  "text": "camera = 1fd\nengine = ff8\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 3,
+  "problem": "select = ANIM.VARIANT comes before the first [anim ...] section (the chain played)"
+ },
+ {
+  "name": "[anim] before engine",
+  "text": "camera = 1fd\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 2,
+  "problem": "an [anim A variant V] section needs engine = ff8 before the first heading"
+ },
+ {
+  "name": "no chain for select",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 1 variant 1]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "no [anim A variant V] section for the chain select names"
+ },
+ {
+  "name": "no select",
+  "text": "camera = 1fd\nengine = ff8\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 3,
+  "problem": "select = ANIM.VARIANT comes before the first [anim ...] section (the chain played)"
+ },
+ {
+  "name": "select twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\nselect = 1.1\n",
+  "line": 4,
+  "problem": "select is given twice"
+ },
+ {
+  "name": "select shape",
+  "text": "camera = 1fd\nengine = ff8\nselect = 16.0\n",
+  "line": 3,
+  "problem": "select is ANIM.VARIANT: the animation 0-15, a dot, the variant 0-7 (select = 0.0), or sequence"
+ },
+ {
+  "name": "unit_scale 17",
+  "text": "camera = 1fd\nengine = ff8\nunit_scale = 17\n",
+  "line": 3,
+  "problem": "unit_scale is a number from 0.001 to 16 (FF8 units to FF7 units: 1.0, 2.0, 0.5)"
+ },
+ {
+  "name": "unit_scale four places",
+  "text": "camera = 1fd\nengine = ff8\nunit_scale = 1.0001\n",
+  "line": 3,
+  "problem": "unit_scale is a number from 0.001 to 16 (FF8 units to FF7 units: 1.0, 2.0, 0.5)"
+ },
+ {
+  "name": "unit_scale twice",
+  "text": "camera = 1fd\nengine = ff8\nunit_scale = 1\nunit_scale = 2\n",
+  "line": 4,
+  "problem": "unit_scale is given twice"
+ },
+ {
+  "name": "zoom word",
+  "text": "camera = 1fd\nengine = ff8\nzoom = in\n",
+  "line": 3,
+  "problem": "zoom is fov (FF8's H as the field of view, the default), dolly (the eye moved instead) or none"
+ },
+ {
+  "name": "zoom twice",
+  "text": "camera = 1fd\nengine = ff8\nzoom = fov\nzoom = fov\n",
+  "line": 4,
+  "problem": "zoom is given twice"
+ },
+ {
+  "name": "blend 0",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nblend 0\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "blend 0 is refused: FF8's blend task divides by it (00509930)"
+ },
+ {
+  "name": "blend twice",
+  "text": "camera = 1fd\nengine = ff8\nblend = 4\nblend = 4\n",
+  "line": 4,
+  "problem": "blend is given twice"
+ },
+ {
+  "name": "engine word",
+  "text": "camera = 1fd\nengine = ff9\n",
+  "line": 2,
+  "problem": "engine is ff7 (the game's scripts, the default) or ff8 (FF8's camera, played by SpellExt)"
+ },
+ {
+  "name": "engine twice",
+  "text": "camera = 1fd\nengine = ff8\nengine = ff8\n",
+  "line": 3,
+  "problem": "engine is given twice"
+ },
+ {
+  "name": "clock word",
+  "text": "camera = 1fd\nengine = ff8\nclock = never\n",
+  "line": 3,
+  "problem": "clock is effect (a native effect's frames, the default) or action (the action's own clock from its effect step)"
+ },
+ {
+  "name": "clock twice",
+  "text": "camera = 1fd\nengine = ff8\nclock = effect\nclock = effect\n",
+  "line": 4,
+  "problem": "clock is given twice"
+ },
+ {
+  "name": "clock action with blend",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\nclock = action\nblend = 5\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 7,
+  "problem": "blend = counts the effect's last frames, which the action's clock does not have (clock = action): use a [sequence]'s blend N"
+ },
+ {
+  "name": "camera_mode with select A.V",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\ncamera_mode = 0, 1\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 6,
+  "problem": "camera_mode belongs to a select = sequence camera (it is FF8's var00)"
+ },
+ {
+  "name": "camera_mode twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\ncamera_mode = 0\ncamera_mode = 1\n",
+  "line": 5,
+  "problem": "camera_mode is given twice"
+ },
+ {
+  "name": "camera_mode 300",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\ncamera_mode = 300\n",
+  "line": 4,
+  "problem": "camera_mode is one or two numbers 0 to 255 (FF8's two bytes var00 is drawn from: camera_mode = 0, 1)"
+ },
+ {
+  "name": "camera_mode three numbers",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\ncamera_mode = 1 2 3\n",
+  "line": 4,
+  "problem": "camera_mode is one or two numbers 0 to 255 (FF8's two bytes var00 is drawn from: camera_mode = 0, 1)"
+ },
+ {
+  "name": "camera number missing",
+  "text": "camera =\n",
+  "line": 1,
+  "problem": "camera = NUMBER: the number is missing"
+ },
+ {
+  "name": "camera 0",
+  "text": "camera = 0\n",
+  "line": 1,
+  "problem": "the camera number must be hex, from 1 to 1fff"
+ },
+ {
+  "name": "camera 2000",
+  "text": "camera = 2000\n",
+  "line": 1,
+  "problem": "the camera number must be hex, from 1 to 1fff"
+ },
+ {
+  "name": "camera not hex",
+  "text": "camera = 0x19c\n",
+  "line": 1,
+  "problem": "the camera number must be hex, below 2000"
+ },
+ {
+  "name": "no camera line",
+  "text": "engine = ff8\n",
+  "line": 1,
+  "problem": "no camera = NUMBER line"
+ },
+ {
+  "name": "a header word that is not one",
+  "text": "camera = 1fd\nframe1 = targets centre\n",
+  "line": 2,
+  "problem": "expected camera = NUMBER (in hex) before the first [variant ...] heading"
+ },
+ {
+  "name": "ff8 keys in an ff7 camera",
+  "text": "camera = 1fd\nunit_scale = 2\n[variant 0 1 2 position]\nff\n[variant 0 1 2 focus]\nff\n",
+  "line": 6,
+  "problem": "unit_scale and select belong to an engine = ff8 camera"
+ },
+ {
+  "name": "zoom in an ff7 camera",
+  "text": "camera = 1fd\nzoom = fov\n[variant 0 1 2 position]\nff\n[variant 0 1 2 focus]\nff\n",
+  "line": 6,
+  "problem": "zoom and blend belong to an engine = ff8 camera"
+ },
+ {
+  "name": "clock in an ff7 camera",
+  "text": "camera = 1fd\nclock = action\n[variant 0 1 2 position]\nff\n[variant 0 1 2 focus]\nff\n",
+  "line": 6,
+  "problem": "clock belongs to an engine = ff8 camera"
+ },
+ {
+  "name": "camera_mode in an ff7 camera",
+  "text": "camera = 1fd\ncamera_mode = 1\n[variant 0 1 2 position]\nff\n[variant 0 1 2 focus]\nff\n",
+  "line": 6,
+  "problem": "camera_mode belongs to an engine = ff8 camera with select = sequence"
+ },
+ {
+  "name": "an ff7 camera with a script missing",
+  "text": "camera = 1fd\n[variant 0 1 2 position]\nff\n",
+  "line": 3,
+  "problem": "all three variants need a position and a focus script"
+ },
+ {
+  "name": "an ff7 script that does not end",
+  "text": "camera = 1fd\n[variant 0 1 2 position]\nd9\n",
+  "line": 3,
+  "problem": "a script must end with ff (or fe then c0)"
+ },
+ {
+  "name": "an ff7 heading without variants",
+  "text": "camera = 1fd\n[variant position]\nff\n",
+  "line": 2,
+  "problem": "a heading needs its variants (0, 1, 2) and position or focus"
+ },
+ {
+  "name": "an ff7 command that is not one",
+  "text": "camera = 1fd\n[variant 0 position]\nzz\n",
+  "line": 3,
+  "problem": "a command line starts with the command's number, two hex digits"
+ },
+ {
+  "name": "an ff7 position command that is not one",
+  "text": "camera = 1fd\n[variant 0 position]\n01\n",
+  "line": 3,
+  "problem": "not a position command"
+ },
+ {
+  "name": "an ff7 focus command that is not one",
+  "text": "camera = 1fd\n[variant 0 focus]\nd5 1\n",
+  "line": 3,
+  "problem": "not a focus command"
+ },
+ {
+  "name": "an ff7 number too big for 16 bits",
+  "text": "camera = 1fd\n[variant 0 position]\nd5 -40000\n",
+  "line": 3,
+  "problem": "a number does not fit in 16 bits"
+ },
+ {
+  "name": "an ff7 number too big for a byte",
+  "text": "camera = 1fd\n[variant 0 position]\nd7 1 300\n",
+  "line": 3,
+  "problem": "a number does not fit in a byte"
+ },
+ {
+  "name": "an ff7 number missing",
+  "text": "camera = 1fd\n[variant 0 position]\nd5\n",
+  "line": 3,
+  "problem": "a number is missing or is not a number (decimal, or 0x hex)"
+ },
+ {
+  "name": "an ff7 command with extra numbers",
+  "text": "camera = 1fd\n[variant 0 position]\nd6 1\n",
+  "line": 3,
+  "problem": "too many numbers for this command"
+ },
+ {
+  "name": "a heading that is not one",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[hello]\n",
+  "line": 4,
+  "problem": "a heading looks like [variant 0 1 2 position]"
+ },
+ {
+  "name": "[roll] with a word",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll now]\n",
+  "line": 6,
+  "problem": "the roll section's heading is [roll], with nothing else in it"
+ },
+ {
+  "name": "ff8 without select or a chain",
+  "text": "camera = 1fd\nengine = ff8\n",
+  "line": 2,
+  "problem": "an engine = ff8 camera needs select = ANIM.VARIANT (the chain played)"
+ },
+ {
+  "name": "[roll] twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0 roll 1\n[roll]\n",
+  "line": 8,
+  "problem": "only one [roll] section in a camera"
+ },
+ {
+  "name": "[roll] empty",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\n",
+  "line": 6,
+  "problem": "the [roll] section has no lines (at FRAME roll ANGLE [over FRAMES] [ease])"
+ },
+ {
+  "name": "roll line shape",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0\n",
+  "line": 7,
+  "problem": "a roll line looks like: at FRAME roll ANGLE [over FRAMES] [ease]"
+ },
+ {
+  "name": "roll line at 600",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 600 roll 0\n",
+  "line": 7,
+  "problem": "at: the frame is 0 to 599 (a native effect's frames, 0 = its first)"
+ },
+ {
+  "name": "roll line angle",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0 roll 9000\n",
+  "line": 7,
+  "problem": "roll: the angle is -8192 to 8192 (4096ths of a turn: 1024 a quarter, 2048 a half)"
+ },
+ {
+  "name": "roll line over 601",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0 roll 0 over 601\n",
+  "line": 7,
+  "problem": "over: the glide is 0 to 600 frames"
+ },
+ {
+  "name": "roll line over missing",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0 roll 0 over\n",
+  "line": 7,
+  "problem": "over is followed by the glide's frames"
+ },
+ {
+  "name": "roll line ease without over",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0 roll 0 ease\n",
+  "line": 7,
+  "problem": "ease needs over FRAMES (a glide to ease)"
+ },
+ {
+  "name": "roll lines out of order",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 5 roll 0\nat 2 roll 0\n",
+  "line": 8,
+  "problem": "roll lines go in the order of their frames (at)"
+ },
+ {
+  "name": "33 roll lines",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[roll]\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\nat 0 roll 0\n",
+  "line": 39,
+  "problem": "more than 32 roll lines"
+ },
+ {
+  "name": "[sequence] in an A.V camera",
+  "text": "camera = 1fd\nengine = ff8\nselect = 0.0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[sequence]\nend\n",
+  "line": 6,
+  "problem": "a [sequence] section needs engine = ff8 and select = sequence before the first heading"
+ },
+ {
+  "name": "[sequence] with a word",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence now]\nend\n",
+  "line": 4,
+  "problem": "the sequence's heading is [sequence], with nothing else in it"
+ },
+ {
+  "name": "[sequence] twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nend\n[sequence]\nend\n",
+  "line": 6,
+  "problem": "only one [sequence] section in a camera"
+ },
+ {
+  "name": "a sequence camera without [sequence]",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a select = sequence camera needs its [sequence] section (FF8's program)"
+ },
+ {
+  "name": "a sequence camera without a chain",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nend\n",
+  "line": 5,
+  "problem": "a select = sequence camera needs one segment at least ([anim A variant V] sections)"
+ },
+ {
+  "name": "the segments of a chain apart",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 1]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 10,
+  "problem": "the segments of a chain go one after another (this chain had segments before another chain's)"
+ },
+ {
+  "name": "17 segments in a sequence chain",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 38,
+  "problem": "more than 16 segments in this chain"
+ },
+ {
+  "name": "an empty sequence section",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\n; nothing\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "the [sequence] section has no instruction"
+ },
+ {
+  "name": "a sequence that does not end",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nwait\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "the sequence must end with end, halt or jmp (FF8 would run on past it)"
+ },
+ {
+  "name": "a sequence line that is not one",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\ndance\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "not a sequence line (start, wait, end, save, blend, hold, release, stop, skip, halt, acc, varHH = acc, jmp ...)"
+ },
+ {
+  "name": "bytes line",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nbytes 00 01\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "bytes lines are refused: FF8's programs are whole instructions"
+ },
+ {
+  "name": "acc clear",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc clear\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "acc clear (e4) is refused: FF8's VM never moves past it (0050dc92 does not step the program on): a hang"
+ },
+ {
+  "name": "acc without op",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "acc is followed by an operation (=, +=, -=, *=, /=, &=, |=, ^=, %=) and a value"
+ },
+ {
+  "name": "acc bad op",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc ?= 1\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "acc is followed by =, +=, -=, *=, /=, &=, |=, ^= or %="
+ },
+ {
+  "name": "acc without value",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc =\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "the value is missing: varHH, N (-128 to 127), u8 N or s16 N"
+ },
+ {
+  "name": "acc value too big",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc = 200\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a plain value is -128 to 127 (write u8 N or s16 N for others), or varHH"
+ },
+ {
+  "name": "acc u8 too big",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc = u8 256\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "u8 is followed by 0 to 255"
+ },
+ {
+  "name": "acc s16 too big",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc = s16 40000\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "s16 is followed by -32768 to 32767"
+ },
+ {
+  "name": "acc var80",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc = var80\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "variables 80-ef are refused: FF8 keeps them outside its own frame (only 00-7f and f0-ff are safe)"
+ },
+ {
+  "name": "acc two values",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nacc = 1 2\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "acc OP VALUE has one value"
+ },
+ {
+  "name": "store to var90",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nvar90 = acc\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "variables 80-ef are refused: FF8 keeps them outside its own frame (only 00-7f and f0-ff are safe)"
+ },
+ {
+  "name": "store shape",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nvar01 = 3\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a store looks like varHH = acc"
+ },
+ {
+  "name": "start without number",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nstart\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "start, blend, skip and halt are followed by a number (start: or varHH)"
+ },
+ {
+  "name": "start 256",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nstart 256\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "start, blend, skip and halt take a byte, 0 to 255"
+ },
+ {
+  "name": "start var80",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nstart var80\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "start varHH takes a variable 00-7f (FF8's opcode 05 reads through FUN_00509640, which has no f0-ff)"
+ },
+ {
+  "name": "halt 9",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nhalt 9\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "halt N: N is 0x0a to 0xbf (FF8's opcodes that stop the sequence)"
+ },
+ {
+  "name": "a word after end",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nend now\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "too many words on this sequence line"
+ },
+ {
+  "name": "jump without label",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\njmp\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a jump needs its label (jmp L0010) or @N"
+ },
+ {
+  "name": "jump to a label that is not there",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\njmp L9\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a jump to a label the sequence does not have"
+ },
+ {
+  "name": "jump label given twice",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nL1: wait\nL1: end\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 6,
+  "problem": "this label is given twice"
+ },
+ {
+  "name": "jump too far for 8 bits",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\njmp L2\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nL2: end\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "the jump is too far for its byte: write jmp.w (and so on) for a 16-bit jump"
+ },
+ {
+  "name": "jump outside by @N",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\njmp @100\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 6,
+  "problem": "a jump goes outside the sequence"
+ },
+ {
+  "name": "jump @N shape",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\njmp @x\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "@N is the jump's offset from its own first byte"
+ },
+ {
+  "name": "jump with two labels",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\njmp A B\nA: end\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a jump has one label"
+ },
+ {
+  "name": "a label with no name",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\n: end\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "a label has a name before its colon (L0010:)"
+ },
+ {
+  "name": "257 labels",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nL0: wait\nL1: wait\nL2: wait\nL3: wait\nL4: wait\nL5: wait\nL6: wait\nL7: wait\nL8: wait\nL9: wait\nL10: wait\nL11: wait\nL12: wait\nL13: wait\nL14: wait\nL15: wait\nL16: wait\nL17: wait\nL18: wait\nL19: wait\nL20: wait\nL21: wait\nL22: wait\nL23: wait\nL24: wait\nL25: wait\nL26: wait\nL27: wait\nL28: wait\nL29: wait\nL30: wait\nL31: wait\nL32: wait\nL33: wait\nL34: wait\nL35: wait\nL36: wait\nL37: wait\nL38: wait\nL39: wait\nL40: wait\nL41: wait\nL42: wait\nL43: wait\nL44: wait\nL45: wait\nL46: wait\nL47: wait\nL48: wait\nL49: wait\nL50: wait\nL51: wait\nL52: wait\nL53: wait\nL54: wait\nL55: wait\nL56: wait\nL57: wait\nL58: wait\nL59: wait\nL60: wait\nL61: wait\nL62: wait\nL63: wait\nL64: wait\nL65: wait\nL66: wait\nL67: wait\nL68: wait\nL69: wait\nL70: wait\nL71: wait\nL72: wait\nL73: wait\nL74: wait\nL75: wait\nL76: wait\nL77: wait\nL78: wait\nL79: wait\nL80: wait\nL81: wait\nL82: wait\nL83: wait\nL84: wait\nL85: wait\nL86: wait\nL87: wait\nL88: wait\nL89: wait\nL90: wait\nL91: wait\nL92: wait\nL93: wait\nL94: wait\nL95: wait\nL96: wait\nL97: wait\nL98: wait\nL99: wait\nL100: wait\nL101: wait\nL102: wait\nL103: wait\nL104: wait\nL105: wait\nL106: wait\nL107: wait\nL108: wait\nL109: wait\nL110: wait\nL111: wait\nL112: wait\nL113: wait\nL114: wait\nL115: wait\nL116: wait\nL117: wait\nL118: wait\nL119: wait\nL120: wait\nL121: wait\nL122: wait\nL123: wait\nL124: wait\nL125: wait\nL126: wait\nL127: wait\nL128: wait\nL129: wait\nL130: wait\nL131: wait\nL132: wait\nL133: wait\nL134: wait\nL135: wait\nL136: wait\nL137: wait\nL138: wait\nL139: wait\nL140: wait\nL141: wait\nL142: wait\nL143: wait\nL144: wait\nL145: wait\nL146: wait\nL147: wait\nL148: wait\nL149: wait\nL150: wait\nL151: wait\nL152: wait\nL153: wait\nL154: wait\nL155: wait\nL156: wait\nL157: wait\nL158: wait\nL159: wait\nL160: wait\nL161: wait\nL162: wait\nL163: wait\nL164: wait\nL165: wait\nL166: wait\nL167: wait\nL168: wait\nL169: wait\nL170: wait\nL171: wait\nL172: wait\nL173: wait\nL174: wait\nL175: wait\nL176: wait\nL177: wait\nL178: wait\nL179: wait\nL180: wait\nL181: wait\nL182: wait\nL183: wait\nL184: wait\nL185: wait\nL186: wait\nL187: wait\nL188: wait\nL189: wait\nL190: wait\nL191: wait\nL192: wait\nL193: wait\nL194: wait\nL195: wait\nL196: wait\nL197: wait\nL198: wait\nL199: wait\nL200: wait\nL201: wait\nL202: wait\nL203: wait\nL204: wait\nL205: wait\nL206: wait\nL207: wait\nL208: wait\nL209: wait\nL210: wait\nL211: wait\nL212: wait\nL213: wait\nL214: wait\nL215: wait\nL216: wait\nL217: wait\nL218: wait\nL219: wait\nL220: wait\nL221: wait\nL222: wait\nL223: wait\nL224: wait\nL225: wait\nL226: wait\nL227: wait\nL228: wait\nL229: wait\nL230: wait\nL231: wait\nL232: wait\nL233: wait\nL234: wait\nL235: wait\nL236: wait\nL237: wait\nL238: wait\nL239: wait\nL240: wait\nL241: wait\nL242: wait\nL243: wait\nL244: wait\nL245: wait\nL246: wait\nL247: wait\nL248: wait\nL249: wait\nL250: wait\nL251: wait\nL252: wait\nL253: wait\nL254: wait\nL255: wait\nL256: wait\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 261,
+  "problem": "more than 256 labels in the sequence"
+ },
+ {
+  "name": "a sequence of 2049 bytes",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nwait\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 2053,
+  "problem": "the sequence is longer than 2048 bytes"
+ },
+ {
+  "name": "sequence too many words",
+  "text": "camera = 1fd\nengine = ff8\nselect = sequence\n[sequence]\nwait now\nend\n[anim 0 variant 0]\nkey 1 eye world 0 0 0 target world 0 0 0\n",
+  "line": 5,
+  "problem": "too many words on this sequence line"
+ }
+]

@@ -1,5 +1,5 @@
 ; Camera 192 (new): Graceful Waters. Version 3.
-; Starts on Yuria, pulls out to face the whole party (every effect of this limit is on the party), holds
+; Starts on the character, pulls out to face the whole party (every effect of this limit is on the party), holds
 ; there, and from the Barrier effect on glides back to the battle's own view.
 ; The camera starts with her animation (frame 0 = she starts to holster):
 ;   0-10 holsters   10-33 the cast (hand thrown 28-33)   35 Clear Tranquil's water on the party

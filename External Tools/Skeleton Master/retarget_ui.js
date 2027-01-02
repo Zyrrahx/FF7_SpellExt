@@ -47,7 +47,7 @@
 
   /* ================================================================== state */
   const pool = L.makePool();
-  let map = L.emptyMap(), mapFile = null;
+  let map = L.newMap(), mapFile = null;
   // the reference keys that were set by loading a file in step 1 (not by a map or by hand): a later file may replace them
   const autoRefs = new Set();
   const opt = { style: 'pose', follow: true, key: null };
@@ -57,6 +57,11 @@
   let skel = { src: null, tgt: null };          // {sk, error}
   let refs = { src: null, tgt: null };          // {frame, pose, error}
   let fitSig = { src: '', tgt: '' };
+
+  // putting a result over an animation of the target's own files (step 5): the xxda loaded in the target box, the
+  // target's limit pack, and per file the overwrites so far (see "over an existing animation" below)
+  let tgtDa = null, tgtPack = null, seeOld = false;
+  const over = { da: null, pack: null };
 
   /* a side's skeleton header counts {body: dword 7, weapon: dword 10} (which record is each body's weapon track: see
      anim_core layoutOf), or null while that skeleton is not loaded */
@@ -455,6 +460,12 @@
         }) })) : null));
     box.appendChild(g2); box.appendChild(helpLine(HELP.weapon)); box.appendChild(helpLine(HELP.whenMissing));
 
+    // facing
+    box.appendChild(h('h3', {}, 'Facing'));
+    box.appendChild(h('div', { class: 'row' }, 'Chest and hips face ', h('select', { key: 'facing', title: HELP.facing, onchange: guarded(function () { map.facing = this.value; }) },
+      [['source', 'as the source\'s do'], ['reference', 'as the reference poses leave them']].map(([v, t]) => h('option', { value: v, selected: (map.facing || 'reference') === v }, t)))));
+    box.appendChild(helpLine(HELP.facing));
+
     // reference poses
     box.appendChild(h('h3', {}, 'Reference poses'));
     const g3 = h('div', { class: 'grid2' });
@@ -523,6 +534,7 @@
         say('rt-files-msg', 'Loaded ' + added.name + ' as the ' + r.what + ' (' + R.readSkeleton(bytes).count + ' bones).' + (added.replaced ? ' It replaces an earlier file of the same name.' : ''), 'ok');
       } else {
         const recs = L.animRecords(f.name, bytes), added = pool.add(f.name, bytes), old = map[r.ref], w = map[r.wref];
+        if (r.side === 'tgt') tgtDa = added.name;
         const single = /\.anim$/i.test(f.name), wi = single ? null : L.weaponRefIndex(recs, countsOf(r.side)), side = r.side === 'src' ? 'source' : 'target';
         const inFile = (ref, name) => !!ref && L.keyOf(L.refFile(ref.file)) === L.keyOf(name);
         const fresh = { ref: { file: L.refSpec(added.name, single ? null : 0), frame: 0 }, w: wi === null ? null : { file: L.refSpec(added.name, wi), frame: 0 } };
@@ -583,6 +595,16 @@
     say('rt-files-msg', bad.length ? bad.concat(good.length ? ['Loaded: ' + good.join(', ')] : []) : (good.length ? 'Loaded to retarget: ' + good.join(', ') + '. Pick one in step 4.' : ''), bad.length ? 'bad' : 'ok');
     changed();
   };
+  $('rt-tgt-pack').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      if (pending(over.pack)) throw new Error(over.pack.name + ' has overwrites not downloaded: download it or undo them all (step 5) before loading another limit pack');
+      const bytes = await readFile(f), p = A.openPack(bytes), n = A.packUsed(p).length;
+      tgtPack = { name: f.name, bytes }; over.pack = null;
+      say('rt-files-msg', 'Loaded ' + f.name + ' as the target\'s limit pack (' + n + ' animation' + (n === 1 ? '' : 's') + ', ' + (p.bodyBones - 1) + ' bones): step 5 can put a retargeted animation over one inside it.', 'ok');
+    } catch (err) { say('rt-files-msg', f.name + ': ' + plain(err), 'bad'); }
+    changed();
+  };
   $('rt-other').onchange = async e => {
     const names = [], bad = [];
     for (const f of Array.from(e.target.files)) {
@@ -619,6 +641,15 @@
     if (c.warnings.length) box.insertAdjacentHTML('beforeend', '<div class="msg warn">' + c.warnings.map(esc).join('<br>') + '</div>');
   }
 
+  // the chest and hips against the way the source faces: said in plain words, with one button that corrects a map
+  function renderFacing() {
+    const box = $('rt-facing'); say('rt-facing', '');
+    if (ready()) return;
+    let t; try { t = L.facingText(map, R.facingReport(map, options())); } catch (e) { return; }      // whatever is wrong is said by the preview
+    say('rt-facing', t.lines, t.kind);
+    if (t.fix) box.appendChild(h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => { map.facing = 'source'; changed(); } }, 'Turn the chest and hips to face as the source does'), h('span', { class: 'help' }, 'adds "facing = source" to the map; save it to keep it')));
+  }
+
   /* ================================================================== step 2: the map file */
   $('rt-open').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -651,7 +682,7 @@
   };
   $('rt-new').onclick = () => {
     const keep = {}; ['source_skeleton', 'target_skeleton', 'source_reference', 'target_reference', 'source_weapon_reference', 'target_weapon_reference'].forEach(k => { if (map[k]) keep[k] = map[k]; });
-    map = Object.assign(L.emptyMap(), keep); mapFile = null; selSrc = selTgt = null; pickMode = 'pair';
+    map = Object.assign(L.newMap(), keep); mapFile = null; selSrc = selTgt = null; pickMode = 'pair';
     say('rt-map-msg', 'A new empty map: no pairs, feet, weapon hand, loose bones or colliders. The loaded files and reference poses stay.', 'ok');
     changed();
   };
@@ -731,24 +762,28 @@
     if (src.bones !== bonesOf('src') + 1) return stop('This animation has ' + (src.bones - 1) + ' bones; the source skeleton has ' + bonesOf('src') + ': it was made for another model.', 'bad');
     let out;
     try { out = compute(item); } catch (e) { return stop(plain(e), 'bad'); }
-    prev = { item, src, tgt: out.body, wsrc: item.weapon ? R.decode(item.weapon) : null, wtgt: out.weapon };
+    prev = { item, src, tgt: out.body, wsrc: item.weapon ? R.decode(item.weapon) : null, wtgt: out.weapon, old: oldAnim() };
     pSrc.message(''); pTgt.message('');
     pSrc.setSkeleton(skel.src.sk.bones.map(b => [b.parent, b.length])); pTgt.setSkeleton(skel.tgt.sk.bones.map(b => [b.parent, b.length]));
-    pSrc.caption('Source: ' + item.file + ' ' + hx(item.index)); pTgt.caption('Retargeted on ' + base(map.target_skeleton));
-    const n = Math.max(src.frames.length, out.body.frames.length);
+    pSrc.caption('Source: ' + item.file + ' ' + hx(item.index)); captionTgt();
+    const n = framesShown();
     setFrames(n);
     const id = item.id + '|' + map.source_skeleton + '|' + map.target_skeleton;
     if (id !== prevFitId) { prevFitId = id; frame = 0; showFrame(0); pSrc.fit(); pTgt.fit(); } else showFrame(Math.min(frame, n - 1));
     restyle();
     say('rt-prev-msg', [out.body.frames.length + ' frames retargeted' + (out.weapon ? (out.made ? ', with a weapon track ' + RULE_TEXT[out.made] : ', with its weapon track') : '') + '. Look for hands through the body, sliding feet and snaps between frames: only your eye can judge the result.'].concat(out.note ? [out.note] : []), out.note && !(out.made && out.weapon && !item.weapon) ? 'warn' : 'ok');
   }
+  // the target view shows the new animation, or the old one at the number chosen in step 5
+  const shown = () => (seeOld && prev && prev.old ? prev.old : { body: prev.tgt, weapon: prev.wtgt });
+  const framesShown = () => Math.max(prev.src.frames.length, shown().body.frames.length);
+  function captionTgt() { pTgt.caption(seeOld && prev && prev.old ? 'OLD: ' + prev.old.text : 'Retargeted on ' + base(map.target_skeleton)); }
   function setFrames(n) { const s = $('rt-scrub'); s.max = Math.max(0, n - 1); if (frame > n - 1) frame = 0; s.value = frame; $('rt-frame').textContent = (n ? frame : 0) + ' / ' + Math.max(0, n - 1); if (!n) setPlaying(false); }
   function showFrame(f) {
     if (!prev) return;
     frame = f; $('rt-scrub').value = f; $('rt-frame').textContent = f + ' / ' + $('rt-scrub').max;
     const at = (a, i) => a.frames[Math.min(i, a.frames.length - 1)];
-    pSrc.setPose(R.pose(skel.src.sk, at(prev.src, f))); pTgt.setPose(R.pose(skel.tgt.sk, at(prev.tgt, f)));
-    pSrc.weapon(prev.wsrc ? at(prev.wsrc, f) : null); pTgt.weapon(prev.wtgt ? at(prev.wtgt, f) : null);
+    pSrc.setPose(R.pose(skel.src.sk, at(prev.src, f))); const t = shown(); pTgt.setPose(R.pose(skel.tgt.sk, at(t.body, f)));
+    pSrc.weapon(prev.wsrc ? at(prev.wsrc, f) : null); pTgt.weapon(t.weapon ? at(t.weapon, f) : null);
   }
   function setPlaying(on) { playing = on && !!prev; $('rt-play').textContent = playing ? 'Pause' : 'Play'; if (playing) { lastT = performance.now(); requestAnimationFrame(tick); } }
   function tick(t) {
@@ -760,6 +795,17 @@
   $('rt-play').onclick = () => setPlaying(!playing);
   $('rt-scrub').oninput = () => { setPlaying(false); showFrame(Number($('rt-scrub').value)); };
   $('rt-item').onchange = () => runPreview();
+  function see(old) {
+    seeOld = old; renderSee(); if (!prev) return;
+    captionTgt(); setFrames(framesShown()); showFrame(Math.min(frame, framesShown() - 1));
+  }
+  function renderSee() {
+    const c = chosen(), can = !!c; if (!can) seeOld = false;
+    $('rt-see-old').disabled = !can; $('rt-see-old').textContent = can ? 'The old one it replaces (' + hx(c.n) + ' of ' + c.o.name + ')' : 'The old one it replaces (choose it in step 5)';
+    $('rt-see-new').classList.toggle('on', !seeOld); $('rt-see-old').classList.toggle('on', seeOld);
+  }
+  $('rt-see-new').onclick = () => see(false);
+  $('rt-see-old').onclick = () => { if (chosen()) see(true); };
 
   function exportItem() {
     const item = itemsById.get($('rt-item').value);
@@ -803,7 +849,7 @@
       const { item, out } = exportItem();
       if (!window.SM_ADD_SLOTS) throw new Error('the Add slots tab did not start: reload the page');
       window.SM_ADD_SLOTS.addSource({ file: 'retargeted ' + item.file + ' ' + hx(item.index) + ' on ' + base(map.target_skeleton), index: item.index, body: R.encode(out.body), weapon: out.weapon ? R.encode(out.weapon) : null,
-        weaponMade: out.made && out.weapon ? out.made : null, weaponRule: out.made === 'empty' ? 'empty' : null });
+        weaponMade: out.made && out.weapon ? out.made : null, weaponRule: out.made === 'empty' ? 'empty' : null, look: lookOf(item) });
       $('rt-exp-msg').innerHTML = '';
       $('rt-exp-msg').appendChild(h('div', { class: 'msg ' + (out.note ? 'warn' : 'ok') }, 'Sent to Add slots (' + out.body.frames.length + ' frames' + (out.weapon ? (out.made ? ', with a weapon track ' + RULE_TEXT[out.made] : ', with its weapon track') : '') + '). There, load the target model (' + base(map.target_skeleton) + ' and its xxda) in step 1 if it is not loaded, then pick a number. ', out.note ? out.note + ' ' : '', h('button', { onclick: () => window.SM_SHOW_TAB && window.SM_SHOW_TAB('add') }, 'Go to Add slots')));
     } catch (e) { say('rt-exp-msg', plain(e), 'bad'); }
@@ -820,10 +866,146 @@
     } catch (e) { say('rt-exp-msg', 'The pack was not retargeted: ' + plain(e), 'bad'); }
   }
 
+  /* ================================================================== step 5: over an existing animation */
+  /* Per file (the target's xxda, or its limit pack): { kind: 'da' | 'pack', name, aaName, aa, bytes (as loaded), first
+     (the model as loaded: anim_core openModel or openPack), now (with the overwrites), cur (the bytes of now), undo:
+     [{now, cur, last}], last: Map(number -> what was put there), saved: the bytes last downloaded }.
+     The loaded files themselves never change: the reference poses stay the ones the map was made with. */
+  const sameBytes = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+  const pending = o => !!o && !!o.undo.length && !sameBytes(o.cur, o.saved);
+  const lookOf = item => { const recs = recordsOf(item.file); return recs ? A.fpsLook(recs) : null; };
+  let overWhy = { da: '', pack: '' };
+  // the target's xxda: the one loaded in its box, else the one the target reference names; it must fit the skeleton
+  function openTarget() {
+    if (!map.target_skeleton || !skel.tgt.sk) return { why: 'Load the target skeleton (xxaa) and its animations (xxda) in step 1.' };
+    const aa = pool.get(map.target_skeleton), ref = map.target_reference, names = [];
+    if (tgtDa && pool.has(tgtDa)) names.push(tgtDa);
+    if (ref && L.refIndex(ref.file) !== null && pool.has(L.refFile(ref.file))) names.push(L.refFile(ref.file));
+    let why = names.length ? '' : 'Load the target\'s animations (xxda) in step 1.';
+    for (const nm of names) {
+      const e = pool.entry(nm);
+      try {
+        const m = A.openModel(aa, e.bytes);
+        if (m.kind === 'other') throw new Error(A.otherText(m));
+        if (m.bodyBones !== skel.tgt.sk.count + 1) throw new Error(m.bodyBones === 1 ? 'a model of one bone: there is nothing to retarget onto it (Add slots can overwrite its animations)' : 'its animations have ' + m.bodyBones + ' entries per frame, this skeleton needs ' + (skel.tgt.sk.count + 1));
+        return { e, aa, m };
+      } catch (err) { if (!why) why = e.name + ' with ' + base(map.target_skeleton) + ': ' + plain(err); }
+    }
+    return { why };
+  }
+  const fresh = (kind, name, aaName, aa, bytes, m) => ({ kind, name, aaName, aa, bytes, first: m, now: m, cur: bytes, undo: [], last: new Map(), saved: null });
+  function updateOver() {
+    const t = openTarget(), o = over.da; overWhy = { da: t.why || '', pack: '' };
+    const same = o && t.m && sameBytes(o.bytes, t.e.bytes) && sameBytes(o.aa, t.aa);
+    if (!same) {
+      // overwrites not downloaded are not thrown away when other files are loaded: they wait, and nothing goes over them
+      if (pending(o)) overWhy.da = o.name + ' as loaded with ' + o.aaName + ' has overwrites not downloaded, and the target is another one now: download it or undo them all first.';
+      else over.da = t.m ? fresh('da', t.e.name, base(map.target_skeleton), t.aa, t.e.bytes, t.m) : null;
+    }
+    if (tgtPack) {
+      if (!over.pack) over.pack = fresh('pack', tgtPack.name, null, null, tgtPack.bytes, A.openPack(tgtPack.bytes));
+      if (!skel.tgt.sk) overWhy.pack = 'Load the target skeleton first.';
+      else if (over.pack.first.bodyBones !== skel.tgt.sk.count + 1) overWhy.pack = tgtPack.name + ' is for a skeleton of ' + (over.pack.first.bodyBones - 1) + ' bones; the target has ' + skel.tgt.sk.count + ': it is another model\'s limit pack.';
+    }
+  }
+  const usedOf = o => (o.kind === 'da' ? A.usedNumbers(o.first) : A.packUsed(o.first));
+  function playsNow() { try { return over.da && window.SM_SCRIPTS ? window.SM_SCRIPTS.playsFor(over.da.aaName) : null; } catch (e) { return null; } }
+  // the number chosen: {o, n} or null
+  function chosen() {
+    const m = /^(da|pack):(\d+)$/.exec($('rt-over-n').value || ''); if (!m || !over[m[1]] || overWhy[m[1]]) return null;
+    return { o: over[m[1]], n: Number(m[2]) };
+  }
+  function trackText(o, n) {
+    if (o.kind === 'da' ? o.first.offset === null : !A.packHasTrack(o.first, n)) return '';
+    const f = A.keptFrames(o.first, n); return ', weapon track ' + (f ? f + ' frames' : 'empty');
+  }
+  // the old animation at the number chosen, as loaded, for the preview: {body, weapon, text} or null
+  function oldAnim() {
+    const c = chosen(); if (!c) return null;
+    try {
+      const recs = c.o.first.records, body = R.decode(recs[c.n]), w = trackText(c.o, c.n) ? recs[c.n + c.o.first.offset] : null;
+      return body ? { body, weapon: w ? R.decode(w) : null, text: c.o.name + ' ' + hx(c.n) + ' as loaded, ' + body.frames.length + ' frames' } : null;
+    } catch (e) { return null; }
+  }
+  function renderOver() {
+    updateOver();
+    const sel = $('rt-over-n'), was = sel.value, plays = playsNow(); sel.innerHTML = '';
+    sel.appendChild(h('option', { value: '' }, '(choose the animation to replace)'));
+    for (const k of ['da', 'pack']) {
+      const o = over[k]; if (!o || overWhy[k]) continue;
+      sel.appendChild(h('optgroup', { label: k === 'da' ? o.name + ': the target\'s animations in use' : o.name + ': the target\'s limit pack' }, usedOf(o).map(n => {
+        const hd = A.headOf(o.first.records[n]), p = k === 'da' && plays ? plays.get(n) || [] : null, l = o.last.get(n);
+        return h('option', { value: k + ':' + n }, hx(n) + ': ' + hd.frames + ' frames, ' + hd.bones + ' bones' + trackText(o, n) + (k === 'pack' ? '; script number ' + hx(0x2c + n) : p ? '; ' + (p.length ? 'played by ' + A.playsText(p, 2) : 'no script plays it') : '') + (l ? ' [replaced by ' + l.label + ']' : ''));
+      })));
+    }
+    if (Array.from(sel.options).some(x => x.value === was)) sel.value = was;
+    const c = chosen(), why = [overWhy.da, overWhy.pack].filter(Boolean);
+    $('rt-over').disabled = $('rt-over-old').disabled = !c;
+    $('rt-over').textContent = c ? 'Put it over ' + hx(c.n) + ' of ' + c.o.name : 'Put it over';
+    $('rt-over-old').textContent = c ? 'Save the old ' + hx(c.n) : 'Save the old one';
+    const box = $('rt-over-list'); box.innerHTML = '';
+    if (why.length) box.appendChild(h('p', { class: 'help' }, why.join(' ')));
+    for (const k of ['da', 'pack']) {
+      const o = over[k]; if (!o || !o.undo.length) continue;
+      box.appendChild(h('div', { class: 'scroll', style: 'max-height:220px' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, o.name), h('th', {}, 'Was'), h('th', {}, 'Now'), h('th', {}, 'Weapon track'))),
+        h('tbody', {}, Array.from(o.last.keys()).sort((a, b) => a - b).map(n => { const l = o.last.get(n); return h('tr', {}, h('td', { class: 'mono' }, hx(n)), h('td', {}, A.headOf(o.first.records[n]).frames + ' frames'), h('td', {}, l.label + ', ' + A.headOf(o.now.records[n]).frames + ' frames'), h('td', {}, l.weapon)); })))));
+      box.appendChild(h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => saveOver(o) }, 'Download ' + o.name + ' (' + o.last.size + ' replaced)'),
+        h('button', { onclick: () => undoOver(o, false) }, 'Undo the last'), h('button', { onclick: () => undoOver(o, true) }, 'Undo all'),
+        h('span', { class: 'help' }, pending(o) ? 'Not downloaded yet.' : 'Downloaded.')));
+    }
+    renderSee();
+  }
+  function renderOverNow() { renderOver(); if (prev && skel.src.sk && skel.tgt.sk) { prev.old = oldAnim(); see(seeOld && !!prev.old); } }
+  $('rt-over-n').onchange = () => { say('rt-over-msg', ''); renderOverNow(); };
+  $('rt-over').onclick = () => {
+    try {
+      const c = chosen(); if (!c) throw new Error('Choose the animation to replace first.');
+      // a body whose weapon track number is past the end of the file (some mods' models): this tab always writes the track
+      if (c.o.kind === 'da' && c.o.first.offset !== null && c.n + c.o.first.offset >= c.o.first.count) throw new Error(c.o.name + ' has no record ' + hx(c.n + c.o.first.offset) + ' for the weapon track of ' + hx(c.n) + ', and an overwrite adds none. Use Send to Add slots and overwrite ' + hx(c.n) + ' there, with the weapon track kept');
+      const { item, out } = exportItem(), { o, n } = c, body = R.encode(out.body), label = 'retargeted ' + item.file + ' ' + hx(item.index);
+      const track = o.kind === 'da' ? o.first.offset !== null : A.packHasTrack(o.first, n);
+      let weapon = track && out.weapon ? R.encode(out.weapon) : null, how = !track ? 'none (it has none)' : out.weapon ? (out.made ? 'made ' + RULE_TEXT[out.made] : 'retargeted') : 'empty (the weapon is hidden)';
+      // the map names no weapon reference, but the target's own xxda has weapon tracks: "Weapon when missing" by those
+      const dm = over.da && !overWhy.da ? over.da.first : null;
+      if (track && !weapon && out.made === 'none' && ruleOf() !== 'empty' && dm && dm.offset !== null) {
+        weapon = R.modelWeapon(ruleOf(), dm.aa, dm.records, body, { feet: map.weapon_feet, hand: map.target_weapon_bone, key: opt.key, weaponIndex: dm.offset });
+        if (weapon) how = 'made ' + RULE_TEXT[ruleOf()];
+      }
+      const a = { number: n, body, weapon, overwrite: true, label }, plays = playsNow();
+      const text = A.replaceText(o.first, Object.assign({}, a, track ? { weaponText: weapon ? 'the new one\'s, ' + how + ' (' + A.headOf(weapon).frames + ' frames)' : null } : { keepWeapon: true }), { plays: plays ? plays.get(n) || [] : null, sourceLook: lookOf(item), pack: o.kind === 'pack' });
+      if (o.kind === 'pack' && !track) text.line = text.line.replace(/ Its weapon track.*$/, '');
+      const r = o.kind === 'da' ? A.build(o.now, [a]) : A.overwritePack(o.now, a);
+      if (r.problems.length) throw new Error(r.problems.join('. '));
+      if (o.kind === 'da' && !sameBytes(r.aa, o.aa)) throw new Error('the skeleton file would change: not done (please report this)');
+      const next = o.kind === 'da' ? A.openModel(r.aa, r.da) : A.openPack(r.bytes), again = o.last.get(n);
+      o.undo.push({ now: o.now, cur: o.cur, last: new Map(o.last) });
+      o.now = next; o.cur = o.kind === 'da' ? r.da : r.bytes; o.last.set(n, { label, weapon: how });
+      renderOver();
+      const warn = (track ? text.warnings : text.warnings.filter(w => !/weapon track/.test(w))).concat(r.notes, out.note && item.weapon ? [out.note] : []);
+      say('rt-over-msg', [text.line + (again ? ' (It was already replaced here by ' + again.label + '; Undo brings that back.)' : '')].concat(warn.map(w => 'Watch: ' + w + (/\.$/.test(w) ? '' : '.')),
+        [o.kind === 'da' ? 'Download ' + o.name + ' below when you are done; ' + o.aaName + ' is unchanged: keep using the one you have. The preview, the map\'s reference pose and the Add slots tab still use the file as loaded: to go on there, load the downloaded one.' : 'Download ' + o.name + ' below when you are done. It is the target\'s own pack: it goes back where it came from, under its name.']), warn.length ? 'warn' : 'ok');
+    } catch (e) { say('rt-over-msg', 'Nothing was replaced: ' + plain(e), 'bad'); }
+  };
+  $('rt-over-old').onclick = () => {
+    const c = chosen(); if (!c) return;
+    const f = A.oldFile(c.o.first, c.n, c.o.name, new Date()); download(f.name, f.bytes);
+    say('rt-over-msg', 'Saved ' + f.name + ': animation ' + hx(c.n) + ' of ' + c.o.name + ' as loaded' + (f.weapon ? ', with its weapon track' : '') + '. ' + (c.o.kind === 'da' ? 'To put it back later: Add slots, load the model, load this file in step 2 and overwrite ' + hx(c.n) + ' with it.' : 'Add slots does not change limit packs: keep ' + c.o.name + ' itself to go back.'), 'ok');
+  };
+  function undoOver(o, all) {
+    const u = all ? o.undo[0] : o.undo[o.undo.length - 1]; if (!u) return;
+    o.now = u.now; o.cur = u.cur; o.last = u.last; o.undo = all ? [] : o.undo.slice(0, -1);
+    say('rt-over-msg', all ? 'Every overwrite was undone: ' + o.name + ' is as loaded.' : 'The last overwrite was undone.' + (o.undo.length ? '' : ' ' + o.name + ' is as loaded.'), 'ok'); renderOver();
+  }
+  function saveOver(o) {
+    download(o.name, o.cur); o.saved = o.cur; renderOver();
+    say('rt-over-msg', 'Downloaded ' + o.name + ' with ' + o.last.size + ' animation' + (o.last.size === 1 ? '' : 's') + ' replaced (' + Array.from(o.last.keys()).sort((a, b) => a - b).map(hx).join(', ') + '). Every other animation is as it was, byte for byte.' + (o.kind === 'da' ? ' ' + o.aaName + ' is unchanged: use the one you have.' : '') + ' Keep the original; test in the game.', 'ok');
+  }
+  window.addEventListener('sm-tab', () => { try { renderOver(); } catch (e) { if (window.console) console.error(e); } });   // the Scripts tab may have an xxab now
+
   /* ================================================================== everything after a change */
   function changed() {
     try {
-      updateModels(); renderFiles(); renderNeeds(); renderProblems(); renderEditor(); renderItems(); renderPacks();
+      updateModels(); renderFiles(); renderNeeds(); renderProblems(); renderFacing(); renderEditor(); renderItems(); renderPacks(); renderOver();
     } catch (e) { say('rt-pick-msg', 'Something went wrong in the page: ' + plain(e), 'bad'); if (window.console) console.error(e); }
     schedulePreview();
   }

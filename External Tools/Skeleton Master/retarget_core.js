@@ -16,6 +16,10 @@
    a turn; its rotation is Ry(y) * Rx(x) * Rz(z); a bone starts where its parent ends and runs along its own Z axis
    for its length; entry 0 of an animation turns the whole model; up is negative Y.
 
+   Facing (anim_retarget's header, find_facing): `facing = source` turns the target's chest and hips references about
+   their own length until they face as the source's do in its reference; without it that part of a pose comes from the
+   two idles, which are rarely turned alike. A map without the line is worked exactly as before.
+
    A weapon track when there is none to retarget (anim_retarget.weapon_when_missing): the map's
    `weapon_when_missing = feet | idle | empty` (default feet) and `weapon_feet = SIDE FRONT LIFT` (default 250 250 30).
    KimeraCS fails showing a party model's body whose weapon track has fewer frames than it; both made tracks have the
@@ -387,6 +391,7 @@
     return /inf/i.test(t) ? (t[0] === '-' ? -Infinity : Infinity) : /nan/i.test(t) ? NaN : Number(t);
   }
   const POSE_COPY_KEYS = ['mirror', 'source_sides', 'keep', 'head', 'weapon_bone', 'weapon_reference'];
+  const FACING_RULES = ['source', 'reference'];
   const WEAPON_RULES = ['feet', 'idle', 'empty'];
   const FEET_DEFAULT = [250.0, 250.0, 30.0];          // weapon_feet: side, front, lift
   const FEET_REST = [0, 0, 1024];                     // the weapon on its side: its X axis upright, its -Z (the blade) to the back
@@ -419,6 +424,10 @@
       else if (k === 'source_feet') m.source_feet = v.replace(/,/g, ' ').split(/\s+/).filter(Boolean).map(x => pyInt(x, where));
       else if (k === 'scale') m.scale = pyFloat(v, where);
       else if (k === 'source_weapon_bone' || k === 'target_weapon_bone') m[k] = pyInt(v, where);
+      else if (k === 'facing') {
+        if (!FACING_RULES.includes(v)) throw new Error(where + ': facing is one of ' + FACING_RULES.join(', ') + ', not "' + v + '"');
+        m[k] = v;
+      }
       else if (k === 'weapon_when_missing') {
         if (!WEAPON_RULES.includes(v)) throw new Error(where + ': weapon_when_missing is one of ' + WEAPON_RULES.join(', ') + ', not "' + v + '"');
         m[k] = v;
@@ -472,6 +481,7 @@
       '# Bones not listed keep their reference pose and follow their parent.', ''];
     for (const k of ['source_skeleton', 'target_skeleton']) if (m[k] !== undefined) L.push(k + ' = ' + nameOk(m[k], k));
     for (const k of ['source_reference', 'target_reference']) if (m[k]) L.push(k + ' = ' + nameOk(m[k].file, k) + ' frame ' + m[k].frame);
+    if (m.facing !== undefined) L.push('facing = ' + m.facing + (m.facing === 'source' ? '          # the chest and hips face as the source\'s do' : ''));
     if (m.source_feet && m.source_feet.length) L.push('source_feet = ' + m.source_feet.join(' '));
     if (m.feet && m.feet.length) L.push('target_feet = ' + m.feet.join(' '));
     if (m.scale !== undefined) L.push('scale = ' + fmtNum(m.scale));
@@ -537,6 +547,141 @@
     return { key: o.key === undefined || o.key === null ? null : o.key, style: o.style || 'pose', follow: o.follow === undefined ? true : !!o.follow, files: o.files || mapping.resolver };
   }
 
+  /* ------------------------------------------------------------------ facing (anim_retarget.find_facing and its helpers;
+     read that for the why). World here is poseRaw's: [[turn, end point]] per bone. */
+  const FACING_LIMBS = { chest: 'arms', hips: 'legs' };
+  const NO_FACE = { parts: [], missing: [], refs: {}, turned: {}, way: {} };
+  const dist3 = (u, v) => Math.sqrt(s3((u[0] - v[0]) * (u[0] - v[0]), (u[1] - v[1]) * (u[1] - v[1]), (u[2] - v[2]) * (u[2] - v[2])));
+  function depthOf(sk, b) { let n = 0; while (b >= 0) { b = sk[b][0]; n++; } return n; }
+  function chainOf(sk, kids, b) {
+    const reach = x => { let r = 0.0; kids[x].forEach((c, i) => { const v = reach(c); if (i === 0 || v > r) r = v; }); return Math.abs(sk[x][1]) + r; };
+    const out = [b];
+    while (kids[b].length) {
+      let best = null;
+      for (const c of kids[b]) { const r = reach(c); if (best === null || r > best[0]) best = [r, c]; }
+      b = best[1]; out.push(b);
+    }
+    return out;
+  }
+  function findLimbs(sk, world, used, feet) {
+    const n = sk.length, kids = { '-1': [] }, found = []; for (let b = 0; b < n; b++) kids[b] = [];
+    for (let b = 0; b < n; b++) kids[sk[b][0]].push(b);
+    const lowest = c => { let v = null; for (const q of c) if (v === null || world[q][1][1] > v) v = world[q][1][1]; return v; };
+    const has = (c, set) => c.some(q => set.includes(q));
+    for (let p = -1; p < n; p++) for (let x = 0; x < kids[p].length; x++) for (let y = x + 1; y < kids[p].length; y++) {
+      const a = chainOf(sk, kids, kids[p][x]), b = chainOf(sk, kids, kids[p][y]), k = Math.min(a.length, b.length);
+      if (k < 3) continue;
+      const la = a.slice(0, k).map(q => Math.abs(sk[q][1])), lb = b.slice(0, k).map(q => Math.abs(sk[q][1]));
+      if (psum(la.map((u, i) => Math.abs(u - lb[i]))) > 0.15 * psum(la.concat(lb)) || [0, 1, 2].some(i => Math.abs(la[i] - lb[i]) > 0.2 * Math.max(la[i], lb[i]))) continue;
+      const half = 0.5 * Math.max(...la); let i = 0;
+      while (i + 2 < k && la[i + 1] < half) i++;
+      const ja = world[a[i]][1], jb = world[b[i]][1], gap = dist3(ja, jb);
+      if (gap < 1.0) continue;
+      found.push({ a, b, ja, jb, gap, low: Math.min(lowest(a), lowest(b)), depth: depthOf(sk, p), used: has(a, used) && has(b, used) });
+    }
+    const out = {}, footed = found.filter(f => has(f.a, feet) && has(f.b, feet)); let legs = null, arms = null;
+    for (const f of footed.length ? footed : found) if (legs === null || f.low > legs.low || (f.low === legs.low && f.gap > legs.gap)) legs = f;
+    if (legs === null) return out;
+    if (legs.used) out.legs = legs;
+    const taken = legs.a.concat(legs.b);
+    for (const f of found) {
+      if (!f.used || has(f.a.concat(f.b), taken)) continue;
+      if (arms === null || f.depth < arms.depth || (f.depth === arms.depth && f.gap > arms.gap)) arms = f;
+    }
+    if (arms !== null) out.arms = arms;
+    return out;
+  }
+  function findTrunk(sk, world, rootPos, limbs, used) {
+    const limb = [], out = {}, all = sk.map((_, b) => b); for (const k in limbs) limb.push(...limbs[k].a, ...limbs[k].b);
+    const start = b => (sk[b][0] < 0 ? rootPos : world[sk[b][0]][1]), mid = (u, v) => [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2];
+    const nearest = (cands, point, target) => { let best = null; for (const b of cands) { const d = dist3(point(b), target); if (best === null || d < best[0]) best = [d, b]; } return best === null ? null : best[1]; };
+    let chest = null;
+    if (limbs.arms) {
+      let c = all.filter(b => !limb.includes(b) && depthOf(sk, b) <= 2 && Math.abs(sk[b][1]) > 1e-6);
+      if (limbs.legs && sk[limbs.legs.a[0]][0] >= 0) c = c.filter(b => b !== sk[limbs.legs.a[0]][0]);
+      const up = mid(limbs.arms.ja, limbs.arms.jb), dn = limbs.legs ? mid(limbs.legs.ja, limbs.legs.jb) : rootPos, high = c.filter(b => dist3(world[b][1], up) < dist3(world[b][1], dn));
+      if (high.length) c = high;                       // not a coat tail or a skirt
+      let top = 0.0; for (const b of c) top = Math.max(top, Math.abs(sk[b][1]));
+      c = c.filter(b => Math.abs(sk[b][1]) >= 0.5 * top);
+      chest = nearest(c, b => world[b][1], up);
+      if (chest !== null) out.chest = chest;
+    }
+    if (limbs.legs) {
+      let p = sk[limbs.legs.a[0]][0];
+      if (p < 0) {
+        const c = all.filter(b => sk[b][0] < 0 && !limb.includes(b) && b !== chest && Math.abs(sk[b][1]) > 1e-6), u = c.filter(b => used.includes(b));
+        p = nearest(u.length ? u : c, b => mid(start(b), world[b][1]), mid(limbs.legs.ja, limbs.legs.jb));
+      }
+      if (p !== null && p !== chest) out.hips = p;
+    }
+    if (chest !== null) {
+      const along = app(world[chest][0], [0, 0, -1]); let best = null;
+      for (const b of all) {
+        if (sk[b][0] !== chest || limb.includes(b)) continue;
+        const v = app(world[b][0], [0, 0, -1]), d = s3(v[0] * along[0], v[1] * along[1], v[2] * along[2]);
+        if (best === null || d > best[0]) best = [d, b];
+      }
+      if (best !== null) out.head = best[1];
+    }
+    return out;
+  }
+  function sideAxis(M, line) {
+    const v = norm(app(tr(M), line)), flat = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
+    if (flat < 0.5) return null;
+    const x = v[0] / flat, y = v[1] / flat;
+    if (Math.abs(Math.abs(x) - Math.abs(y)) < 0.245) return null;
+    return Math.abs(x) > Math.abs(y) ? [x > 0 ? 1.0 : -1.0, 0.0, 0.0] : [0.0, y > 0 ? 1.0 : -1.0, 0.0];
+  }
+  function findFacing(mapping, ss, ts, tref, swRef, twRef) {
+    const pairs = mapping.pairs, tused = Object.keys(pairs).map(Number), sused = tused.map(t => pairs[t][0]);
+    const sl = findLimbs(ss, swRef, sused, mapping.source_feet || []), tl = findLimbs(ts, twRef, tused, mapping.feet || []);
+    const trunk = findTrunk(ts, twRef, tref[0].map(Number), tl, tused), parts = [], missing = [], refs = {}, given = {}, way = {};
+    for (const part of ['chest', 'hips']) {
+      const limb = FACING_LIMBS[part], t = tl[limb], s = sl[limb], j = trunk[part];
+      if (!t || !s) { missing.push([part, 'no two paired ' + limb + ' found on the ' + (!t ? 'target' : 'source')]); continue; }
+      if (j === undefined) { missing.push([part, 'no ' + part + ' bone found on the target']); continue; }
+      if (pairs[j] === undefined) { missing.push([part, 'target bone ' + j + ' has no pair']); continue; }
+      const count = (a, b) => a.filter(q => pairs[q] !== undefined && b.includes(pairs[q][0])).length;
+      const same = count(t.a, s.a) + count(t.b, s.b), crossed = count(t.a, s.b) + count(t.b, s.a);
+      if (same === crossed) { missing.push([part, 'the pairs do not say which of the ' + limb + ' is which']); continue; }
+      const less = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], tline = less(t.ja, t.jb), sline = same > crossed ? less(s.ja, s.jb) : less(s.jb, s.ja);
+      const todo = [j];
+      if (part === 'chest') for (let b = ts[j][0]; b >= 0; b = ts[b][0]) if (b !== trunk.hips && pairs[b] !== undefined) todo.push(b);
+      for (const b of todo) {
+        const [i, how] = pairs[b], at = sideAxis(twRef[b][0], tline), as = sideAxis(swRef[i][0], sline);
+        if (at === null || as === null) { missing.push([part, 'the side of ' + (at === null ? 'target bone ' + b : 'source bone ' + i) + ' cannot be told from its joints']); continue; }
+        const C = mul(tr(swRef[i][0]), twRef[b][0]), d = app(C, [0, 0, -1]), w = d[2] > 0 ? -1.0 : 1.0;
+        const v = app(mul(align(d, [0.0, 0.0, -w]), C), at), turn = atan2(v[0] * as[1] - v[1] * as[0], v[0] * as[0] + v[1] * as[1]);
+        refs[b] = mul(twRef[b][0], rot('z', w * turn)); given[b] = mul(refs[b], tr(twRef[b][0])); way[b] = w;
+        parts.push({ part, target: b, source: i, how, degrees: 0.0 - turn * (180 / Math.PI), tipped: w < 0 && how === 'aim', spine: b !== j });
+      }
+    }
+    const turned = {}, top = {};
+    for (const part of ['chest', 'hips']) {
+      const t = tl[FACING_LIMBS[part]];
+      if (t && given[trunk[part]] !== undefined) { top[t.a[0]] = given[trunk[part]]; top[t.b[0]] = given[trunk[part]]; }
+    }
+    for (let j = 0; j < ts.length; j++) {
+      if (given[j] !== undefined) { turned[j] = given[j]; continue; }
+      let D = turned[ts[j][0]];
+      if (pairs[j] !== undefined) {
+        if (pairs[j][1] === 'aim' || pairs[j][1] === 'reach' || j === trunk.head || j === trunk.hips || j === trunk.chest) continue;
+        if (top[j] !== undefined) D = top[j];
+        if (D !== undefined) refs[j] = mul(D, twRef[j][0]);
+      }
+      if (D !== undefined) turned[j] = D;
+    }
+    return { parts, missing, refs, turned, way };
+  }
+  function facingOf(mapping, files) {
+    const ss = loadSkel(files, mapping.source_skeleton, 'source_skeleton'), ts = loadSkel(files, mapping.target_skeleton, 'target_skeleton');
+    const sref = refFrame(files, mapping.source_reference, 'source_reference'), tref = refFrame(files, mapping.target_reference, 'target_reference');
+    return findFacing(mapping, ss, ts, tref, poseRaw(ss, sref)[1], poseRaw(ts, tref)[1]);
+  }
+  /* facingReport(mapping, options) -> {parts: [{part: 'chest' | 'hips', target, source, how, degrees, tipped, spine}], missing:
+     [[part, why]]}: how far each comes out turned from the source's facing, in every frame, without `facing = source` */
+  function facingReport(mapping, options) { const f = facingOf(mapping, opts(mapping, options).files); return { parts: f.parts, missing: f.missing }; }
+
   function retargetRaw(mapping, sourceRecord, o) {
     const src = decodeRaw(sourceRecord);
     if (src === null) throw new Error('the source animation is a placeholder');
@@ -550,6 +695,7 @@
     const maxOf = (arr, f) => { let b; arr.forEach((x, i) => { const v = f(x); if (i === 0 || v > b) b = v; }); return b; };
     const refLowS = sfeet.length ? maxOf(sfeet, b => swRef[b][1][1]) : 0.0;
     const refLowT = feet.length ? maxOf(feet, b => twRef[b][1][1]) : 0.0;
+    const face = mapping.facing === 'source' ? findFacing(mapping, ss, ts, tref, swRef, twRef) : NO_FACE;
     const tip = {}, speed = {}, last = src.frames.length - 1;
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
     for (let fno = 0; fno < src.frames.length; fno++) {
@@ -565,8 +711,8 @@
         let W, L;
         if (pairs[j] !== undefined) {
           const [i, how] = pairs[j];
-          W = mul(mul(sw[i][0], tr(swRef[i][0])), twRef[j][0]);
-          if (o.style === 'pose' && how === 'aim') W = mul(align(app(W, Z), app(sw[i][0], Z)), W);
+          W = mul(mul(sw[i][0], tr(swRef[i][0])), face.refs[j] || twRef[j][0]);
+          if (o.style === 'pose' && how === 'aim') W = mul(align(app(W, Z), app(sw[i][0], face.way[j] < 0 ? [0, 0, 1] : Z)), W);
           else if (o.style === 'pose' && how === 'reach') W = mul(align(app(W, Z), sub(sw[i][1], pos)), W);
           L = mul(tr(Rp), W);
         } else {
@@ -574,7 +720,7 @@
           if (loose[j] !== undefined && Math.abs(length) > 1e-6) {
             const par = loose[j];
             if (par.hang > 0) {
-              const held = app(W, [0, 0, length]), free = app(mul(TR0, mul(tr(tR0), twRef[j][0])), [0, 0, length]);
+              const held = app(W, [0, 0, length]), free = app(mul(TR0, mul(tr(tR0), face.turned[j] ? mul(face.turned[j], twRef[j][0]) : twRef[j][0])), [0, 0, length]);
               const mix = [0, 1, 2].map(k => held[k] * (1 - par.hang) + free[k] * par.hang);
               if (s3(mix[0] * mix[0], mix[1] * mix[1], mix[2] * mix[2]) > 1e-6) W = mul(align(held, mix), W);
             }
@@ -632,8 +778,9 @@
     const wref = refFrame(R, mapping.target_weapon_reference, 'target_weapon_reference');
     const tref = refFrame(R, mapping.target_reference, 'target_reference');
     const [, twRef] = poseRaw(ts, tref);
-    const RsRef = fromAngles(sref[1][0], sref[1][1], sref[1][2]), RtRef = fromAngles(wref[1][0], wref[1][1], wref[1][2]);
-    const grip = app(tr(RtRef), [0, 1, 2].map(k => wref[0][k] - twRef[hand][1][k]));
+    const RsRef = fromAngles(sref[1][0], sref[1][1], sref[1][2]), RtRef0 = fromAngles(wref[1][0], wref[1][1], wref[1][2]);
+    const turned = mapping.facing === 'source' ? facingOf(mapping, R).turned[hand] : undefined, RtRef = turned ? mul(turned, RtRef0) : RtRef0;
+    const grip = app(tr(RtRef0), [0, 1, 2].map(k => wref[0][k] - twRef[hand][1][k]));
     const out = []; let prev = null; const n = Math.min(src.frames.length, targetBody.frames.length);
     for (let f = 0; f < n; f++) {
       const [, tw] = poseRaw(ts, targetBody.frames[f]);
@@ -812,6 +959,7 @@
     reach: '"reach": the target bone is swung to point from the model\'s origin toward where the source bone ENDS. For a bone that only places a shoulder or a hip, when the two skeletons hang their arms from different places.',
     unmapped: 'Bones not listed keep the angles they have in the target\'s reference pose and are carried rigidly by their parent (capes, hair), unless a "loose" line frees them.',
     reference: 'Reference poses (source_reference, target_reference): one frame of each model in which both stand the SAME way (usually frame 0 of each one\'s idle). Every movement is measured from these, so choose two that mean the same pose; the target\'s reference also supplies the angles of every unmapped bone and the scale (the ratio of the two root heights).',
+    facing: 'Facing: which way the chest and hips are turned. Two idles are rarely turned alike, and aim and follow cannot see it (nor can the stick view). "as the source" (new maps) sets both right; "as the reference poses leave it" is how maps without the line are worked.',
     feet: 'Feet (source_feet, target_feet): the foot and toe bones of each skeleton. Each frame the target is moved up or down so its lowest foot is as high above its reference as the source\'s lowest foot is above the source\'s reference. Leave both empty to keep the scaled root height only (feet may float or sink).',
     scale: 'scale: the factor on the model\'s position (root movement). Left out, it is the target\'s root height over the source\'s in the reference poses.',
     weapon: 'Weapon (source_weapon_reference, target_weapon_reference, target_weapon_bone): the weapon track of each body animation (a party model keeps it 34 further on, hex; a model of 16 bodies + 16 weapon tracks, an enemy with a weapon such as the final-duel Sephiroth mu, 16 further on; each reference is the idle\'s track, frame 0). The target\'s weapon turns as the source\'s turns, starting from how the target holds its own weapon in its reference (its weapon track of the idle, frame 0), and stays gripped at the end of target_weapon_bone (the hand). When there is no weapon track to retarget (the source has none, or there is no target_weapon_bone), "weapon when missing" makes one.',
@@ -831,10 +979,10 @@
     // map
     parseMap, writeMap, LOOSE_DEFAULTS,
     // retarget
-    retarget, retargetWeapon, retargetPack,
+    retarget, retargetWeapon, retargetPack, facingReport, FACING_RULES,
     // a weapon track when there is none to retarget
     fallbackWeapon, targetHasWeapons, modelWeapon, idleWeaponIndex, feetProblem, WEAPON_RULES, FEET_DEFAULT, FEET_LIMIT,
-    HELP, _internal: { PYMATH, poseRaw, retargetRaw, retargetWeaponRaw, toPublic, toRaw, weaponHand, feetHeading, weaponAtFeetRaw, weaponInHandRaw, weaponWhenMissingRaw, targetWeaponReference, fallbackWeaponRaw }
+    HELP, _internal: { PYMATH, mul, tr, app, norm, cross, swing, align, U, poseRaw, retargetRaw, retargetWeaponRaw, toPublic, toRaw, weaponHand, feetHeading, weaponAtFeetRaw, weaponInHandRaw, weaponWhenMissingRaw, targetWeaponReference, fallbackWeaponRaw }
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SKELETON_MASTER_RETARGET = api;
 })(typeof self !== 'undefined' ? self : this);

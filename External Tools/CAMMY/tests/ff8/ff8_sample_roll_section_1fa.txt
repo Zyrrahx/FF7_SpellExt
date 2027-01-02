@@ -1,0 +1,12 @@
+; CAMMY sample: an FF8 camera with the arena's [roll] section (stage 0), CRLF-free, one held key.
+camera = 1fa
+engine = ff8
+select = 0.0
+
+[anim 0 variant 0]
+key 30  eye camera 0 0 0   target focus 0 0 0
+
+[roll]
+at 0 roll 0
+at 10 roll 1024 over 20 ease
+at 40 roll 0 over 10

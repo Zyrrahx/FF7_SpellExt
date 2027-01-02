@@ -139,6 +139,8 @@
   /* ------------------------------------------------------------------ the map being edited */
 
   function emptyMap() { return { pairs: {}, feet: [], source_feet: [], loose: {}, looseGroups: [], colliders: [] }; }
+  // a map started in the page has the chest and hips face as the source's do; a map file that does not say so is left as it is
+  function newMap() { return Object.assign(emptyMap(), { facing: 'source' }); }
   function setPair(m, target, source, how) { m.pairs[target] = [source, how === 'follow' ? 'offset' : (how || 'offset')]; }
   function removePair(m, target) { delete m.pairs[target]; }
   const howName = how => (how === 'aim' || how === 'reach') ? how : 'follow';
@@ -214,6 +216,20 @@
     return { problems, warnings };
   }
 
+  /* the facing of chest and hips in plain words. report: retarget_core facingReport's; -> {kind: 'warn' | 'ok' | '', lines, fix: a
+     button to correct it is wanted}. A few degrees (5) are not worth a word. */
+  const FACING_SMALL = 5;
+  function facingText(m, report) {
+    const on = m.facing === 'source', name = p => 'the ' + (p.spine ? 'spine' : p.part) + ' (target bone ' + p.target + ')', lines = [];
+    const off = report.parts.filter(p => p.tipped || Math.abs(p.degrees) >= FACING_SMALL);
+    const say = p => name(p) + (p.part === 'hips' ? ' come' : ' comes') + ' out' + (p.tipped ? ' upside down' : '') + (Math.abs(p.degrees) >= FACING_SMALL ? (p.tipped ? ' and' : '') + ' turned ' + Math.round(Math.abs(p.degrees)) + ' degrees to the side' : '');
+    const list = off.map(say).join(', ');
+    if (off.length && !on) lines.push('With this map ' + list + ', compared with the source, in every frame: the two reference poses are not turned alike. The stick view cannot show it.', 'The button sets it right. Leave it only if the target is meant to keep its own stance.');
+    if (off.length && on) lines.push('Facing corrected. Without it: ' + list + '.');
+    if (on && Object.keys(m.pairs).length > 4) for (const [part, why] of report.missing) lines.push('The facing of the ' + part + ' is not corrected: ' + why + '.');
+    return { kind: !lines.length ? '' : on && !report.missing.length ? 'ok' : 'warn', lines, fix: !on && off.length > 0 };
+  }
+
   /* names for what is downloaded */
   function stem(n) { return safeName(n).replace(/\.[^.]*$/, ''); }
   function outName(sourceFile, index, targetSkeleton, weapon) {
@@ -222,7 +238,7 @@
   function mapFileName(m) { return (m.source_skeleton ? stem(m.source_skeleton) : 'source') + '_to_' + (m.target_skeleton ? stem(m.target_skeleton) : 'target') + '.map'; }
 
   const api = { hex2, baseName, safeName, keyOf, refFile, refIndex, refSpec, keepName, makePool, mapNames, missingNames,
-    animRecords, zipRefusal, recordHead, skeletonCheck, itemBytes, weaponRefIndex, emptyMap, setPair, removePair, howName,
-    parseBones, formatBones, toggleIn, syncLoose, checkMap, outName, mapFileName };
+    animRecords, zipRefusal, recordHead, skeletonCheck, itemBytes, weaponRefIndex, emptyMap, newMap, setPair, removePair, howName,
+    parseBones, formatBones, toggleIn, syncLoose, checkMap, facingText, outName, mapFileName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.SKELETON_MASTER_UI = api;
 })(typeof self !== 'undefined' ? self : this);

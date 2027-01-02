@@ -1,0 +1,12 @@
+; CAMMY sample: zoom = none (H is read and not played), a world-fixed eye, #hhhh references, hex and + numbers.
+camera = 1f7
+engine = ff8
+select = 3.5
+zoom = none
+
+[anim 3 variant 5]
+H 400 > 300
+key 0x14  eye #00f1 +100 -0x640 1500   target #a0 0 -300 0
+key 1     eye world 100 -1600 1500     target #fb 0 -300 0
+[anim 1 variant 1]
+key 5     eye world 0 0 0   target world 0 0 0

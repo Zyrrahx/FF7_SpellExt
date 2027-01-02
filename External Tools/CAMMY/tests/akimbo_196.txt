@@ -1,4 +1,4 @@
-; Camera 196 (new): Yuria's Akimbo limit (4-1). Version 1.
+; Camera 196 (new): A new character's Akimbo limit (4-1). Version 1.
 ; Her whole body from the front as she turns to the enemy and raises her pistol; down and in toward her hip as
 ; her other hand goes for the second pistol; up and back as it comes round beside the first, to hold her in the
 ; two-handed stance; then back to the battle's own view.

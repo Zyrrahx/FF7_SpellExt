@@ -1,5 +1,5 @@
-; Camera 194 (new): Yuria's grenade limit. Version 2.
-; On Yuria until the grenade leaves her hand; then out wide, her near and the enemies beyond, for the flight,
+; Camera 194 (new): A new character's grenade limit. Version 2.
+; On the character until the grenade leaves her hand; then out wide, her near and the enemies beyond, for the flight,
 ; the explosion and the hits; back to the battle's own view as she draws her pistol.
 ; The camera starts with her animation (frame 0 = she starts to holster):
 ;   0-14 holsters   17 the grenade is in her hand   17-28 brings it up   28-40 pulls the pin   58-66 winds up
