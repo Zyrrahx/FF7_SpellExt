@@ -279,6 +279,7 @@ static void sv_all_lines(int status)
     sv_lines = 0;
     sv_say("Healing", s->healing_hurts ? "hurts: what gives HP or MP takes it" : "normal", s->healing_hurts ? 7 : 0);
     sv_say("Revive", s->revive_kills ? "kills, and so does a full recovery" : "normal", s->revive_kills ? 7 : 0);
+    sv_say("Drain", s->drain_reverse ? "reversed: whoever drains pays" : "normal", s->drain_reverse ? 7 : 0);
     if (s->healing_hurts) {
         wsprintfA(text, "takes HP, at %d%% of its speed", s->regen_rate);
         sv_say("Regen", s->regen_rate ? text : "gives and takes nothing", 7);

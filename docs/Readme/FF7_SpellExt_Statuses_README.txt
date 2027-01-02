@@ -80,6 +80,13 @@ revive          normal (the default) or ko. ko: what would revive, and a full
                 death. Not somebody who is Peerless or petrified. It counts
                 what the attack does, not its name: a mod's cure that also
                 revives kills too (New Threat's FullCure).
+drain           normal (the default) or reverse. reverse: a drain goes the other way.
+                Who has the status GAINS what the drain would take, shown as
+                healing, and whoever drains LOSES what they would gain, and
+                can be KO'd by it. HP and MP drains, by the party and by
+                enemies. In New Threat a drain gives a quarter of its damage,
+                so the one who drains loses a quarter. HP Absorb and MP Absorb
+                on other attacks stay as they are.
 immune          Statuses of the game that do not land on somebody who has this
                 one, by name, as in the spell file. When it lands, those he
                 already has go. An attack that ignores immunities ignores this

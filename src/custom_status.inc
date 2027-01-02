@@ -9,6 +9,8 @@
      005da759  before 005db593: what revives, and a full recovery, becomes the game's own "death by element": it kills through any immunity
                after it: what still restores takes instead, HP or MP, held to the limit of healing (cs_turns, party_limits.inc)
      005da4b8  before 005df0f0: the same for what is given at the end of a hit (HP and MP Absorb, drains, battle_mp)
+     005df450  in 005df3ed, FUN_005df30b(user, target, amount, 1 MP | 2 HP): only for drain = reverse (cs_drain_hook); New Threat, whose drains
+               give a quarter, has the call at 005df453
      007c2998  the table entry 00434149 (Regen and the drain of Dual come or go): Regen's part of the drift counts down
      005d9e12  hit_target_hook, around the hit: a landed hit puts a status on or takes it off; KO ends it
      005b9f29  after 005ba335: the body's colour, at the game's own refresh
@@ -30,6 +32,9 @@
 #define CS_FN_CHANGE            0x005df0f0u
 #define CS_SITE_COLOUR          0x005b9f29u /* e8 07 04 00 00, in 005b9ec2 */
 #define CS_FN_COLOUR            0x005ba335u
+#define CS_SITE_DRAIN           0x005df450u /* e8 b6 fe ff ff */
+#define CS_SITE_DRAIN_NT        0x005df453u /* e8 b3 fe ff ff */
+#define CS_FN_DRAIN             0x005df30bu
 #define CS_ENTRY_DRIFT          0x007c2998u /* 49 41 43 00: entry 6 of 007c2980 */
 #define CS_FN_DRIFT             0x00434149u
 #define CS_FN_EVENT             0x005da562u /* (result, amount, flags, effect, sound): the number shown; ffff is "Miss" */
@@ -60,18 +65,19 @@ static struct custom_status {
     DWORD bit;                  /* the mask, 0: not given yet */
     BYTE tint, rgb[3], pulse;
     short strength;             /* of 1000 (hex) */
-    BYTE healing_hurts, revive_kills, enemy_rule;   /* enemy_rule: an enemy immune to death is immune */
+    BYTE healing_hurts, revive_kills, drain_reverse, enemy_rule;   /* enemy_rule: an enemy immune to death is immune */
     int regen_rate;             /* percent */
     DWORD immune, blocked;
     BYTE label[CS_LABEL_MOST + 1];                  /* its name in the battle window, the game's text; ff first: none */
 } custom_statuses[CS_MOST];
 static struct cs_source { BYTE status, way, cures; BYTE chance; WORD id; } cs_sources[CS_SOURCES_MOST];
 static int cs_count, cs_source_count, cs_lines;
-static DWORD cs_all, cs_healing, cs_reviving;       /* the masks of all, of those with healing = damage, with revive = ko */
+static DWORD cs_all, cs_healing, cs_reviving, cs_draining;     /* the masks of all, of those with healing = damage, with revive = ko, with drain = reverse */
 
-static LONG cs_live, cs_tint_live;
+static LONG cs_live, cs_tint_live, cs_drain_live;
 static DWORD cs_rule_next = CS_FN_RULE, cs_element_next = CS_FN_ELEMENT;
 static int cs_turned_target = -1;                   /* the running hit's target, when its healing was turned */
+static int cs_drained_target = -1;                  /* the running hit's target, when its drain goes the other way */
 /* A limit of the limits file, by its character and its place among the twelve: the custom ones of `status` and of `status2`. Not in cs_sources: a
    limit has no number of its own, its table entry is lent to whoever sits in a seat (limit_entry_owner). */
 static struct cs_limit { DWORD bits[2]; BYTE mode[2], chance, names[2]; } cs_limits[ROSTER_MAX][12];      /* names: as the limits file has them, by their place in cs_limit_names */
@@ -181,7 +187,7 @@ static void cs_new_battle(void)
     }
     for (i = 0; i < 11; i++)
         cs_types[i] = 0;
-    cs_turned_target = -1;
+    cs_turned_target = cs_drained_target = -1;
     csg_battle_line();
 }
 
@@ -239,6 +245,7 @@ static void __cdecl cs_element_hook(void)
 {
     int *a = current_action(), target = a[0x82];
     BOOL here = cs_actor(target) && (CS_FLAGS(target) & cs_all) && !(a[0x86] & 1) && !(a[0x8a] & CS_DEATH) && !cs_bounces(a, target);
+    BOOL drains = here && cs_drain_live && (CS_FLAGS(target) & cs_draining) && !(a[0x1b] & 0x10) && !(a[0x88] & 1) && a[0x3d] != target;
 
     if (here && (CS_FLAGS(target) & cs_reviving) && !(a[0x8c] & 0x20) && ((a[0x21] & CS_DEATH) || (a[0x8c] & 0x80))) {
         if (a[0x8a] & (CS_PEERLESS | CS_PETRIFY)) {
@@ -253,10 +260,33 @@ static void __cdecl cs_element_hook(void)
     csg_element_note(a);
     ((void (__cdecl *)(void))cs_element_next)();
     a = current_action();
+    /* drain = reverse: the hit restores the target. The game itself then takes what it gave from the user (005df30b), at the end of the pass. */
+    if (drains && !(a[0x86] & 1) && !(a[0x8c] & 0x81)) {
+        a[0x88] |= 1;
+        cs_drained_target = target;
+        return;
+    }
     if (here && (CS_FLAGS(target) & cs_healing) && (a[0x88] & 1) && !(a[0x86] & 1)) {
         a[0x88] &= ~1;
         cs_turned_target = target;
     }
+}
+
+/* A drain of HP and MP at once (3): the game turns the amount's sign twice when the hit restores, and would take the MP but give the HP. Each by
+   itself is right. */
+static void __cdecl cs_drain_hook(int user, int target, int amount, DWORD what)
+{
+    void (__cdecl *next)(int, int, int, DWORD) = (void (__cdecl *)(int, int, int, DWORD))CS_FN_DRAIN;
+
+    if (cs_drained_target >= 0 && cs_drained_target == target) {
+        if (cs_actor(user) && (CS_STATUS(user) & CS_DEATH))
+            return;                     /* killed by an earlier hit of it: the dead pay nothing (and the game would keep it for when he is raised) */
+        if ((what & 3) == 3) {
+            next(user, target, amount, 1);
+            what = 2;
+        }
+    }
+    next(user, target, amount, what);
 }
 
 /* 005df0f0 fills the limit gauge of a member an enemy hurts, through [81]: here still the pointer of the last hit's target, ffffffff for an enemy. */
@@ -267,12 +297,16 @@ static void __cdecl cs_pending_hook(void)
 
     if (turned) {
         a[0x88] &= ~1;                  /* it stays so: the number is shown as damage */
-        if (target < 3)
-            a[0x81] = (int)(PL_BATTLE_DATA + (DWORD)target * PL_BATTLE_DATA_SIZE);
     }
+    /* A member who drained a zombie takes damage here too, and so does one whose Reflect threw an enemy's drain back at it. */
+    if ((turned || (cs_drain_live && cs_draining)) && target >= 0 && target < 3)
+        a[0x81] = (int)(PL_BATTLE_DATA + (DWORD)target * PL_BATTLE_DATA_SIZE);
     ((void (__cdecl *)(void))CS_FN_CHANGE)();
-    if (turned)
-        a[0x81] = kept;
+    a[0x81] = kept;
+    if (cs_drain_live && cs_draining && cs_actor(target) && (CS_STATUS(target) & CS_DEATH)) {
+        *(int *)(BAT(A5, 0x009a8b3cu) + (DWORD)target * 0x44) = 0;     /* what he still owes, HP and MP: the game skips the dead and would take it later */
+        *(int *)(BAT(A5, 0x009a8b40u) + (DWORD)target * 0x44) = 0;
+    }
     if (cs_actor(target) && (CS_FLAGS(target) & cs_all) && (CS_STATUS(target) & CS_DEATH))
         cs_put(target, 0);
 }
@@ -456,7 +490,7 @@ static void cs_names_install(void)
 /* ---- Around the hit (hit_target_hook) ---- */
 static int cs_before_hit(void)
 {
-    cs_turned_target = cs_limit_roll = cs_limit_landed = -1;
+    cs_turned_target = cs_drained_target = cs_limit_roll = cs_limit_landed = -1;
     csg_before_hit();
     cs_settle();
     return *(const int *)ADDR_RESULT_COUNT;
@@ -748,6 +782,8 @@ static const char *cs_key(int status, char *key, char *key_end, char *value, cha
         return cs_choice(value, stop, "normal", "damage", &s->healing_hurts);
     if (word_is(key, key_end, "revive"))
         return cs_choice(value, stop, "normal", "ko", &s->revive_kills);
+    if (word_is(key, key_end, "drain"))
+        return cs_choice(value, stop, "normal", "reverse", &s->drain_reverse);
     if (word_is(key, key_end, "enemies"))
         return cs_choice(value, stop, "all", "not_immune_to_death", &s->enemy_rule);
     if (word_is(key, key_end, "regen_rate")) {
@@ -788,11 +824,12 @@ static void cs_masks(void)
         n++;
     }
     cs_count = n;
-    cs_all = cs_healing = cs_reviving = 0;
+    cs_all = cs_healing = cs_reviving = cs_draining = 0;
     for (i = 0; i < n; i++) {
         cs_all |= custom_statuses[i].bit;
         cs_healing |= custom_statuses[i].healing_hurts ? custom_statuses[i].bit : 0;
         cs_reviving |= custom_statuses[i].revive_kills ? custom_statuses[i].bit : 0;
+        cs_draining |= custom_statuses[i].drain_reverse ? custom_statuses[i].bit : 0;
     }
 }
 
@@ -957,7 +994,7 @@ static void load_statuses_file(void)
     int line_number = 0, problems = 0, in = -1, i;
 
     cs_count = cs_source_count = cs_lines = 0;
-    cs_all = cs_healing = cs_reviving = 0;
+    cs_all = cs_healing = cs_reviving = cs_draining = 0;
     text = read_whole_file(CS_FILE_NAME, &size);
     cs_file_there = text != NULL;
     if (!text) {
@@ -1011,7 +1048,7 @@ static void load_statuses_file(void)
                 continue;
             }
             s->bit = s->immune = s->blocked = 0;
-            s->tint = s->pulse = s->healing_hurts = s->revive_kills = 0;
+            s->tint = s->pulse = s->healing_hurts = s->revive_kills = s->drain_reverse = 0;
             s->enemy_rule = 1;
             s->strength = 0x800;
             s->regen_rate = 100;
@@ -1091,6 +1128,10 @@ static void cs_install(void)
             return;                     /* cs_live stays 0: every hook calls the game's routine and nothing else */
         }
         cs_live = 1;
+        at = command_call_goes_to(CS_SITE_DRAIN_NT, (const void *)CS_FN_DRAIN) ? CS_SITE_DRAIN_NT : CS_SITE_DRAIN;
+        cs_drain_live = command_call_goes_to(at, (const void *)CS_FN_DRAIN) && patch_call(at, CS_FN_DRAIN, cs_drain_hook);
+        if (!cs_drain_live)
+            log_line("custom status: drain = reverse does nothing (the call at %08x is not the game's); the rest works", CS_SITE_DRAIN);
         cs_tint_live = patch_call(CS_SITE_COLOUR, CS_FN_COLOUR, cs_colour_hook);
         if (!cs_tint_live)
             log_line("custom status: the bodies are not coloured (the call at %08x is not the game's); the rest works", CS_SITE_COLOUR);
@@ -1105,8 +1146,8 @@ static void cs_install(void)
 
         while (!(s->bit >> bit & 1))
             bit++;
-        log_line("custom status: %s is on: bit %d (a battle script reads it at %04x), healing %s, reviving %s, Regen %d%%, immune %08lx, blocked by %08lx",
-                 s->name, bit, 0x4020 + bit, s->healing_hurts ? "hurts" : "as ever", s->revive_kills ? "kills" : "as ever", s->regen_rate, s->immune, s->blocked);
+        log_line("custom status: %s is on: bit %d (a battle script reads it at %04x), healing %s, reviving %s, drains %s, Regen %d%%, immune %08lx, blocked by %08lx",
+                 s->name, bit, 0x4020 + bit, s->healing_hurts ? "hurts" : "as ever", s->revive_kills ? "kills" : "as ever", s->drain_reverse ? "reversed" : "as ever", s->regen_rate, s->immune, s->blocked);
     }
     cs_names_install();
     csg_install();
