@@ -64,7 +64,9 @@ const ops = {
   asset_pending: (a) => { const all = build_all(abank, a.assets || []); session.set_assets(all.files); return { names: all.files.map(f => ({ name: f.name, sha256: f.sha256, size: f.bytes.length, asset: f.asset, kind: f.kind })), problems: all.problems }; },
   asset_source: (a) => { const b = abank.bytes(a.sha256); if (!b) throw new Error('not loaded'); return b; },
   bake_budget: (a) => bake_budget(sx, a.script),
-  party: () => session.party(),
+  party: (a) => (a && a.model ? session.enemy_party(a.model) : session.party()),
+  enemy_models: () => { need(); return session.enemy_models(); },
+  caster_for: (a) => { need(); return session.caster_for(a.number, a.need); },
   opened: () => session.opened(),
   selftest: () => run_worker_checks(APP_DIR),
   limits: () => sx.limits(),
@@ -72,6 +74,10 @@ const ops = {
   read_texts: (a) => { need(); return session.read_texts(a); },
   preview: (a) => { need(); return session.preview(a); },
   handles: () => { need(); return session.handles(); },
+  // (0.6.0) the cameras folder: the list, a spell's camera for an effect, a camera played
+  camera_list: () => { need(); return session.camera_list(); },
+  spell_cameras: (a) => { need(); return session.spell_cameras(a.number); },
+  camera_views: (a) => { need(); return session.camera_views(a.number, a.frames, a.caster, a.mask, a.home, a.actors); },
   new_from: (a) => {
     need();
     const t = session.effect_texts(a.k);

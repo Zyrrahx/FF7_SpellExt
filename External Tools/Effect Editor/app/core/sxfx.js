@@ -56,6 +56,26 @@ export class Sxfx {
   paletteBad(entry, palettes) { return this.x.palette_bad(entry, palettes); }
   modelPaletteBad(entry, rows) { return this.x.model_palette_bad(entry, rows); }
   morphShapeBad(entry, sets) { return this.x.morph_shape_bad(entry, sets); }
+  // ---- ABI 3 (0.6.0): at=path's own arithmetic (the DLL's nfx_path_point / nfx_path_frame)
+  // (0.6.0) skin= clips: the skeleton file into its own buffer (checked the DLL's way), then the DLL's pose of a model line
+  skinLoad(bytes) { const n = bytes.length; if (n > this.x.skn_max()) return { verts: 0, bones: 0, clips: 0, why: 'the skeleton file is larger than the editor takes (4 MB)' }; new Uint8Array(this.mem.buffer, this.x.skn_buf(), n).set(bytes); this.x.skn_load(n); return this.json(); }
+  skinPose(item, t, gone) { this.x.skin_pose(item, t, gone ? 1 : 0); return this.json(); }
+  pathPoint(from, to, along) { this.x.path_point(...from, ...to, along); return this.json(); }
+  pathFrame(cam9, from, to, along) {            // cam9: the camera's rotation as the DLL's shorts; -> [9 ints of face=path's frame (4096 = 1), x, y, z of the point]
+    const b = new Int32Array(15); b.set(cam9, 0); b.set(from, 9); b.set(to, 12);
+    this.put(new Uint8Array(b.buffer)); this.x.path_frame(along); return this.json();
+  }
+  // a camera read by camera() played: actors = 15 x { place: [x, z], bones: [[x, y, z]...], body } (sxfx_core.c camera_views)
+  cameraViews(frames, caster, mask, home, actors) {
+    const N = 15, I = 4 + 150, b = new Int32Array(9 + N * I);
+    b[0] = frames; b[1] = caster; b[2] = mask; b.set(home[0], 3); b.set(home[1], 6);
+    for (let t = 0; t < N; t++) {
+      const a = actors[t]; if (!a) continue; const o = 9 + t * I, n = Math.min(50, a.bones.length);
+      b[o] = Math.round(a.place[0]); b[o + 1] = Math.round(a.place[1]); b[o + 2] = n; b[o + 3] = a.body;
+      for (let k = 0; k < n; k++) { b[o + 4 + 3 * k] = Math.round(a.bones[k][0]); b[o + 5 + 3 * k] = Math.round(a.bones[k][1]); b[o + 6 + 3 * k] = Math.round(a.bones[k][2]); }
+    }
+    this.put(new Uint8Array(b.buffer)); this.x.camera_views(); return this.json();
+  }
   morphHeader(bytes) { this.x.morph_header(this.put(bytes)); return this.json(); }
 }
 
@@ -67,20 +87,21 @@ export function latin1(u8) {
 
 // The draw records of a frame (sxfx_core.c frame()): field names for the arrays
 export const SPRITE_FIELDS = ['kind', 'item', 'line', 'pass', 'own', 'entry', 'bone', 'at', 'flags', 'page', 'x', 'y', 'depth',
-  'sx', 'sy', 'rot', 'palette', 'colour', 'pageword', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'cut'];
+  'sx', 'sy', 'rot', 'palette', 'colour', 'pageword', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'cut', 'along', 'leave', 'start', 'centre', 'given', 'lx', 'lz'];
 export const MODEL_FIELDS = ['kind', 'item', 'line', 'pass', 'own', 'entry', 'bone', 'at', 'flags', 'x', 'y', 'z', 't0', 't1', 't2',
   's0', 's1', 's2', 'fade', 'r', 'g', 'b', 'u', 'v', 'palette', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'shape',
-  'ctx1', 'ctx2', 'ctx3', 'face', 'cut'];
+  'ctx1', 'ctx2', 'ctx3', 'face', 'cut', 'along', 'leave', 'start', 'centre', 'given', 'lx', 'lz'];
 // (ABI 2) the frame record's cast-wide parts (sxfx_core.c fx_json)
 export const FILL_FIELDS = ['item', 'line', 'alpha', 'over_r', 'over_g', 'over_b', 'add_r', 'add_g', 'add_b', 'cut'];
 export const ACTOR_FIELDS = ['t', 'hide', 'hide_target', 'look_on', 'amount', 'tint_on', 'r', 'g', 'b', 'move', 'turn', 'move_target', 'd0', 'd1', 'd2', 'u0', 'u1', 'u2'];
 export const ITEM_FIELDS = ['kind', 'entry', 'at', 'page_mode', 'bone', 'flags', 'sound_kind', 'given', 'from', 'to', 'each', 'line',
   'sound', 'page_a', 'page_b', 'x_a', 'x_b', 'y_a', 'y_b', 'depth_a', 'depth_b', 'sx_a', 'sx_b', 'sy_a', 'sy_b', 'rot_a', 'rot_b',
   'r_a', 'r_b', 'g_a', 'g_b', 'b_a', 'b_b', 'pal_a', 'pal_b', 'z_a', 'z_b', 'sz_a', 'sz_b', 'shape', 'face', 'turn0_a', 'turn0_b',
-  'turn1_a', 'turn1_b', 'turn2_a', 'turn2_b', 'fade_a', 'fade_b', 'u_a', 'u_b', 'v_a', 'v_b', 'route'];
-export const KIND = { 1: 'sprite', 2: 'hit', 3: 'sound', 4: 'model', 5: 'stage', 6: 'fill', 7: 'shake', 8: 'actors' };
+  'turn1_a', 'turn1_b', 'turn2_a', 'turn2_b', 'fade_a', 'fade_b', 'u_a', 'u_b', 'v_a', 'v_b', 'route',
+  'along_a', 'along_b', 'leave', 'start', 'centre', 'before', 'wrap'];
+export const KIND = { 1: 'sprite', 2: 'hit', 3: 'sound', 4: 'model', 5: 'stage', 6: 'fill', 7: 'shake', 8: 'actors', 9: 'move', 10: 'map', 11: 'parts' };
 export const PASS = { CENTRE: 10, SCREEN: 11, ARENA: 12 };
-export const AT = { 0: 'target', 1: 'caster', 2: 'centre', 3: 'screen', 4: 'arena' };
+export const AT = { 0: 'target', 1: 'caster', 2: 'centre', 3: 'screen', 4: 'arena', 5: 'path' };
 export const F = { DEPTH_MODEL: 1, MATRIX: 2, NOFRAME: 4, PALETTE: 8, HANDLE: 0x10, COLOUR: 0x20, FACE: 0x40, ZOOM_FIXED: 0x80 };
 export const BLEND = { 0: 'average', 1: 'add', 2: 'subtract', 3: 'quarter', 4: 'solid' };
 export const BONE = { RANDOM: -1, GROUND: -2 };

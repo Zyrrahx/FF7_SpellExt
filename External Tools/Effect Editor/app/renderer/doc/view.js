@@ -5,7 +5,7 @@
 import { tokenize, frame_of, arg_of, kvs } from './tokens.js';
 
 // the reader's items by line: Map(line number -> {from, to, each, kind, cmd, noframe, item, index})
-const KIND = { 1: 'sprite', 2: 'hit', 3: 'sound', 4: 'model', 5: 'stage', 6: 'fill', 7: 'shake', 8: 'actors' };
+const KIND = { 1: 'sprite', 2: 'hit', 3: 'sound', 4: 'model', 5: 'stage', 6: 'fill', 7: 'shake', 8: 'actors', 9: 'move', 10: 'map', 11: 'parts' };
 export function items_by_line(items) {
   const m = new Map();
   (items || []).forEach((it, index) => {

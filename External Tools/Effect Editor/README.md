@@ -10,8 +10,8 @@ one and run `spellext-effect-editor` (or `.exe`). Run **Self-test** first, top r
 ## What it does
 - **Reads:** it opens a SpellExtConfig folder read only and lists every `[effect N]` with the DLL's own verdict. The
   DLL's readers are compiled to WebAssembly from the same `src/spellext.c`.
-- **Plays:** it plays an effect over a floor grid and posed party models at 15, 30 and 60 fps, showing what FFNx does
-  at the higher rates. The effect's game sounds or `[sound N]` files play in sync.
+- **Plays:** it plays an effect over a floor grid and posed party models at 15, 30 and 60 fps, on up to 11 targets, showing
+  what FFNx does at the higher rates. It can use the spell's own camera and plays models with a skeleton (`skin=`). The effect's game sounds or `[sound N]` files play in sync.
 - **Edits:** projects are made from an installed effect. You can drag bars on the timeline, edit lines in forms or as
   text, retime and ease them. The text is the source of truth.
 - **Sounds:** WAV or OGG imports become `[sound N]` handles and `base/sfx/N.ogg` files. They play in the game through
@@ -21,6 +21,9 @@ one and run `spellext-effect-editor` (or `.exe`). Run **Self-test** first, top r
   It backs up first and can uninstall exactly. It refuses while FF7, 7th Heaven or Wine runs.
 
 It never writes into the game or 7th Heaven.
+
+**Known limits (Beta 0.6):** `map`, `parts`, `move`, the camera roll and some cameras are listed, not played. A few effects look
+different from the game. The Windows build has not been started on Windows by the author. Keep a copy of a script before you edit it.
 
 ## Layout
 - `app/`: the Electron app.

@@ -23,6 +23,7 @@ TARGETS=("$@"); [ ${#TARGETS[@]} -gt 0 ] || TARGETS=(linux win)
 for t in "${TARGETS[@]}"; do case "$t" in linux|win) ;; *) echo "build.sh: unknown target $t" >&2; exit 2 ;; esac; done
 want() { local x; for x in "${TARGETS[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
 "$ROOT/native/build_native.sh" > /dev/null
+python3 -I -B "$HERE/check_reader_fresh.py" || echo "build.sh: WARNING the reader is not the source's" >&2
 # (S3a) the Vorbis encoder from the pinned xiph tarballs in native/vendor (no network)
 "$ROOT/native/build_vorbis.sh" > /dev/null
 "$HERE/copy_shared.sh" > /dev/null

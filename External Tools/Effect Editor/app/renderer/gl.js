@@ -3,7 +3,7 @@
 // look, no lighting): nearest texels, alpha 0 not drawn, texel x colour; blends add (ONE, ONE), average (0.5, 0.5),
 // subtract (dst - src), quarter (dst + src / 4), solid (depth written, drawn first).
 import * as P from './placement.js';
-import { morph_fill } from './fxparts.js';
+import { morph_fill, skin_fill } from './fxparts.js';
 import { marker_lines, label_of } from './fighters.js';
 
 const VS = `#version 300 es
@@ -26,7 +26,8 @@ void main() {
   if (mode != 0 && t.a < 0.004) discard;
   vec4 c = t * vcol * tint;
   if (look >= 0.0) { o = vec4(mix(toward, c.rgb, look), c.a); return; }   // (S1) an actor's fade / tint
-  if (coloured == 1) c.rgb = mix(toward, c.rgb, alpha);
+  // (0.6.0) the game fades a coloured model as own x alpha + its colour= tint x (1 - alpha) (mc_fade_colour) and that is the colour the blend adds or takes away: no second x alpha
+  if (coloured == 1) { o = vec4(mix(toward, c.rgb, alpha), c.a); return; }
   o = vec4(c.rgb * alpha, c.a * alpha);
 }`;
 
@@ -71,6 +72,12 @@ export class Player {
     } else r = null;
     this.tex.set(key, r);
     return r;
+  }
+  // (0.6.0) the caster (slot 0) may be a model of its own (the Fighters menu's Caster model)
+  set_caster_party(party) {
+    this.caster_party = party && !party.problem ? party : null;
+    this.caster_tex = new Map();
+    if (this.caster_party) for (const t of this.caster_party.textures) this.caster_tex.set(t.index, this.texture('caster:' + this.caster_party.prefix + ':' + t.index, { w: t.w, h: t.h, rgba: t.rgba }));
   }
   set_party(party) {
     this.party = party && !party.problem ? party : null;
@@ -222,7 +229,8 @@ export class Player {
         continue;
       }
       if (st && st.look) { gl.uniform3fv(u.toward, st.tint || [0, 0, 0]); gl.uniform1f(u.look, Math.max(0, 1 - st.amount)); }
-      for (const part of this.party.parts) {
+      const mine = t === 0 && this.caster_party ? this.caster_party : this.party, mine_tex = t === 0 && this.caster_party ? this.caster_tex : this.party_tex;
+      for (const part of mine.parts) {
         const byTex = new Map();
         for (let i = 0; i < part.tris.length; i += 9) { const tx = part.tris[i + 6]; if (!byTex.has(tx)) byTex.set(tx, []); byTex.get(tx).push(i); }
         for (const [tx, list] of byTex) {
@@ -235,7 +243,7 @@ export class Player {
             out[w++] = ui >= 0 ? part.uv[2 * ui] : 0; out[w++] = ui >= 0 ? part.uv[2 * ui + 1] : 0;
             out[w++] = part.vcol[4 * vi] / 255; out[w++] = part.vcol[4 * vi + 1] / 255; out[w++] = part.vcol[4 * vi + 2] / 255; out[w++] = 1;
           }
-          this.use_tex(tx >= 0 ? this.party_tex.get(tx) || null : null);
+          this.use_tex(tx >= 0 ? mine_tex.get(tx) || null : null);
           this.draw_tris(out, list.length * 3);
           if (stats) stats.actor_tris += list.length;
         }
@@ -309,7 +317,9 @@ export class Player {
   draw_model(m, ctx, stats) {
     const asset = this.assets && this.assets[m.now[P.MODEL.entry]];
     if (!asset || !asset.mesh) { stats.missing.push('model file ' + m.now[P.MODEL.entry]); return; }
-    let mp = P.model_place(m.now, ctx);
+    let mp;
+    if (m.follow) { const r = P.follow_place(m.follow.items, m.follow.loop, m.now, m.follow.old_of, m.follow.was, m.follow.f, ctx, m.follow.k, m.follow.n); mp = r && r.mp; }
+    else mp = P.model_place(m.now, ctx);
     if (!mp) return;
     if (m.prev && m.w) { const pp = P.model_place(m.prev, ctx); if (pp) mp = P.blend_model(pp, mp, m.w); }
     const gl = this.gl, u = this.u, mesh = asset.mesh;
@@ -318,6 +328,8 @@ export class Player {
     gl.uniform1f(u.alpha, asset.blend === 4 ? 1 : mp.alpha);
     gl.uniform2f(u.scroll, mp.u, mp.v);
     gl.uniform1i(u.coloured, mp.coloured ? 1 : 0); gl.uniform3fv(u.toward, mp.colour);
+    // (0.6.0) a solid model's fade (as the live player: transparency -> the model's colours taken toward its colour= tint, black without one); it was drawn at full strength before
+    if (asset.blend === 4) { gl.uniform1i(u.coloured, 0); gl.uniform1f(u.look, mp.alpha); gl.uniform3fv(u.toward, mp.coloured ? mp.colour : [0, 0, 0]); }
     stats.models++;
     const byTex = new Map();
     for (let i = 0; i < mesh.tris.length; i += 9) { const tx = mesh.tris[i + 6]; if (!byTex.has(tx)) byTex.set(tx, []); byTex.get(tx).push(i); }
@@ -325,6 +337,7 @@ export class Player {
     // (S1) a morph file's vertex set at this draw's value (nfx_shape_value, from the frame table) over the .P's positions
     let verts = mesh.verts;
     if (asset.morph && asset.morph.verts === mesh.vertices) verts = morph_fill(asset.morph.data, asset.morph.verts, asset.morph.sets, m.now[P.MODEL.shape], 0, asset.morph.verts);
+    if (asset.skin && m.now.skin && asset.skin.verts === mesh.vertices) verts = skin_fill(asset.skin.vert, asset.skin.verts, m.now.skin);      // (0.6.0) skin= clips: the pose of this draw's frame
     for (const [tx, list] of byTex) {
       const out = new Float32Array(list.length * 27);
       let w = 0;
@@ -341,7 +354,7 @@ export class Player {
       this.draw_tris(out, list.length * 3);
       stats.triangles += list.length;
     }
-    gl.uniform1f(u.alpha, 1); gl.uniform2f(u.scroll, 0, 0); gl.uniform1i(u.coloured, 0);
+    gl.uniform1f(u.alpha, 1); gl.uniform2f(u.scroll, 0, 0); gl.uniform1i(u.coloured, 0); gl.uniform1f(u.look, -1); gl.uniform3f(u.toward, 0, 0, 0);
   }
 
   // a ring on the floor at each target hit in the last four frames (`hits`: [{actor, age, end}])

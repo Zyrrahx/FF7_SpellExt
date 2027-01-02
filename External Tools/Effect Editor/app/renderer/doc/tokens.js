@@ -10,7 +10,7 @@
 import * as G from './shared/grammar.js';
 
 export const HEAD_KEYS = ['folder', 'length', 'file'];
-export const COMMANDS = ['sprite', 'model', 'hit', 'sound', 'stage', 'fill', 'flash', 'shake', 'actors'];
+export const COMMANDS = ['sprite', 'model', 'hit', 'sound', 'stage', 'fill', 'flash', 'shake', 'actors', 'parts', 'map', 'move'];
 export const RESERVED = ['fade', 'camera'];
 const BOM = '\xef\xbb\xbf';
 

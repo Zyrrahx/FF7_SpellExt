@@ -21,6 +21,8 @@ import { sound_sections, clips_problems, sfx_number_of } from './sound/clips.js'
 import { usable_sound_numbers, pan_table } from './sound/exe.js';
 import * as N from './numbers.js';
 import { DiskView } from './targetview.js';
+import { ITEM_FIELDS as ITEM_ROW } from './sxfx.js';
+const ROUTE_FIELD = ITEM_ROW.indexOf('route');   // (0.6.0) by name: the rows got fields after it, so the last one is no longer the route (every sound was refused)
 
 const CONFIG_FILE = /^ff7_spellext_.*\.ini$/i;
 export const PARTY_PREFIX = 'rt';           // Cloud's battle model in battle.lgp (the stand-in caster and targets)
@@ -40,6 +42,7 @@ export function config_dir_of(gate0, dir) {
 const sha256 = b => crypto.createHash('sha256').update(b).digest('hex');
 function hexFloats(arr) { const out = new Float32Array(arr.length); const dv = new DataView(new ArrayBuffer(4)); arr.forEach((h, i) => { dv.setUint32(0, parseInt(h, 16) >>> 0, true); out[i] = dv.getFloat32(0, true); }); return out; }
 
+const bits_f32 = a => { const u = Uint32Array.from(a); return new Float32Array(u.buffer); };      // float bit patterns (the wasm prints them as unsigned) to floats
 export class Session {
   constructor(sx, opts) {
     this.sx = sx;                            // core/sxfx.js Sxfx (the wasm)
@@ -140,6 +143,27 @@ export class Session {
     const f32 = new Float32Array(bytes.buffer.slice(bytes.byteOffset + 32, bytes.byteOffset + bytes.length));
     return { name, verts: h.verts, sets: h.sets, data: f32, from: p };
   }
+  // (0.6.0) a skeleton file (skin=) of SpellExtConfig\effects: checked by the DLL's own skn_head / skn_body (the wasm); its vertex block goes to the page, the file stays here for the poses
+  skin_file(name) {
+    const c = this.cfg;
+    c.skin_files = c.skin_files || new Map();
+    const key = String(name).toUpperCase();
+    if (c.skin_files.has(key)) return c.skin_files.get(key);
+    const eff = find_ci(c.gate, c.config_dir, 'effects'), p = eff ? find_ci(c.gate, eff, name) : null;
+    let r;
+    if (!p) r = { problem: 'effects\\' + name + ' is not there' };
+    else {
+      const bytes = c.gate.read(p, 17 << 20), h = this.sx.skinLoad(bytes);
+      if (h.why) r = { problem: name + ': ' + h.why };
+      else {
+        const dw = o => bytes.readUInt32LE(o), at = 64 + 80 * dw(16) + 48 * dw(20);
+        r = { verts: h.verts, bones: h.bones, clips: h.clips, bytes, vert: new Uint8Array(bytes.buffer.slice(bytes.byteOffset + at, bytes.byteOffset + at + 20 * h.verts)), from: p };
+      }
+    }
+    if (c.skin_files.size > 60) c.skin_files.clear();
+    c.skin_files.set(key, r);
+    return r;
+  }
   // one file entry's assets: a sprite's .TEX pages and .S sheet; a model's .RSD, .P and TEX[i] (S1: cached per file line
   // while the folder is open, so the editor's re-reads on every edit do not read the files again)
   file_assets(s, i) {
@@ -148,7 +172,13 @@ export class Session {
     c.asset_cache = c.asset_cache || new Map();
     if (c.asset_cache.has(key)) return Object.assign({}, c.asset_cache.get(key), { i, blend: f.blend });
     const got = this.file_assets_read(s, i);
-    if (f.model && f.morph_name) {
+    if (f.model && f.morph_name && /\.skn$/i.test(f.morph_name)) {      // (0.6.0) a skeleton file (skin=): its clips are played (skin_pose of the wasm = the DLL's own pose code), the vertices skinned in the page
+      const sk = this.skin_file(f.morph_name);
+      if (sk.problem) { got.problems.push(sk.problem); got.skin_name = f.morph_name; }
+      else if (got.mesh && sk.verts !== got.mesh.vertices) { got.problems.push(f.morph_name + ': ' + sk.verts + ' vertices, the .P has ' + got.mesh.vertices); got.skin_name = f.morph_name; }
+      else got.skin = { name: f.morph_name, verts: sk.verts, bones: sk.bones, clips: sk.clips, vert: sk.vert };
+    }
+    else if (f.model && f.morph_name) {
       const m = this.morph_file(f.morph_name);
       if (m.problem) got.problems.push(m.problem);
       else if (got.mesh && m.verts !== got.mesh.vertices) got.problems.push(f.morph_name + ': ' + m.verts + ' vertices, the .P has ' + got.mesh.vertices);
@@ -230,7 +260,7 @@ export class Session {
     const seen = new Map();
     s.items.forEach(it => {
       if (it[0] !== 3) return;
-      const route = it[it.length - 1], id = it[12];
+      const route = it[ROUTE_FIELD], id = it[12];
       const key = route + ':' + id;
       if (seen.has(key)) return;
       const h = route === 2 ? c.sounds.sounds.find(x => x.id === id) : null;
@@ -286,15 +316,66 @@ export class Session {
     const lgp = new Lgp(c.gate.real(lp));
     c.gate.opened.add(c.gate.real(lp));
     const fetch = part => { try { return [lgp.read(pre + part), null]; } catch (e) { return [null, pre + part + ': ' + e.message]; } };
+    c.party = this.party_from(pre, fetch);
+    return c.party;
+  }
+  // (0.6.0) a fighter model of the opened config's enemies folder (enemies\NAME\model\aa ab ...): the stand-in caster for effects that name a bone of the caster's own model
+  enemy_models() {
+    const c = this.cfg, dir = find_ci(c.gate, c.config_dir, 'enemies');
+    if (!dir) return [];
+    const out = [];
+    for (const n of c.gate.list(dir).sort()) {
+      if (!/^[A-Za-z0-9_-]{1,60}$/.test(n)) continue;
+      const m = find_ci(c.gate, nodePath.join(dir, n), 'model');
+      if (m && find_ci(c.gate, m, 'aa')) out.push({ name: n });
+    }
+    return out;
+  }
+  // (0.6.0) who casts this effect in the opened mod: the enemies whose attacks (effect = / effect_all = in enemies\NAME\enemy.ini) play the effect number, and the first of them
+  // whose model has the `need` joints the script names. { name, bones, candidates } or { none: true, candidates: [{name, bones}], why }
+  caster_for(number, need) {
+    const c = this.cfg, dir = find_ci(c.gate, c.config_dir, 'enemies');
+    const cands = [];
+    if (dir && Number.isInteger(number)) {
+      for (const n of c.gate.list(dir).sort()) {
+        if (!/^[A-Za-z0-9_-]{1,60}$/.test(n)) continue;
+        const f = find_ci(c.gate, nodePath.join(dir, n), 'enemy.ini'); if (!f) continue;
+        let text; try { text = c.gate.read(f, 4 << 20).toString('latin1'); } catch (e) { continue; }
+        const re = /^[ \t]*effect(?:_all)?[ \t]*=[ \t]*(0[xX][0-9a-fA-F]+|\d+)/gm; let m, hit = false;
+        while ((m = re.exec(text))) if (Number(m[1]) === number) hit = true;
+        if (hit) cands.push(n);
+      }
+    }
+    const seen = [];
+    for (const name of cands) {
+      const p = this.enemy_party(name);
+      if (!p || p.problem || !p.bones) { seen.push({ name, bones: 0, problem: p && p.problem }); continue; }
+      seen.push({ name, bones: p.bones.length });
+      if (p.bones.length >= need) return { name, bones: p.bones.length, candidates: cands };
+    }
+    return { none: true, candidates: seen, why: cands.length ? 'the enemies that cast it (' + seen.map(x => x.name + ': ' + x.bones + ' joints').join(', ') + ') have fewer than the ' + need + ' joints the script names' : 'no enemy of this mod plays effect 0x' + (number || 0).toString(16) };
+  }
+  enemy_party(name) {
+    const c = this.cfg;
+    if (!/^[A-Za-z0-9_-]{1,60}$/.test(String(name))) return { problem: 'no such model' };
+    c.enemy_parties = c.enemy_parties || new Map();
+    if (c.enemy_parties.has(name)) return c.enemy_parties.get(name);
+    const dir = find_ci(c.gate, c.config_dir, 'enemies'), m = dir && find_ci(c.gate, nodePath.join(dir, name), 'model');
+    if (!m) return { problem: 'enemies\\' + name + '\\model is not there' };
+    const fetch = part => { const f = find_ci(c.gate, m, part); if (!f) return [null, part + ': not there']; try { return [c.gate.read(f, 64 << 20), null]; } catch (e) { return [null, part + ': ' + e.message]; } };
+    const r = this.party_from('enemy:' + name, fetch);
+    c.enemy_parties.set(name, r);
+    return r;
+  }
+  party_from(pre, fetch) {
     const d = BM.describe(pre, fetch, 64 << 20, [200000, 600000]);
     const parts = d.parts.map(p => ({ bone: p.bone, xyz: hexFloats(p.xyz), uv: hexFloats(p.uv), vcol: Uint8Array.from(Buffer.from(p.vcol, 'hex')),
                                       tris: Int32Array.from(p.tris.flat()) }));
     const textures = d.textures.map(t => ({ index: t.index, w: t.width, h: t.height, rgba: new Uint8Array(t._rgba) }));
-    const bones = d.bones.map(b => ({ parent: b.parent, start: Array.from(hexFloats(b.start)), end: Array.from(hexFloats(b.end)) }));
+    const bones = d.bones.map(b => ({ parent: b.parent, start: Array.from(hexFloats(b.start)), end: Array.from(hexFloats(b.end)), rot: b.rot ? Array.from(hexFloats(b.rot)) : null }));   // (0.6.0) rot: the bone's own axes (row-major, local -> world), for face=bone
     let top = 0;
     for (const p of parts) for (let i = 1; i < p.xyz.length; i += 3) if (p.xyz[i] < top) top = p.xyz[i];
-    c.party = { prefix: pre, parts, textures, bones, height: Math.round(-top), problems: d.problems, notes: d.notes };
-    return c.party;
+    return { prefix: pre, parts, textures, bones, height: Math.round(-top), problems: d.problems, notes: d.notes };
   }
 
   opened() { return this.cfg ? [...this.cfg.gate.opened] : []; }
@@ -315,6 +396,51 @@ export class Session {
   }
 
   // the target's handles for the sound picker
+  // ---- (0.6.0) the camera files of the opened config (cameras\NAME_NNN.txt): played by the DLL's own camera player (wasm camera_views)
+  camera_list() {
+    const c = this.cfg, dir = find_ci(c.gate, c.config_dir, 'cameras');
+    if (!dir) return [];
+    const out = [];
+    for (const n of c.gate.list(dir).sort()) {
+      if (!/\.txt$/i.test(n)) continue;
+      let t = ''; try { t = c.gate.read(nodePath.join(dir, n)).toString('latin1').slice(0, 4000); } catch (e) { continue; }
+      const m = /^\s*camera\s*=\s*(?:0x)?([0-9a-f]+)/im.exec(t.replace(/;[^\n]*/g, ''));
+      if (m) out.push({ number: parseInt(m[1], 16), file: n });
+    }
+    return out;
+  }
+  // the cameras of the spells that play effect `number` (animation = / animation_all = N): [{spell, single, multi}] (numbers)
+  spell_cameras(number) {
+    const c = this.cfg; let text = '';
+    try { const p = find_ci(c.gate, c.config_dir, 'FF7_SpellExt_Spells.ini'); if (p) text = c.gate.read(p).toString('latin1'); } catch (e) { return []; }
+    const out = []; let cur = null;
+    const num = v => { const m = /^\s*(0x[0-9a-f]+|\d+)/i.exec(v || ''); return m ? Number(m[1]) : null; };
+    for (const raw of text.split(/\r?\n/)) {
+      const l = raw.replace(/;.*/, '').trim();
+      const h = /^\[(\w+)\]$/.exec(l);
+      if (h) { cur = { spell: h[1], anim: null, all: null, single: null, multi: null }; out.push(cur); continue; }
+      const kv = /^(\w+)\s*=\s*(.*)$/.exec(l);
+      if (!kv || !cur) continue;
+      const k = kv[1].toLowerCase();
+      if (k === 'animation') cur.anim = num(kv[2]); else if (k === 'animation_all') cur.all = num(kv[2]);
+      else if (k === 'camera_single') cur.single = num(kv[2]); else if (k === 'camera_multi') cur.multi = num(kv[2]);
+    }
+    return out.filter(x => x.anim === number || x.all === number).map(x => ({ spell: x.spell, single: x.single, multi: x.multi }));
+  }
+  // the camera `number` played for `frames` frames against the actors' table (sxfx.js cameraViews); {views} or {problem, why}
+  camera_views(number, frames, caster, mask, home, actors) {
+    const c = this.cfg, f = this.camera_list().find(x => x.number === number);
+    if (!f) return { problem: 'no camera file with the number 0x' + number.toString(16) + ' in the opened config\'s cameras folder' };
+    const dir = find_ci(c.gate, c.config_dir, 'cameras');
+    this.sx.camReset();
+    const r = this.sx.camera(c.gate.read(nodePath.join(dir, f.file)));
+    if (r.problem) return { problem: f.file + ' line ' + r.line + ': ' + r.problem };
+    const v = this.sx.cameraViews(frames, caster, mask, home, actors);
+    if (v.problem === 'engine') return { problem: 'camera 0x' + number.toString(16) + ' (' + f.file + ') is one of the game\'s own camera scripts, played by the game\'s camera code: the preview cannot play it and keeps its own camera', file: f.file };
+    if (v.problem === 'sequence') return { problem: 'camera 0x' + number.toString(16) + ' (' + f.file + ') is a select = sequence camera (a program chooses the view each cast): the preview cannot play it and keeps its own camera', file: f.file };
+    if (v.problem) return { problem: f.file + ': ' + v.problem };
+    return Object.assign(v, { file: f.file });
+  }
   handles() { return this.cfg.sounds.sounds.map(h => ({ id: h.id, name: h.name, channel: h.channel, usable: h.usable })); }
 
   // read edited texts (every edit): the verdict, every problem by line, the items (the two-pass reading of reading.js)
@@ -355,6 +481,7 @@ export class Session {
       out.frames.push(fr);
     }
     out.length = len; out.frames_end = end;
+    out.skin_poses = this.skin_poses(out.assets, s2, out.frames, end);
     if (s2.loop && s2.loop.on) {
       const passes = Math.max(1, Math.min(20, a.loop_passes || 2));
       const n = (s2.loop.intro_a >= 0 ? s2.loop.intro_b - s2.loop.intro_a + 1 : 0) + passes * (s2.loop.b - s2.loop.a + 1);
@@ -366,12 +493,41 @@ export class Session {
     const seen = new Map();
     s2.items.forEach(it => {
       if (it[0] !== 3) return;
-      const route = it[it.length - 1], id = it[12], key = route + ':' + id;
+      const route = it[ROUTE_FIELD], id = it[12], key = route + ':' + id;
       if (seen.has(key)) return;
       const h = route === 2 ? hs.sounds.find(x => x.id === id) : null;
       seen.set(key, this.sound_meta(route, id, it[6], h));
     });
     out.sounds = [...seen.values()];
+    return out;
+  }
+
+  // (0.6.0) skin= clips: for every model draw of a file with a skeleton, the pose's bone matrices (12 floats a bone) at that draw's frame, by the DLL's own code in the wasm.
+  // Returns { list: [[frame, drawIndex, Float32Array]], left_out: [why] }; the page attaches each to its draw.
+  skin_poses(assets, s2, frames, end) {
+    const out = { list: [], why: [] };
+    const M_ENTRY = 5, M_ITEM = 1, M_FADE = 18, M_CUT = 39;
+    for (const a of assets) {
+      if (!a.model || !(a.skin || a.skin_name)) continue;
+      if (!a.skin) { out.why.push('file ' + a.i + ' (' + a.skin_name + '): the skeleton file cannot be used, so the model stands in its rest shape'); continue; }
+      const sk = this.skin_file(a.skin.name);
+      if (sk.problem) continue;
+      this.sx.skinLoad(sk.bytes);
+      const bad = new Set();
+      for (let f = 0; f < end; f++) {
+        const ds = frames[f].d;
+        for (let di = 0; di < ds.length; di++) {
+          const d = ds[di];
+          if (d[0] !== 4 || d[M_ENTRY] !== a.i || d[M_CUT]) continue;
+          const it = s2.items[d[M_ITEM]]; if (!it) continue;
+          const from = it[8];
+          const r = this.sx.skinPose(d[M_ITEM], f - from, f === from && d[M_FADE] === 0);
+          if (!r.ok) { bad.add(r.why); continue; }
+          out.list.push([f, di, bits_f32(r.m)]);
+        }
+      }
+      for (const w of bad) out.why.push('file ' + a.i + ' (' + a.skin.name + '): ' + w);
+    }
     return out;
   }
 

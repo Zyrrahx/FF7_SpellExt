@@ -9,7 +9,8 @@
 import * as P from './placement.js';
 
 export const LOOKS = Object.freeze(['cloud', 'markers', 'none']);
-export const DEFAULT_FIGHTERS = Object.freeze({ caster: true, party: true, targets: true, bystander: true, hits: true, look: 'cloud' });
+// (0.6.0) model: the caster's model, '' = the Cloud stand-in, else an enemies\NAME\model folder of the opened config (a script that names bone 25 of its caster needs a caster that has one)
+export const DEFAULT_FIGHTERS = Object.freeze({ caster: true, party: true, targets: true, bystander: true, hits: true, look: 'cloud', model: '' });
 export const NOTE = 'Hiding a fighter only stops drawing it. It still stands where it is: at=, bone=, each= and the sound\'s pan use its place, so the effect\'s numbers do not change.';
 
 // a settings / project value made safe: every field checked, the defaults for the rest
@@ -18,6 +19,7 @@ export function clean(v) {
   if (!v || typeof v !== 'object') return d;
   for (const k of ['caster', 'party', 'targets', 'bystander', 'hits']) if (typeof v[k] === 'boolean') d[k] = v[k];
   if (LOOKS.includes(v.look)) d.look = v.look;
+  if (typeof v.model === 'string' && /^[A-Za-z0-9_-]{0,60}$/.test(v.model)) d.model = v.model;
   return d;
 }
 export const all_hidden = f => !f.caster && !f.party && !f.targets && !f.bystander && !f.hits;
@@ -36,8 +38,8 @@ export function label_of(slot, n) {
   return 'B';
 }
 // the scene: EVERY actor (the effect's places), and the slots drawn
-export function scene(party, n, f) {
-  const actors = P.actors(party, n, true);
+export function scene(party, n, f, caster_party) {
+  const actors = P.actors(party, n, true, caster_party);
   const fx = clean(f), g = groups(n);
   const drawn = fx.look === 'none' ? [] : Object.keys(actors).map(Number).filter(s => (g.caster.includes(s) && fx.caster) || (g.party.includes(s) && fx.party) ||
                                                                                     (g.targets.includes(s) && fx.targets) || (g.bystander.includes(s) && fx.bystander));
@@ -52,6 +54,22 @@ export function bones_named(frames) {
     if (Number.isInteger(b) && b >= 0 && b < 64) out.add(b);
   }
   return [...out].sort((a, b) => a - b);
+}
+
+// (0.6.0) how many bones a script needs of its caster and of its targets: a draw at the caster (pass 0) or a path's start (at=path, start=) needs the caster's joint, a draw at a target (pass 4..14) or
+// at the centre of the targets (pass 10) the targets' joint. face=bone names the joint + 1. bone=ground / random (< 0) needs none. Returns { caster, targets } (joint counts) and which lines ask for them.
+export function bones_needed(frames) {
+  const o = { caster: 0, targets: 0, caster_lines: new Set(), targets_lines: new Set() };
+  const want = (who, n, line) => { if (n > o[who]) o[who] = n; if (n > 0) o[who + '_lines'].add(line); };
+  for (const fr of frames || []) for (const d of fr.d || []) {
+    const F = d[0] === 1 ? P.SPRITE : d[0] === 4 ? P.MODEL : null; if (!F || d[F.cut]) continue;
+    const t = d[F.pass], bone = d[F.bone], line = d[2];
+    if (d[0] === 4 && (d[F.face] & P.FACE_BONE) && t < 15) { want(t === 0 ? 'caster' : 'targets', bone, line); continue; }
+    if (d[F.at] === P.AT_PATH) { want('caster', d[F.start] + 1, line); if (t >= 4 && t <= 14 && bone >= 0) want('targets', bone + 1, line); if (t === 10 && bone >= 0) want('targets', bone + 1, line); continue; }
+    if (bone < 0 || d[F.at] === 3 || d[F.at] === 4 || t === P.PASS_SCREEN || t === P.PASS_ARENA) continue;
+    if (t === 0) want('caster', bone + 1, line); else if ((t >= 4 && t <= 14) || t === P.PASS_CENTRE) want('targets', bone + 1, line);
+  }
+  return { caster: o.caster, targets: o.targets, caster_lines: [...o.caster_lines].sort((a, b) => a - b), target_lines: [...o.targets_lines].sort((a, b) => a - b) };
 }
 
 // a tiny stroke font (C, P, T, B and the digits) on a 4 x 6 grid

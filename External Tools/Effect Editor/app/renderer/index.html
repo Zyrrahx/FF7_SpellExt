@@ -36,6 +36,7 @@
         <div class="fh">Fighters (the preview's stand-ins) <button id="fg-close" title="close (F)">x</button></div>
         <div class="frow"><b>Show</b></div>
         <div class="frow"><label><input type="checkbox" id="fg-caster"> Caster (slot 0)</label></div>
+        <div class="frow"><b>Caster model</b> <select id="fg-model"><option value="">Automatic</option></select><div id="fg-note" class="note"></div> <span class="note">a script that names a bone the stand-in does not have (bone=25, face=bone) is not drawn there, as in the game: pick a model that has it</span></div>
         <div class="frow"><label><input type="checkbox" id="fg-party"> Other party (slots 1-2)</label></div>
         <div class="frow"><label><input type="checkbox" id="fg-targets"> Targets</label></div>
         <div class="frow"><label><input type="checkbox" id="fg-bystander"> Bystander (an enemy that is not a target<span id="fg-by"></span>)</label></div>
@@ -58,6 +59,7 @@
       <label>loop passes <select id="passes"><option>1</option><option selected>2</option><option>3</option><option>5</option></select></label>
       <label><input type="checkbox" id="aspect"> 16:9</label>
       <button id="camreset" title="drag the picture to turn, wheel to zoom">camera</button>
+      <select id="camsel" title="the camera the effect is seen through: the spell's own camera file (played by the DLL's camera player), one you pick, or the preview's own"><option value="orbit">own camera (drag)</option></select> <span id="camnote" class="note"></span>
       <button id="fighters" title="F: the stand-in fighters (Cloud models): show, hide, or draw them as markers; Shift+H: hide all / show all">Fighters</button>
       <select id="addline" title="a valid default line at the playhead (one undo step)"><option value="">Add line...</option></select>
     </div>

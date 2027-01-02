@@ -1,6 +1,12 @@
 :root { --bg: #1d2026; --panel: #262a32; --line: #3a404b; --text: #dde3ea; --dim: #96a0ad; --ok: #6fcf8a; --bad: #ef6b6b; --acc: #7fb2ff; --warn: #f2c063; --wave-bg: #15181d; --wave-src: #56607a; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.35 system-ui, sans-serif; }
+header button, header > b, header .ver { flex: none; white-space: nowrap; }
+header button { padding: 4px 7px; }
+header { gap: 6px !important; box-sizing: border-box; height: 40px; }
+html, body { overflow-x: hidden; }
+header .folder { flex: 0 1 auto; min-width: 0; }
+header .proj { flex: none; min-width: 72px; }   /* (0.6.0) the folder's path gives way first, so the row stays one line and the page does not scroll sideways at 1280 */
 header { display: flex; gap: 10px; align-items: center; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 header .ver { color: var(--dim); font-size: 11px; }
 header .folder { color: var(--dim); max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -8,7 +14,7 @@ header .folder { color: var(--dim); max-width: 520px; overflow: hidden; text-ove
 button, select, input { background: #313743; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; }
 button:hover { border-color: var(--acc); }
 button.tab.on, button.primary { background: #3b5276; border-color: var(--acc); }
-main { display: grid; grid-template-columns: 300px 1fr 360px; height: calc(100% - 38px); }
+main { display: grid; grid-template-columns: 300px 1fr 360px; height: calc(100% - 40px); }
 main[hidden] { display: none; }
 aside { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 aside.right { border-right: 0; border-left: 1px solid var(--line); }

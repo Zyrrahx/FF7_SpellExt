@@ -324,6 +324,9 @@ export function ease_bodies(doc, i, it, n, curve) {
   // keep the last occurrence of each key only
   const seen = new Set(), keep = [];
   for (let j = ramps.length - 1; j >= 0; j--) { if (seen.has(ramps[j].k.lkey)) continue; seen.add(ramps[j].k.lkey); keep.unshift(ramps[j]); }
+  // (0.6.0) at=path without an along= key ramps 0>100 over its own line (the reader's default): each segment must carry its own share, so it is written out
+  const kvl = kvs(t), has_path = kvl.some(k => k.lkey === 'at' && k.value === 'path'), has_along = kvl.some(k => k.lkey === 'along');
+  const add_along = has_path && !has_along && row(t.cmd, 'along') ? { r: row(t.cmd, 'along'), v: { a: [0], b: [100] } } : null;
   const out = [];
   for (let s = 0; s < n; s++) {
     const a = it.from + Math.round(span * s / n), b = it.from + Math.round(span * (s + 1) / n) - 1;
@@ -337,6 +340,10 @@ export function ease_bodies(doc, i, it, n, curve) {
       const v = { a: at(u0), b: at(u1) };
       const j = r.k.index + (fi >= 0 ? 0 : 2);         // the same body re-tokenized: the same index (+2 for an added frame)
       seg.toks[j] = { t: 'kv', s: r.k.key + '=' + V.write_row(r.r, v) };
+    }
+    if (add_along) {
+      const at = (u) => add_along.v.a.map((x, j) => Math.round(x + (add_along.v.b[j] - x) * f(u)));
+      seg.toks.push({ t: 'ws', s: ' ' }, { t: 'kv', s: 'along=' + V.write_row(add_along.r, { a: at(u0), b: at(u1) }) });
     }
     out.push(join(seg));
   }

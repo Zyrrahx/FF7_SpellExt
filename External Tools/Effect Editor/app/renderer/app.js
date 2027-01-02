@@ -76,13 +76,49 @@ async function refresh() {
   SU.S.route = null; SU.S.games = null;
   if (s.open) SU.route();
 }
+// (0.6.0) the caster's own model (Fighters menu), when one is chosen: the bones of a script's at=caster bone= are its bones
+const CLOUD_ALWAYS = '_cloud_';
+async function load_caster() {
+  const explicit = st.fighters && st.fighters.model && st.fighters.model !== CLOUD_ALWAYS ? st.fighters.model : '';
+  const m = explicit || st.casterAuto || '';
+  st.casterParty = null;
+  const list = await inv('fx.enemy_models');
+  st.enemyModels = list.ok || [];
+  const sel = $('#fg-model');
+  const want = st.fighters && st.fighters.model;
+  if (sel) { sel.innerHTML = '<option value="">Automatic (Cloud; the enemy that casts the effect when the script needs its joints)</option><option value="' + CLOUD_ALWAYS + '">Cloud (always)</option>' + st.enemyModels.map(x => '<option value="' + esc(x.name) + '">' + esc(x.name) + '</option>').join(''); sel.value = want === CLOUD_ALWAYS || (want && st.enemyModels.some(x => x.name === want)) ? want : ''; }
+  if (m && st.enemyModels.some(x => x.name === m)) { const p = await inv('fx.party', { model: m }); st.casterParty = p.ok && !p.ok.problem ? p.ok : null; if (!st.casterParty) status('the caster model ' + m + ': ' + ((p.ok && p.ok.problem) || p.refused || 'not read')); }
+  st.casterName = st.casterParty ? m : '';
+  if (st.player) st.player.set_caster_party(st.casterParty);
+}
+// (0.6.0) the caster the effect needs: Automatic keeps Cloud unless the script names a joint Cloud lacks; then the enemy of the opened mod whose attack plays this effect and whose model has the joint; else one plain line
+async function auto_caster(pv) {
+  st.casterNote = ''; st.casterLeftOut = '';
+  if (!pv.ok || !pv.frames) return;
+  const need = FG.bones_needed(pv.frames), cloud_n = st.party && st.party.bones ? st.party.bones.length : 23, mode = (st.fighters && st.fighters.model) || '';
+  let auto = '';
+  if (mode === '' && need.caster > cloud_n) {
+    const num = st.fx && typeof st.fx.number === 'number' ? st.fx.number : null;
+    const r = await inv('fx.caster_for', { number: num, need: need.caster }), c = r && r.ok;
+    if (c && c.name) { auto = c.name; st.casterNote = 'Caster: ' + c.name + ' (the script names joint ' + need.caster + ' of its caster; Cloud has ' + cloud_n + '. ' + c.name + ' is an enemy of this mod whose attack plays this effect)'; }
+    else st.casterNote = 'The script names joint ' + need.caster + ' of its caster and Cloud has ' + cloud_n + '; ' + ((c && c.why) || 'no caster model was found') + '. Pick a caster model in the Fighters panel (F).';
+  }
+  if (auto !== (st.casterAuto || '') || (mode === '' && !auto && st.casterName) || (mode && mode !== CLOUD_ALWAYS && st.casterName !== mode)) { st.casterAuto = auto; await load_caster(); }
+  const have = st.casterParty ? st.casterParty.bones.length : cloud_n, who = st.casterParty ? (st.casterName || 'the caster model') : 'Cloud';
+  if (need.caster > have) st.casterLeftOut = 'Left out: line' + (need.caster_lines.length > 1 ? 's ' : ' ') + need.caster_lines.join(', ') + ' name' + (need.caster_lines.length > 1 ? '' : 's') + ' joint ' + need.caster + ' of the caster; ' + who + ' has ' + have + '. A model line tied to a joint that is not there is not drawn; a sprite line is drawn at the last joint instead.';
+  const nt = st.party && st.party.bones ? st.party.bones.length : 23;
+  if (need.targets > nt) st.casterLeftOut += (st.casterLeftOut ? ' ' : '') + 'Left out: line' + (need.target_lines.length > 1 ? 's ' : ' ') + need.target_lines.join(', ') + ' name joint ' + need.targets + ' of the targets; the stand-in targets have ' + nt + '.';
+}
+const scene_of = () => FG.scene(st.party && !st.party.problem ? st.party : null, st.targets, st.fighters, st.casterParty);
 async function load_sections() {
+  st.cams = null;
   const r = await inv('fx.sections');
   st.sections = r.ok || [];
   if (r.refused) $('#sections').textContent = r.refused;
   const p = await inv('fx.party');
   st.party = p.ok || { problem: p.refused };
   if (st.player) st.player.set_party(st.party);
+  await load_caster();
   const h = await inv('fx.handles');
   st.handles = h.ok || [];
   draw_list();
@@ -370,6 +406,9 @@ async function fetch_frames(serial, req) {
   if (!r.ok) { status(r.refused, true); return null; }
   const pv = r.ok;
   st.lastPreview = pv;
+  if (pv.skin_poses && pv.frames) for (const [f, di, mm] of pv.skin_poses.list) { const d = pv.frames[f] && pv.frames[f].d[di]; if (d) d.skin = mm; }      // (0.6.0) each skinned model draw carries its pose
+  await auto_caster(pv);
+  if (pv.ok && pv.frames) P.recut(pv.frames, { actors: scene_of().actors, mask: pv.mask });
   if (!pv.ok) { st.sec = null; if (st.player) st.player.set_section(null); render(); draw_editor(); return { ok: false, refused: pv.refused || st.reading.verdict }; }
   // the frame sequence played: the cast's frames, then (the loop on) the loop task's walk, its sounds only when due
   const seq = pv.frames.slice(0, pv.length), map = seq.map((x, i) => i);
@@ -380,12 +419,19 @@ async function fetch_frames(serial, req) {
   if (st.player) st.player.set_section(st.sec);
   st.bones = FG.bones_named(st.sec.frames);
   st.rnd = st.rnd || new P.RandomBones();
+  await cam_refresh();
   st.tick = Math.min(st.tick, Math.max(0, T.ticks(seq.length, st.rate) - 1));
   await load_sounds(pv.sounds);
   sound_bars();
   set_range();
   render();
   draw_editor();
+  const lim = preview_limits(pv);
+  $('#secinfo').querySelectorAll('.lim').forEach(x => x.remove());
+  if (lim.length) $('#secinfo').insertAdjacentHTML('beforeend', '<div class="note lim"><b>Not shown exactly by this preview:</b><br>' + lim.map(esc).join('<br>') + '</div>');
+  $('#secinfo').querySelectorAll('.cast').forEach(x => x.remove());
+  if (st.casterNote || st.casterLeftOut) $('#secinfo').insertAdjacentHTML('beforeend', '<div class="note cast">' + esc(st.casterNote || '') + (st.casterNote && st.casterLeftOut ? '<br>' : '') + (st.casterLeftOut ? '<b>' + esc(st.casterLeftOut) + '</b>' : '') + '</div>');
+  if ($('#fg-note')) $('#fg-note').textContent = st.casterNote || '';
   const miss = (pv.assets || []).filter(a => a.problems && a.problems.length).map(a => 'file ' + a.i + ': ' + a.problems.join('; '));
   $('#secinfo').querySelectorAll('.miss').forEach(x => x.remove());
   if (miss.length) $('#secinfo').insertAdjacentHTML('beforeend', '<div class="bad miss">' + esc(miss.join(' | ')) + '</div>');
@@ -537,10 +583,63 @@ function cur_frame() {
 function ctx_now(parts) {
   const aspect = $('#aspect').checked ? 16 / 9 : 4 / 3;
   let cam = P.camera(st.view, aspect);
+  const cv = st.camviews && st.camviews.views;
+  if (cv && cv.length) { const fn = cur_frame(); cam = P.look_camera(cv[Math.max(0, Math.min(cv.length - 1, fn))], aspect); }   // (0.6.0) the spell's camera file, played
+  else if (st.plain) cam = P.look_camera([10000, -5000, 6000, 0, 400, 300, 512, 0], aspect);
   if (parts && parts.shake) { const s = FX.shake_world(FX.cam_shorts(cam.R), parts.shake); cam = Object.assign({}, cam, { eye: [cam.eye[0] - s[0], cam.eye[1] - s[1], cam.eye[2] - s[2]] }); }
   // (S4) every actor at its place whatever the Fighters menu shows (fighters.js scene: the effect's numbers never change)
-  const sc = FG.scene(st.party && !st.party.problem ? st.party : null, st.targets, st.fighters);
+  const sc = scene_of();
   return { cam, actors: sc.actors, mask: st.sec ? st.sec.mask : 0x10, rnd: st.rnd, scene: sc };
+}
+// ---- (0.6.0) the camera of the effect: the spell's camera file played by the DLL's camera player (wasm), or the preview's own orbit
+function cam_note(t, bad) { const n = $('#camnote'); if (n) { n.textContent = t; n.className = bad ? 'bad' : 'note'; } }
+async function cam_refresh() {
+  const sel = $('#camsel');
+  if (!sel) return;
+  if (!st.cams) {
+    st.cams = ((await inv('fx.camera_list')).ok) || [];
+    sel.innerHTML = '<option value="orbit">own camera (drag)</option><option value="auto">the spell\'s camera</option>' + st.cams.map(c => '<option value="' + c.number + '">0x' + c.number.toString(16) + ' ' + esc(c.file.replace(/\.txt$/i, '')) + '</option>').join('');
+    sel.value = 'auto'; sel.onchange = () => { st.camviews = null; cam_refresh().then(() => render()); };
+  }
+  st.camviews = null; cam_note('');
+  let want = sel.value, number = null, why = '';
+  if (want === 'auto') {
+    const num = st.fx && typeof st.fx.number === 'number' ? st.fx.number : null;
+    const sp = num === null ? [] : ((await inv('fx.spell_cameras', { number: num })).ok || []);
+    const pick = sp.map(x => (st.targets > 1 ? (x.multi !== null ? x.multi : x.single) : (x.single !== null ? x.single : x.multi))).find(x => x !== null && x !== undefined);
+    if (pick === undefined) { cam_note(num === null ? '' : 'no spell of the opened config plays this effect with a camera of its own: the preview\'s own camera'); return; }
+    if (pick === 0xffff) { cam_note('the spell plays this effect with no camera of its own (camera 0xffff = none): the preview\'s own camera is used'); return; }
+    number = pick; why = ' (the camera of ' + sp[0].spell + ')';
+  } else if (want !== 'orbit') number = Number(want);
+  if (number === null) return;
+  if (!st.sec || !st.sec.frames) return;
+  const sc = scene_of();
+  const actors = []; for (let t = 0; t < 15; t++) { const a = sc.actors[t]; actors.push(a ? { place: [a.pos[0], a.pos[2]], bones: a.bones.slice(0, 50), body: Math.min(1, a.bones.length - 1) } : null); }
+  const r = await inv('fx.camera_views', { number, frames: Math.min(700, Math.max(1, st.sec.length || st.sec.frames.length)), caster: 0, mask: st.sec.mask, home: [[10000, -5000, 6000], [0, 400, 300]], actors });
+  const v = r.ok;
+  if (!v || v.problem || r.refused) { cam_note((v && v.problem) || r.refused || 'the camera could not be played', true); return; }
+  st.camviews = v;
+  cam_note('camera 0x' + number.toString(16) + ' (' + v.file + ')' + why + ' played by the DLL\'s camera player on the preview\'s stand-in fighters: approximate (places, the unit of one in a rare frame, roll not drawn)');
+}
+// (0.6.0) what the preview cannot show, or shows approximately, in THIS script, in plain words with the lines (sxfx.js ITEM_FIELDS indices)
+function preview_limits(pv) {
+  const it = (pv.script && pv.script.items) || [], out = [], by = {};
+  const skinned = new Set((((pv.script && pv.script.file) || pv.file || [])).map((f, i) => f && f.morph_name && /\.skn$/i.test(f.morph_name) ? i : -1).filter(i => i >= 0));     // files with a skin= skeleton: their clips ARE played (0.6.0)
+  const add = (k, ln) => { (by[k] = by[k] || []).push(ln); };
+  for (const x of it) {
+    const kind = x[0], line = x[11], face = x[40], given = x[7], at = x[2];
+    if (kind === 4 && (face & 4)) add('face=bone: the model is drawn upright at the bone, not in the bone\'s own axes', line);
+    if (kind === 4 && x[3] & 0x1f && !skinned.has(x[1])) add('clip=, keys=, speed=, play= or mix= on a file without a skin= skeleton: there is no clip to play; the model stands in its rest shape', line);
+    if ((kind === 1 || kind === 4) && (given & 0x60) && at !== 2) add('result= or land=: the game\'s order of the cast\'s results is not known here; result N is taken as the Nth target in turn', line);
+    if (kind === 2 && x[1]) add('hit next / hit round: shown as an ordinary hit ring; the game shows the results (damage numbers) itself', line);
+    if (kind === 11) add('parts: the enemy\'s model look is changed by the game; the preview does not change any look', line);
+    if (kind === 10) add('map: the battle\'s map change is done by the game; not played here', line);
+    if (kind === 9) add('move: the cast waits for a move of the game\'s; not played here', line);
+  }
+  for (const [k, lines] of Object.entries(by)) if (k) out.push('line' + (lines.length > 1 ? 's ' : ' ') + [...new Set(lines)].slice(0, 12).join(', ') + (lines.length > 12 ? ' ...' : '') + ' - ' + k);
+  const files = (pv.script && pv.script.file) || pv.file || [];
+  if (pv.skin_poses && pv.skin_poses.why) for (const w of pv.skin_poses.why) out.push(w);       // a skeleton that cannot be played: why, and that the model stands in its rest shape
+  return out;
 }
 function set_range() {
   const len = st.sec && st.sec.frames ? st.sec.frames.length : 0;
@@ -559,14 +658,15 @@ function hits_now(u) {
 function render() {
   if (!st.player) return null;
   const fr = st.sec && st.sec.frames ? st.sec.frames : [];
-  const v = T.view(fr, fr.length, st.tick, st.rate);
+  const v = T.view(fr, fr.length, st.tick, st.rate, st.sec && st.sec.script ? { items: st.sec.script.items, loop: st.sec.loop && st.sec.loop.on ? st.sec.loop : null, map: st.seqFrame } : null);
   const page = v.page >= 0 ? v.page : v.u;
   const lag = FX.lagged(fr, page), now = fr[page];
   const parts = { stage: FX.stage_of(lag), shake: FX.shake_of(lag), actors: FX.actors_of(lag), fills: v.page >= 0 ? FX.fills_of(now) : [], back: now ? FX.back_of(now) : null };
+  if (st.plain) { parts.stage = { hide_floor: true }; parts.back = [31 / 255, 33 / 255, 38 / 255]; parts.shake = null; parts.actors = {}; parts.fills = []; }   // (0.6.0) plain = models and sprites only (the comparison's top row draws nothing else): no fills or flashes either
   const ctx = ctx_now(parts);
   st.rnd = st.rnd || new P.RandomBones();
-  const stats = st.player.render(v, ctx, { hits: hits_now(v.u), parts, fighters: Object.assign({}, ctx.scene, { bones: st.bones, targets: st.targets }) });
-  st.lastStats = Object.assign({ tick: st.tick, u: v.u, k: v.k, n: v.n, page: v.page, frame: st.seqFrame[v.u], table_sprites: v.sprites.length, table_models: v.models.length,
+  const stats = st.player.render(v, ctx, { hits: st.plain ? [] : hits_now(v.u), parts, fighters: st.plain ? Object.assign({}, ctx.scene, { drawn: [], look: 'none', hits: false, bones: st.bones, targets: st.targets }) : Object.assign({}, ctx.scene, { bones: st.bones, targets: st.targets }) });
+  st.lastStats = Object.assign({ caster: st.casterName || 'Cloud', caster_note: st.casterNote || '', left_out: st.casterLeftOut || '', tick: st.tick, u: v.u, k: v.k, n: v.n, page: v.page, frame: st.seqFrame[v.u], table_sprites: v.sprites.length, table_models: v.models.length,
                                  fills_on: parts.fills.length, stage: parts.stage, shake: parts.shake, actors_set: Object.keys(parts.actors).length, back: parts.back }, stats);
   const secs = (v.u + v.k / v.n) / 15;
   const fnum = st.seqFrame[v.u];
@@ -630,6 +730,7 @@ function fighters_ui() {
   for (const k of ['caster', 'party', 'targets', 'bystander', 'hits']) $('#fg-' + k).checked = !!f[k];
   for (const r of document.querySelectorAll('input[name=fglook]')) r.checked = r.value === f.look;
   $('#fg-count').value = String(st.targets);
+  if ($('#fg-model')) $('#fg-model').value = f.model || '';
   $('#fg-by').textContent = st.targets >= 6 ? ' (none with 6 targets)' : '';
   $('#fighters').textContent = 'Fighters' + (f.look === 'none' || FG.all_hidden(f) ? ' (hidden)' : f.look === 'markers' ? ' (markers)' : '');
 }
@@ -645,6 +746,7 @@ function toggle_fpanel(on) { const p = $('#fpanel'); p.hidden = on === undefined
 function hook_fighters() {
   $('#fighters').onclick = () => toggle_fpanel();
   for (const k of ['caster', 'party', 'targets', 'bystander', 'hits']) $('#fg-' + k).onchange = () => set_fighters(Object.assign({}, st.fighters, { [k]: $('#fg-' + k).checked }));
+  $('#fg-model').onchange = async () => { set_fighters(Object.assign({}, st.fighters, { model: $('#fg-model').value })); await load_caster(); const t = st.tick; await after_edit(true); set_tick(t); };
   for (const r of document.querySelectorAll('input[name=fglook]')) r.onchange = () => set_fighters(Object.assign({}, st.fighters, { look: r.value }));
   $('#fg-hide').onclick = () => set_fighters(FG.hide_all(st.fighters, true));
   $('#fg-show').onclick = () => set_fighters(Object.assign(FG.hide_all(st.fighters, false), { look: st.fighters.look === 'none' ? 'cloud' : st.fighters.look }));
@@ -665,7 +767,7 @@ function hook_ui() {
   $('#targets').onchange = async () => { st.targets = Number($('#targets').value); inv('app.settings', { targets: st.targets }); fighters_ui(); const t = st.tick; await after_edit(true); set_tick(t); };
   $('#passes').onchange = async () => { st.loopPasses = Number($('#passes').value) || 2; await after_edit(true); };
   $('#aspect').onchange = render;
-  $('#camreset').onclick = () => { st.view = {}; render(); };
+  $('#camreset').onclick = () => { st.view = {}; st.camviews = null; if ($('#camsel')) $('#camsel').value = 'orbit'; cam_note(''); render(); };
   $('#newproj').onclick = () => new_project();
   $('#openproj').onclick = () => open_project();
   $('#saveproj').onclick = () => save(false);
@@ -708,7 +810,7 @@ function hook_ui() {
   ta.onclick = () => { const l = ta.value.slice(0, ta.selectionStart).split('\n').length - 1; st.sel = new Set([l]); tl.set({ sel: st.sel }); draw_forms(); };
   const cv = $('#view');
   let drag = null;
-  cv.onmousedown = e => { drag = [e.clientX, e.clientY, P.camera(st.view)]; };
+  cv.onmousedown = e => { if (st.camviews) { $('#camsel').value = 'orbit'; st.camviews = null; cam_note(''); } drag = [e.clientX, e.clientY, P.camera(st.view)]; };
   window.addEventListener('mouseup', () => { drag = null; });
   window.addEventListener('mousemove', e => { if (!drag) return; const c = drag[2]; st.view = { yaw: c.yaw - (e.clientX - drag[0]) * 0.008, pitch: Math.max(-0.2, Math.min(1.45, c.pitch + (e.clientY - drag[1]) * 0.006)), dist: c.dist, focus: c.focus }; render(); });
   cv.onwheel = e => { e.preventDefault(); const c = P.camera(st.view); st.view = { yaw: c.yaw, pitch: c.pitch, dist: Math.max(1500, Math.min(40000, c.dist * (e.deltaY > 0 ? 1.12 : 0.89))), focus: c.focus }; render(); };
@@ -946,6 +1048,8 @@ window.SxPage = Object.freeze({
   ready: () => st.ready,
   runSelfTest: async () => { const r = await runSelfTest(); show_self(r); return r; },
   reportText: (j) => reportText(j),
+  // (0.6.0) the acceptance sheets: no stand-ins, no floor, no stage or fill, no shake, a flat backdrop, and the fixed home camera where the spell has none: only the effect's own draws
+  setPlain: (on) => { st.plain = !!on; return { ok: true, plain: st.plain }; },
   openByName: async (name, targets, rate) => {
     window.__hidden = true;
     const s = st.sections.find(x => (x.name || '').toLowerCase() === String(name).toLowerCase() || x.hex === String(name).toLowerCase());

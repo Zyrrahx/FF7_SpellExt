@@ -1,1 +1,1 @@
-SpellExt Config: app/core (copied by build/copy_shared.sh)
+FF7_SpellExt/tools/spellext_config_app/app/core

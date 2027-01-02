@@ -76,3 +76,29 @@ export function lerp(a, b, from, to, f) {
   if (to <= from || a === b) return a;
   return a + Math.trunc((b - a) * (f - from) / (to - from));
 }
+
+// (0.6.0) skn_skin: the skeleton file's vertices (20 bytes each: x y z as floats, four bone numbers, four weights) posed by the bones' matrices (12 floats a bone,
+// 3 rows of 4), float by float as the DLL's C does it. Returns Float32Array(3 * verts).
+export function skin_fill(vert, verts, m) {
+  const f = Math.fround, dv = new DataView(vert.buffer, vert.byteOffset, vert.byteLength), out = new Float32Array(3 * verts);
+  for (let i = 0; i < verts; i++) {
+    const o = 20 * i, x = dv.getFloat32(o, true), y = dv.getFloat32(o + 4, true), z = dv.getFloat32(o + 8, true);
+    const b0 = vert[o + 12], w0 = vert[o + 16];
+    if (w0 === 255) {
+      const a = 12 * b0;
+      out[3 * i] = f(f(f(f(m[a] * x) + f(m[a + 1] * y)) + f(m[a + 2] * z)) + m[a + 3]);
+      out[3 * i + 1] = f(f(f(f(m[a + 4] * x) + f(m[a + 5] * y)) + f(m[a + 6] * z)) + m[a + 7]);
+      out[3 * i + 2] = f(f(f(f(m[a + 8] * x) + f(m[a + 9] * y)) + f(m[a + 10] * z)) + m[a + 11]);
+      continue;
+    }
+    let s0 = 0, s1 = 0, s2 = 0;
+    for (let k = 0; k < 4 && vert[o + 16 + k]; k++) {
+      const w = f(vert[o + 16 + k] * f(1 / 255)), a = 12 * vert[o + 12 + k];
+      s0 = f(s0 + f(w * f(f(f(f(m[a] * x) + f(m[a + 1] * y)) + f(m[a + 2] * z)) + m[a + 3])));
+      s1 = f(s1 + f(w * f(f(f(f(m[a + 4] * x) + f(m[a + 5] * y)) + f(m[a + 6] * z)) + m[a + 7])));
+      s2 = f(s2 + f(w * f(f(f(f(m[a + 8] * x) + f(m[a + 9] * y)) + f(m[a + 10] * z)) + m[a + 11])));
+    }
+    out[3 * i] = s0; out[3 * i + 1] = s1; out[3 * i + 2] = s2;
+  }
+  return out;
+}

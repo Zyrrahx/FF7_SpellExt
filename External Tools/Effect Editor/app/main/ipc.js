@@ -48,8 +48,8 @@ function clip_of(c) {
 }
 
 export const ROUTES = Object.freeze(['app.state', 'app.pick_folder', 'app.open_recent', 'app.open_default', 'app.settings',
-  'fx.sections', 'fx.section', 'fx.sound', 'fx.party', 'selftest.run', 'selftest.save',
-  'fx.read_text', 'fx.frames', 'fx.handles', 'fx.numbers', 'fx.prefix', 'project.new_from', 'project.open', 'project.save',
+  'fx.sections', 'fx.section', 'fx.sound', 'fx.party', 'fx.enemy_models', 'fx.caster_for', 'selftest.run', 'selftest.save',
+  'fx.read_text', 'fx.frames', 'fx.handles', 'fx.camera_list', 'fx.spell_cameras', 'fx.camera_views', 'fx.numbers', 'fx.prefix', 'project.new_from', 'project.open', 'project.save',
   'project.save_as', 'export.choose', 'export.run',
   'install.plan', 'install.reinstall_plan', 'install.commit', 'install.status', 'install.uninstall_plan', 'install.uninstall_commit', 'install.show_backup',
   'sound.import', 'sound.import_pcm', 'sound.import_game', 'sound.render', 'sound.pending', 'sound.route', 'sound.games', 'sound.view',
@@ -260,7 +260,9 @@ export class Host {
           if (!isText(b.script, TEXT_MAX)) return { refused: 'no script' };
           return this.fx.call('bake_budget', { script: b.script });
         }
-        case 'fx.party': return this.fx.call('party');
+        case 'fx.party': return this.fx.call('party', { model: typeof b.model === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(b.model) ? b.model : null });
+        case 'fx.enemy_models': return this.fx.call('enemy_models');
+        case 'fx.caster_for': return this.fx.call('caster_for', { number: Number.isInteger(b.number) ? b.number : null, need: Number.isInteger(b.need) && b.need > 0 && b.need < 255 ? b.need : 1 });
         case 'selftest.run': {
           const r = await this.fx.call('selftest');
           if (r.refused) return r;
@@ -300,6 +302,17 @@ export class Host {
           return this.fx.call('preview', { script: b.script, section: b.section, number, targets: t, loop_passes: passes, muted });
         }
         case 'fx.handles': return this.fx.call('handles');
+        case 'fx.camera_list': return this.fx.call('camera_list');
+        case 'fx.spell_cameras': return Number.isInteger(b.number) ? this.fx.call('spell_cameras', { number: b.number }) : { refused: 'no effect number' };
+        case 'fx.camera_views': {                      // (0.6.0) numbers only, bounded: the camera file is read by the worker from the opened config
+          const num = x => Number.isFinite(x) && Math.abs(x) < 1e6;
+          const v3 = v => Array.isArray(v) && v.length === 3 && v.every(num);
+          if (!Number.isInteger(b.number) || !Number.isInteger(b.frames) || b.frames < 1 || b.frames > 700 || !Number.isInteger(b.caster) || b.caster < 0 || b.caster > 14 ||
+              !Number.isInteger(b.mask) || !Array.isArray(b.home) || b.home.length !== 2 || !b.home.every(v3) || !Array.isArray(b.actors) || b.actors.length !== 15) return { refused: 'bad camera arguments' };
+          const actors = b.actors.map(a => (a && Array.isArray(a.place) && a.place.length === 2 && a.place.every(num) && Array.isArray(a.bones) && a.bones.length <= 50 && a.bones.every(v3) && Number.isInteger(a.body)
+                                              ? { place: a.place, bones: a.bones, body: a.body } : null));
+          return this.fx.call('camera_views', { number: b.number, frames: b.frames, caster: b.caster, mask: b.mask, home: b.home, actors });
+        }
         case 'fx.numbers': return this.fx.call('numbers');
         case 'fx.prefix': {
           if (typeof b.prefix !== 'string' || b.prefix.length > 8) return { refused: 'no prefix' };

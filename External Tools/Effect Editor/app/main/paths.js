@@ -40,9 +40,9 @@ export function url_allowed(url) {
 // --shot-targets N (each as "--x V" or "--x=V"); anything else is left alone
 export function parse_argv(args) {
   const out = { config: null, game: null, 'self-test-out': null, shots: null, open: null, 'shot-ticks': null, 'shot-rate': null,
-                'shot-targets': null, 'smoke-out': null, 'tail-check': null, 'project-dir': null, 'export-dir': null, 'editor-smoke': null, 'editor-shots': null, 'sound-files': null, 'asset-files': null };   // (S4) asset-files: the hidden runs' import dialogs   // (S3) sound-files: the hidden runs' Import... answers
+                'shot-targets': null, 'smoke-out': null, 'tail-check': null, 'project-dir': null, 'export-dir': null, 'editor-smoke': null, 'editor-shots': null, 'sound-files': null, 'asset-files': null, plain: null, 'shot-plan': null };   // (S4) asset-files: the hidden runs' import dialogs   // (S3) sound-files: the hidden runs' Import... answers
   for (let i = 0; i < args.length; i++) {
-    const m = /^--(config|game|self-test-out|shots|open|shot-ticks|shot-rate|shot-targets|smoke-out|tail-check|project-dir|export-dir|editor-smoke|editor-shots|sound-files|asset-files)(?:=(.*))?$/.exec(args[i]);
+    const m = /^--(config|game|self-test-out|shots|open|shot-ticks|shot-rate|shot-targets|smoke-out|tail-check|project-dir|export-dir|editor-smoke|editor-shots|sound-files|asset-files|plain|shot-plan)(?:=(.*))?$/.exec(args[i]);
     if (!m) continue;
     if (m[2] !== undefined) out[m[1]] = m[2];
     else if (i + 1 < args.length) out[m[1]] = args[++i];

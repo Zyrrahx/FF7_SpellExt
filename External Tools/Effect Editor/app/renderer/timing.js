@@ -22,7 +22,7 @@ export function at(tick, length, rate) {
   return { u, k, n, ended: u >= length || (k > 0 && u + 1 >= length) };
 }
 
-const live = d => !d[d.length - 1];                    // the last field: cut by the budget (not drawn)
+const live = d => !d[d[0] === 1 ? 28 : 39];              // the `cut` field (sxfx.js SPRITE_FIELDS / MODEL_FIELDS): cut by the budget (not drawn)
 
 // textureNumCalls after the advancing call of each update u (FFNx's count of indexed draws in that call)
 export function call0_counts(frames) {
@@ -38,7 +38,7 @@ const counts_cache = new WeakMap();
 function counts(frames) { let c = counts_cache.get(frames); if (!c) { c = call0_counts(frames); counts_cache.set(frames, c); } return c; }
 
 // what tick (u, k) shows: { sprites: [draw], models: [{now, prev, w}], sprite_blends: [{now, prev, w}], events, page }
-export function view(frames, length, tick, rate) {
+export function view(frames, length, tick, rate, follow) {
   const s = at(tick, length, rate);
   const out = { u: s.u, k: s.k, n: s.n, ended: s.ended, sprites: [], models: [], events: null, page: -1, sprite_blends: [] };
   if (s.u >= length) return out;
@@ -69,7 +69,9 @@ export function view(frames, length, tick, rate) {
       if (tnc[s.u] === 1) { const p = saved.get('S' + i++); if (p) out.sprite_blends.push({ now: d, prev: p, w }); }
     } else {
       const p = saved.get('M' + i++) || null;
-      out.models.push({ now: d, prev: p, w: p ? w : 0 });
+      // (0.6.0) effect_follow on (the DLL's default): the DLL mixes each model with the line it goes on from, not FFNx's draw of the same running number
+      if (follow) out.models.push({ now: d, prev: null, w: 0, follow: { items: follow.items, loop: follow.loop, was: follow.map ? follow.map[s.u] : s.u, f: follow.map ? follow.map[s.u + 1] : s.u + 1, k: s.k, n: s.n, old_of: (j, t) => f0.d.find(x => x[0] === 4 && !x[39] && x[1] === j && x[3] === t) || null } });
+      else out.models.push({ now: d, prev: p, w: p ? w : 0 });
     }
   }
   return out;

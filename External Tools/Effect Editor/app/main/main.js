@@ -181,13 +181,15 @@ async function hidden_run(win, host) {
     const ticks = String(argv['shot-ticks'] || '0,6,10,14,20').split(',').map(Number);
     const rate = Number(argv['shot-rate'] || 15);
     const targets = Number(argv['shot-targets'] || 1);
+    const plan = argv['shot-plan'] ? JSON.parse(fs.readFileSync(String(argv['shot-plan']), 'utf8')) : null;      // (0.6.0) the acceptance sheets: NAME -> its ticks
+    if (argv.plain) await js('window.SxPage.setPlain(true)');
     for (const spec of names) {
       const [name, tg] = spec.split(':');           // NAME or NAME:TARGETS
       const nt = Number(tg || targets);
       const o = JSON.parse(await js('window.SxPage.openByName(' + JSON.stringify(name) + ', ' + nt + ', ' + rate + ').then(r => JSON.stringify(r))'));
       step('open_' + name, o);
       if (!o.ok) { result.ok = false; continue; }
-      for (const t of ticks) {
+      for (const t of (plan && plan[name] ? plan[name] : ticks)) {
         const s = JSON.parse(await js('window.SxPage.shot(' + t + ').then(r => JSON.stringify(r))'));
         if (!s.png) { step('shot_' + name + '_' + t, s); result.ok = false; continue; }
         const file = name + '_r' + rate + '_t' + nt + '_tick' + String(t).padStart(3, '0') + '.png';

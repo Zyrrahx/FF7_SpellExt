@@ -1,4 +1,4 @@
-spellext.c md5 100ab1a0e2018bbdcf7d9165811c8031 (stage 7 merged source: stage 6 + atb_dex_always + item_sort_type)
-extracted.inc md5 cfe5f98b849b8c3f24d380317d8bb0f9
-sxfx_core.c md5 4f2e426145c63cd6b7a62f34ccf46b17
-sxfx.wasm sha256 e5619563f6ff0f7821db5b71aad162c05e512f607f0775f93f15438d359ec654
+source: src/spellext.c of FF7 SpellExt 1.2 (the part that reads and plays effects)
+extracted.inc md5 caac9049767965e19bf6a13efb043c2b   (the cut; built with long double -> double)
+sxfx_core.c md5 9afa186860774460d83d60b894d79d24
+sxfx.wasm sha256 bf7654dce555bdd2b4b94c39b844380fd551c4afe633038e94dfc2769c57aff8

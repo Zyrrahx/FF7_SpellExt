@@ -28,11 +28,12 @@ typedef long LONG;
 #ifndef NULL
 #define NULL ((void *)0)
 #endif
+#define SKN_NO_X87 1            /* (0.6.0) the skin reader's square root without the x87 asm (wasm has none; sqrtf is correctly rounded, so the same float) */
 #define WITH_SCRIPTS 1
 #define WITH_CAMERAS 1
 #include "extracted.inc"
 
-#define SXFX_ABI        2                   /* bumped when an output changes shape (2: S1, the editor's exports) */
+#define SXFX_ABI        3                   /* bumped when an output changes shape (2: S1, the editor's exports) */
 #define IN_MAX          (8 << 20)           /* an input text (a .MRF is up to 7.4 MB; scripts at most 512 KB) */
 #define OUT_MAX         (2 << 20)
 #define POOL_ITEMS      65536               /* one script needs at most NFX_ITEMS_MAX (the DLL's native_pool_room) */
@@ -209,20 +210,21 @@ static void summary_json(int size)
     o_s(",\"length\":"); o_i(scr.length); o_s(",\"lines\":"); o_i(scr.count); o_s(",\"used\":"); o_i(scr_used);
     o_s(",\"stage\":"); o_i(scr.stage); o_s(",\"fill\":"); o_i(scr.fill); o_s(",\"shake\":"); o_i(scr.shake);
     o_s(",\"actors\":"); o_i(scr.actors); o_s(",\"centre\":"); o_i(scr.centre); o_s(",\"screen\":"); o_i(scr.screen);
-    o_s(",\"arena\":"); o_i(scr.arena); o_c(',');
+    o_s(",\"arena\":"); o_i(scr.arena);
+    /* (ABI 3, 0.6.0) the counts of the newer lines of the script (the reader's own struct nfx_script) */
+    o_s(",\"path\":"); o_i(scr.path); o_s(",\"hits_next\":"); o_i(scr.hits_next); o_s(",\"land\":"); o_i(scr.land);
+    o_s(",\"hits_round\":"); o_i(scr.hits_round); o_s(",\"move_hold\":"); o_i(scr.move_hold); o_s(",\"map_ask\":"); o_i(scr.map_ask);
+    o_c(',');
 }
 
-/* the validator's targets table (sxr_check script_check): sprites, models and hits for 1-6 targets; (more enemies, stage 7)
-   and for 7-11, in a battle of 4 + targets actors (nfx_actor_end, as the DLL's nfx_actor_end_now sets it): entries 1-6 are
-   what they were */
-#define TARGETS_MOST    11
+/* the validator's targets table (sxr_check script_check): sprites, models and hits for 1-6 targets */
 static void targets_json(void)
 {
-    int k, n, fr, i, t, saved = nfx_actor_end;
+    static const int counts[6] = { 1, 2, 3, 4, 5, 6 };
+    int k, n, fr, i, t;
     o_s(",\"targets\":[");
-    for (k = 0; k < TARGETS_MOST; k++) {
-        int targets = k + 1, mask = 0, caster = 0, done = 0, hits = 0, twice = 0;
-        nfx_actor_end = targets > 6 ? 4 + targets : NFX_ACTORS_GAME;
+    for (k = 0; k < 6; k++) {
+        int targets = counts[k], mask = 0, caster = 0, done = 0, hits = 0, twice = 0;
         int peak = 0, peak_at = 0, mpeak = 0, mpeak_at = 0;
         for (n = 0; n < targets; n++) mask |= 1 << (4 + n);
         for (fr = 0; fr < scr.length; fr++) {
@@ -242,13 +244,12 @@ static void targets_json(void)
             if (due & done) twice++;
             done |= due;
         }
-        for (n = 0; n < NFX_ACTORS_MOST; n++) hits += (done >> n) & 1;
+        for (n = 0; n < 10; n++) hits += (done >> n) & 1;
         if (k) o_c(',');
         o_s("{\"n\":"); o_i(targets); o_s(",\"mask\":"); o_i(mask); o_s(",\"sprites\":"); o_i(peak); o_s(",\"sprite_frame\":"); o_i(peak_at);
         o_s(",\"models\":"); o_i(mpeak); o_s(",\"model_frame\":"); o_i(mpeak_at); o_s(",\"hit\":"); o_i(hits); o_s(",\"twice\":"); o_i(twice); o_c('}');
     }
     o_c(']');
-    nfx_actor_end = saved;
 }
 
 static struct nfx_loop_keys loop_now;   /* a copy of the section's keys: the reader may settle them (nfx_loop_check) */
@@ -258,10 +259,12 @@ static void read_script(int n, const struct nfx_loop_keys *loop)
     in_text[n] = 0;
     said_reset();
     memset(&scr, 0, sizeof scr);
-    nfx_morph_count = 0;                /* one reading per call (the DLL empties it before each reading: native_morphs_forget) */
+    memset(pool, 0, sizeof pool);   /* the native build's stack/bss is not zero like wasm's memory: items' unread words must not differ */
+    nfx_morph_count = 0; nfx_map_name_count = 0; nfx_skin_name_count = 0;   /* (0.6.0) the map line's and the skin clips' name tables is interned per process: one reading per call, so wasm and native agree (the editor does not play a map change) */                /* one reading per call (the DLL empties it before each reading: native_morphs_forget) */
     scr_used = nfx_parse_loop(in_text, (DWORD)n, &scr, pool, 0, POOL_ITEMS, say, loop ? &loop_now : NULL);
     scr_ok = scr.usable && !refusals;
     scr_loop = loop && scr_ok ? loop_now.on : 0;
+    if (scr.usable) nfx_follow_pairs(pool + scr.first, scr.count, loop && loop_now.given && loop_now.on ? &loop_now : NULL);   /* (0.6.0) as the DLL does after reading a script: which line goes on from which (before, wrap) */
     memset(pages_of, 0, sizeof pages_of);
 }
 
@@ -272,10 +275,12 @@ SXFX_EXPORT("script_plain") int script_plain(int n)
     in_text[n] = 0;
     said_reset();
     memset(&scr, 0, sizeof scr);
-    nfx_morph_count = 0;
+    memset(pool, 0, sizeof pool);   /* the native build's stack/bss is not zero like wasm's memory: items' unread words must not differ */
+    nfx_morph_count = 0; nfx_map_name_count = 0; nfx_skin_name_count = 0;   /* (0.6.0) the map line's and the skin clips' name tables is interned per process: one reading per call, so wasm and native agree (the editor does not play a map change) */
     scr_used = nfx_parse(in_text, (DWORD)n, &scr, pool, 0, POOL_ITEMS, say);
     scr_ok = scr.usable && !refusals;
     scr_loop = 0;
+    if (scr.usable) nfx_follow_pairs(pool + scr.first, scr.count, NULL);
     memset(pages_of, 0, sizeof pages_of);
     o_c('{');
     summary_json(n);
@@ -327,6 +332,8 @@ static int script_out(int n, const struct nfx_loop_keys *loop)
         for (j = 0; j < 3; j++) { o_c(','); o_i(it->turn[j].a); o_c(','); o_i(it->turn[j].b); }
         range(it->fade); range(it->u); range(it->v);
         o_c(',');  o_i(nfx_sound_route(it));
+        /* (ABI 3) at=path's and the skin words' values, after route: along a, b, leave, start, centre, before, wrap */
+        range(it->along); o_c(','); o_i(it->leave); o_c(','); o_i(it->start); o_c(','); o_i(it->centre); o_c(','); o_i(it->before); o_c(','); o_i(it->wrap);
         o_c(']');
     }
     o_s("]}");
@@ -346,16 +353,7 @@ SXFX_EXPORT("set_pages") int set_pages(int k, int p) { if (k < 0 || k >= NFX_FIL
    f), for a cast by `caster` on `mask` with every actor having a model. Draws past the budgets (128 sprites, then 256
    models) are kept in the table and marked cut, as the DLL leaves them undrawn. ---- */
 static int fr_mask, fr_caster, fr_done;
-/* (more enemies, stage 7) the actors' passes follow the mask as the DLL's nfx_actor_end_now does: 10, or the highest target
-   bit + 1 when a target is actor 10-14 (nfx_actors_end holds it to 10-15) */
-SXFX_EXPORT("frames_begin") int frames_begin(int mask, int caster)
-{
-    int top = NFX_ACTORS_GAME;
-    while (top < NFX_ACTORS_MOST && (mask >> top) != 0) top++;
-    nfx_actor_end = top;
-    fr_mask = mask; fr_caster = caster; fr_done = 0;
-    return scr_ok ? scr.length : 0;
-}
+SXFX_EXPORT("frames_begin") int frames_begin(int mask, int caster) { fr_mask = mask; fr_caster = caster; fr_done = 0; return scr_ok ? scr.length : 0; }
 /* (ABI 2) the frames frame() answers: the cast's, and with the loop on the intro's and the loop's past the length */
 static int fr_end(void)
 {
@@ -410,12 +408,12 @@ static void fx_json(const struct nfx_item *items, int f)
         o_s(",\"sh\":["); o_i(on); o_c(','); o_i(v[0]); o_c(','); o_i(v[1]); o_c(','); o_i(v[2]); o_c(']');
     }
     if (scr.actors) {
-        struct nfx_actor_state a[NFX_ACTORS_MOST];
+        struct nfx_actor_state a[10];
         int t;
         nfx_actors_at(items, scr.count, f, fr_caster, fr_mask, a);
         o_s(",\"ac\":[");
         first = 1;
-        for (t = 0; t < nfx_actors_end(); t++) {
+        for (t = 0; t < 10; t++) {
             const struct nfx_actor_state *x = &a[t];
             if (!(x->hide | x->hide_target | x->look_on | x->move | x->turn | x->move_target)) continue;
             if (!first) o_c(',');
@@ -436,7 +434,7 @@ static void mat_json(const short *m) { int k; for (k = 0; k < 9; k++) { o_c(',')
 SXFX_EXPORT("frame") int frame(int f)
 {
     const struct nfx_item *items = pool + scr.first;
-    int i, t, n, k, pans[NFX_ACTORS_MOST], due, drawn = 0, models = 0, full = 0, first = 1;
+    int i, t, n, k, pans[10], due, drawn = 0, models = 0, full = 0, first = 1;
     DWORD pinned = 0;
     short m[16];
     BYTE sm[0x20];
@@ -483,7 +481,10 @@ SXFX_EXPORT("frame") int frame(int f)
             o_i(d.sy); o_c(','); o_i(d.rot); o_c(','); o_i(d.palette); o_c(','); o_u(d.colour); o_c(',');
             o_u(nfx_page_word(d.page, d.palette));
             mat_json(m);
-            o_c(','); o_i(cut); o_c(']');
+            o_c(','); o_i(cut);
+            o_c(','); o_i(it->at == NFX_AT_PATH ? nfx_along_at(it, own) : 0); o_c(','); o_i(it->leave); o_c(','); o_i(it->start); o_c(','); o_i(it->centre);  /* (ABI 3) */
+            o_c(','); o_i(it->given); o_c(','); o_i(it->along.a); o_c(','); o_i(it->along.b);
+            o_c(']');
             if (!cut) drawn++;
         }
     }
@@ -518,7 +519,10 @@ SXFX_EXPORT("frame") int frame(int f)
             o_i(d.v); o_c(','); o_i(d.palette);
             mat_json(m);
             o_c(','); o_i(nfx_shape_value(it, own)); o_c(','); o_u(ctx[1]); o_c(','); o_u(ctx[2]); o_c(','); o_u(ctx[3]);
-            o_c(','); o_i(it->face); o_c(','); o_i(cut); o_c(']');
+            o_c(','); o_i(it->face); o_c(','); o_i(cut);
+            o_c(','); o_i(it->at == NFX_AT_PATH ? nfx_along_at(it, own) : 0); o_c(','); o_i(it->leave); o_c(','); o_i(it->start); o_c(','); o_i(it->centre);  /* (ABI 3) */
+            o_c(','); o_i(it->given); o_c(','); o_i(it->along.a); o_c(','); o_i(it->along.b);
+            o_c(']');
             if (!cut) models++;
         }
     }
@@ -682,5 +686,190 @@ SXFX_EXPORT("morph_header") int morph_header(int n)
     if (!why) bad = nfx_morph_values_bad((const BYTE *)in_text + NFX_MORPH_HEADER, (DWORD)sets * (DWORD)verts * 3u);
     o_s("{\"verts\":"); o_i(verts); o_s(",\"sets\":"); o_i(sets); o_s(",\"why\":"); if (why) o_q(why); else o_s("null");
     o_s(",\"bad_value\":"); o_u(bad); o_c('}');
+    return o_end();
+}
+
+/* ---- (ABI 3, 0.6.0) at=path's own arithmetic, for the preview's JS: the point along the path and face=path's frame ---- */
+/* path_point(fx, fy, fz, tx, ty, tz, along): the DLL's nfx_path_point (along in 4096ths): [x, y, z] */
+SXFX_EXPORT("path_point") int path_point(int fx, int fy, int fz, int tx, int ty, int tz, int along)
+{
+    short a[3], b[3], p[3];
+    a[0] = (short)fx; a[1] = (short)fy; a[2] = (short)fz; b[0] = (short)tx; b[1] = (short)ty; b[2] = (short)tz;
+    nfx_path_point(a, b, along, p);
+    o_begin(); o_c('['); o_i(p[0]); o_c(','); o_i(p[1]); o_c(','); o_i(p[2]); o_c(']');
+    return o_end();
+}
+/* path_frame(cam9 in the name buffer as 9 shorts? no: the 9 numbers of the camera's rotation come as c0..c8 through two calls) is not needed:
+   the JS puts the camera's 9 shorts and the two ends in in_buf as 15 ints (little endian), this answers the 9 ints of nfx_path_frame and the
+   point `along` 4096ths of the way (the 10th) */
+SXFX_EXPORT("path_frame") int path_frame(int along)
+{
+    const int *q = (const int *)in_text;
+    short cam[9], from[3], to[3], p[3];
+    int f[9], k;
+    for (k = 0; k < 9; k++) cam[k] = (short)q[k];
+    for (k = 0; k < 3; k++) from[k] = (short)q[9 + k], to[k] = (short)q[12 + k];
+    nfx_path_frame(cam, from, to, f);
+    nfx_path_point(from, to, along, p);
+    o_begin(); o_c('[');
+    for (k = 0; k < 9; k++) { o_i(f[k]); o_c(','); }
+    o_i(p[0]); o_c(','); o_i(p[1]); o_c(','); o_i(p[2]); o_c(']');
+    return o_end();
+}
+
+/* ---- (ABI 3, 0.6.0) a camera file played: the DLL's own camera_ff8_play_frame, one view a frame ----
+   camera_views(): the camera last read by camera() (cams[cam_count-1]) played for `frames` effect frames from frame 0, with the actors
+   the JS put in in_buf as ints:
+     [0] frames   [1] caster actor   [2] target mask   [3..5] home eye   [6..8] home point looked at
+     then for each actor 0..14: place x, z, bone count (0..50), body bone, then 50 bones x (x, y, z)     (ACT_INTS each)
+   Answers {"kind":..,"views":[[ex,ey,ez,lx,ly,lz,h,roll], ...]} or {"problem": "..."}; a camera that is not an FF8-engine one (the game's own camera
+   scripts) or a sequence camera is named, not played. The references are resolved from the table as the DLL's camera_ff8_base does from the battle. */
+#define ACT_N 15
+#define ACT_INTS (4 + 50 * 3)
+static struct { const int *t; int caster, mask; } cv;
+static void cv_actor(int actor, int bone, int out[3])
+{
+    const int *a = cv.t + 9 + actor * ACT_INTS;
+    int bones = a[2];
+    if (actor < 0 || actor >= ACT_N) { out[0] = out[1] = out[2] = 0; return; }
+    if (bone != CAMERA_FF8_PLACE && bones >= 1) {
+        const int *b = a + 4 + 3 * (bone < bones ? bone : bones - 1);
+        out[0] = b[0]; out[1] = b[1]; out[2] = b[2];
+        return;
+    }
+    out[0] = a[0]; out[1] = 0; out[2] = a[1];
+}
+static void cv_body(int actor, int out[3])
+{
+    const int *a = cv.t + 9 + actor * ACT_INTS;
+    cv_actor(actor, a[3] >= 0 && a[3] < a[2] ? a[3] : CAMERA_FF8_PLACE, out);
+}
+static int cv_base(void *context, int ref, int bone, int out[3], int m[9])
+{
+    struct camera_ff8_play *play = (struct camera_ff8_play *)context;
+    int t, n = 0, last = -1, box[4] = { 0, 0, 0, 0 }, from[3], to[3];
+    out[0] = out[1] = out[2] = 0;
+    if (ref == CAMERA_FF8_CAMERA || ref == CAMERA_FF8_FOCUS) { for (t = 0; t < 3; t++) out[t] = play->out[ref == CAMERA_FF8_FOCUS][t]; return 0; }
+    for (t = 0; t < ACT_N; t++)
+        if (cv.mask >> t & 1) {
+            int x = cv.t[9 + t * ACT_INTS], z = cv.t[9 + t * ACT_INTS + 1];
+            if (last < 0) box[0] = box[1] = x, box[2] = box[3] = z;
+            last = t;
+            box[0] = x < box[0] ? x : box[0]; box[1] = x > box[1] ? x : box[1];
+            box[2] = z < box[2] ? z : box[2]; box[3] = z > box[3] ? z : box[3];
+            n++;
+        }
+    if (ref == CAMERA_FF8_CASTER || (ref == CAMERA_FF8_TARGET && last < 0)) { cv_actor(cv.caster, bone, out); return 0; }
+    if (ref == CAMERA_FF8_TARGET) { cv_actor(last, bone, out); return 0; }
+    if (ref == CAMERA_FF8_EFFECT) { cv_actor(last >= 0 ? last : cv.caster, CAMERA_FF8_PLACE, out); return 0; }
+    if (ref == CAMERA_FF8_GROUP) {
+        int k;
+        if (n == 1) cv_actor(last, CAMERA_FF8_PLACE, out);
+        else if (n > 1) out[0] = (box[0] + box[1]) / 2, out[1] = 0, out[2] = (box[2] + box[3]) / 2;
+        else cv_actor(cv.caster, CAMERA_FF8_PLACE, out);
+        for (k = 0; k < 9; k++) m[k] = 0;
+        m[0] = m[8] = cv.mask & 7 ? 4096 : -4096;
+        m[4] = 4096;
+        return 1;
+    }
+    if (ref == CAMERA_FF8_HOME || ref == CAMERA_FF8_FRAME_HOME) {
+        cv_actor(cv.caster, CAMERA_FF8_PLACE, ref == CAMERA_FF8_HOME ? out : from);    /* no home spot latched here: the caster's place */
+        if (ref == CAMERA_FF8_HOME) return 0;
+        bone = 0;
+    } else if (bone == 0) cv_actor(cv.caster, CAMERA_FF8_PLACE, from);
+    else cv_body(cv.caster, from);
+    if (n == 1) { if (bone == 0) cv_actor(last, CAMERA_FF8_PLACE, to); else cv_body(last, to); }
+    else if (n > 1) to[0] = (box[0] + box[1]) / 2, to[1] = bone == 0 ? 0 : from[1], to[2] = (box[2] + box[3]) / 2;
+    else to[0] = from[0], to[1] = from[1], to[2] = from[2];
+    return camera_ff8_frame(from, to, bone, out, m) ? 1 : 2;
+}
+SXFX_EXPORT("camera_views") int camera_views(void)
+{
+    static struct camera_ff8_play play;
+    const int *t = (const int *)in_text;
+    const struct own_camera *c;
+    int n, frames = t[0], k;
+    o_begin();
+    if (!cam_count) { o_s("{\"problem\":\"no camera read\"}"); return o_end(); }
+    c = &cams[cam_count - 1];
+    if (c->engine != CAMERA_ENGINE_FF8 || !c->ff8_count) { o_s("{\"problem\":\"engine\"}"); return o_end(); }
+    if (c->sequence) { o_s("{\"problem\":\"sequence\"}"); return o_end(); }
+    cv.t = t; cv.caster = t[1]; cv.mask = t[2];
+    camera_ff8_play_reset(&play);
+    for (k = 0; k < 3; k++) play.out[0][k] = t[3 + k], play.out[1][k] = t[6 + k];
+    o_s("{\"number\":"); o_i(c->number); o_s(",\"frames\":"); o_i(c->ff8_frames); o_s(",\"zoom\":"); o_i(c->zoom); o_s(",\"views\":[");
+    for (n = 0; n < frames && n < 700; n++) {
+        camera_ff8_play_frame(c, &play, n, cv_base, &play);
+        if (n) o_c(',');
+        o_c('['); for (k = 0; k < 3; k++) { o_i(play.out[0][k]); o_c(','); } for (k = 0; k < 3; k++) { o_i(play.out[1][k]); o_c(','); }
+        o_i(play.h); o_c(','); o_i(play.roll); o_c(']');
+    }
+    o_s("]}");
+    return o_end();
+}
+
+/* ---- (0.6.0) skin= clips: the DLL's own pose (nfx_skin_poses, skn_pose_at, skn_mix, skn_matrices) for model line `item` of the last reading, `t` frames after its first.
+   The skeleton file is in skn_buf (skn_load). What native_script_skin does to the DLL's items (the clip's number, the whole clip's keys) is done on copies here. ---- */
+#define SKN_ED_MAX (4 << 20)
+static BYTE skn_buf[SKN_ED_MAX];
+static int skn_len;
+SXFX_EXPORT("skn_buf") BYTE *skn_buf_at(void) { return skn_buf; }
+SXFX_EXPORT("skn_max") int skn_max(void) { return SKN_ED_MAX; }
+/* skn_load(n): check the n bytes in skn_buf the DLL's way; {"verts":V,"bones":B,"clips":C,"why":null|text} */
+SXFX_EXPORT("skn_load") int skn_load(int n)
+{
+    const char *why = NULL;
+    struct skn s;
+    o_begin();
+    skn_len = 0;
+    if (n < 1 || n > SKN_ED_MAX) why = "the skeleton file is larger than the editor takes (4 MB)";
+    else { why = skn_head(skn_buf, (DWORD)n, (DWORD)n); if (!why) why = skn_body(skn_buf); }
+    if (!why) skn_len = n;
+    memset(&s, 0, sizeof s);
+    if (!why) skn_open(&s, skn_buf);
+    o_s("{\"verts\":"); o_i(s.verts); o_s(",\"bones\":"); o_i(s.bones); o_s(",\"clips\":"); o_i(s.clips); o_s(",\"why\":");
+    if (why) o_q(why); else o_s("null");
+    o_c('}');
+    return o_end();
+}
+static int skin_resolve(struct nfx_item *it, const struct skn *s)
+{
+    int c = it->page_mode & NFX_SKIN_CLIP ? skn_clip_named(s, nfx_skin_names[it->sound]) : 0;
+    if (c < 0) return 0;
+    it->sound = (WORD)c;
+    if (!(it->page_mode & NFX_SKIN_KEYS)) it->page = nfx_pair(0, (int)skn_dword(s->clip + c * SKN_CLIP + 16) - 1);
+    return 1;
+}
+/* skin_pose(item, t, gone): {"ok":1,"bones":B,"w":weight,"m":[12*B float bits]} or {"ok":0,"why":...} */
+SXFX_EXPORT("skin_pose") int skin_pose(int item, float t, int gone)
+{
+    static struct skn_pose pose, other;
+    struct skn s;
+    struct skn_at one, two;
+    struct nfx_item it, from;
+    const struct nfx_item *items = pool + scr.first;
+    int link, turned, i, has_from = 0, n;
+    float w;
+    static float mats[SKN_BONES_MAX * 12];
+    o_begin();
+    if (!skn_len || !scr_ok || item < 0 || item >= scr.count) { o_s("{\"ok\":0,\"why\":\"no skeleton file or no such line\"}"); return o_end(); }
+    skn_open(&s, skn_buf);
+    it = items[item];
+    if (it.kind != NFX_MODEL || !skin_resolve(&it, &s)) { o_s("{\"ok\":0,\"why\":\"the line's clip is not in the skeleton file\"}"); return o_end(); }
+    link = it.before;
+    turned = link < 0;
+    if (link) {
+        int j = (link < 0 ? -link : link) - 1;
+        if (j >= 0 && j < scr.count && items[j].kind == NFX_MODEL && items[j].entry == it.entry) { from = items[j]; has_from = skin_resolve(&from, &s); }
+    }
+    w = nfx_skin_poses(&s, &it, has_from ? &from : NULL, turned, gone, t, &one, &two);
+    if (w >= 1) two = one;
+    if (w < 1) { skn_pose_at(&s, &two, &pose); skn_pose_at(&s, &one, &other); skn_mix(&pose, &other, s.bones, w); }
+    else skn_pose_at(&s, &one, &pose);
+    skn_matrices(&s, &pose, mats);
+    n = s.bones * 12;
+    o_s("{\"ok\":1,\"bones\":"); o_i(s.bones); o_s(",\"w\":"); o_i((int)(w * 1000)); o_s(",\"m\":[");
+    for (i = 0; i < n; i++) { union { float f; DWORD d; } u; u.f = mats[i]; if (i) o_c(','); o_u(u.d); }
+    o_s("]}");
     return o_end();
 }
