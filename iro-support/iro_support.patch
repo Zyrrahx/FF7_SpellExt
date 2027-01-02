@@ -1,0 +1,185 @@
+--- a/src/spellext.c
++++ b/src/spellext.c
+@@ -491,6 +491,13 @@
+    portraits) lives in this folder next to the DLL. The log stays beside the DLL. */
+ #define CONFIG_FOLDER_NAME      "SpellExtConfig"
+ static char config_dir[MAX_PATH + 32];  /* with trailing separator */
++#ifdef SPELLEXT_AS_MOD
++static WCHAR served_game_w_early[MAX_PATH + 1];     /* (served config) the game's folder; see served_config.inc */
++static char served_game_a_early[MAX_PATH + 1];
++#endif
++/* (served config) 1: SpellExtConfig is neither beside the DLL nor a real folder in the game's folder: it is served
++   (a mod's .iro) and config_dir names <game>\SpellExtConfig_served\, the copy made at WinMain (served_config.inc) */
++static int config_served;
+ 
+ /* The game's spell slots hold a one-byte ID. An extended spell sits in a
+    slot as a handle from this range, which no kernel magic ID uses; the table
+@@ -832,6 +839,46 @@
+     lstrcatA(config_dir, CONFIG_FOLDER_NAME "\\");
+ #ifdef SPELLEXT_AS_MOD
+     {
++        /* (served config) not beside the DLL and no real folder in the game's folder either: served mode. At DllMain
++           7th Heaven serves nothing yet, so this test sees the disk alone. */
++        DWORD attributes = GetFileAttributesA(config_dir);
++        BOOL holds_file = FALSE;
++
++        if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
++            /* (review r1) a real folder there counts only when it holds a file at its top: an empty tree (left, say,
++               by a mod manager making folders) is not a config, and served mode is then the one that can work */
++            char pattern[MAX_PATH + 40];
++            WIN32_FIND_DATAA found;
++            HANDLE search;
++
++            lstrcpyA(pattern, config_dir);
++            lstrcatA(pattern, "*");
++            search = FindFirstFileA(pattern, &found);
++            if (search != INVALID_HANDLE_VALUE) {
++                do
++                    holds_file = !(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
++                while (!holds_file && FindNextFileA(search, &found));
++                FindClose(search);
++            }
++        }
++        if (!holds_file) {
++            DWORD m = GetModuleFileNameW(NULL, served_game_w_early, MAX_PATH);
++
++            while (m > 0 && served_game_w_early[m - 1] != L'\\' && served_game_w_early[m - 1] != L'/')
++                m--;
++            if (m > 1 && m < MAX_PATH) {
++                served_game_w_early[m - 1] = 0;         /* the game's folder, no separator at the end */
++                lstrcpynA(config_dir, path, (int)n);    /* the same folder, ANSI (path ends with the separator at n - 1) */
++                config_dir[n - 1] = 0;
++                lstrcpyA(served_game_a_early, config_dir);
++                lstrcatA(config_dir, "\\SpellExtConfig_served\\");
++                config_served = 1;
++            }
++        }
++    }
++#endif
++#ifdef SPELLEXT_AS_MOD
++    {
+         /* The log always goes beside the game's exe, wherever the config folder was found: that
+            is where a player looks, not in the mod manager's folders. */
+         DWORD m = GetModuleFileNameA(NULL, path, MAX_PATH);
+@@ -850,6 +897,21 @@
+         log_start();
+ }
+ 
++/* (served config) A file of the game's folder opened for reading with the wide call, the one 7th Heaven's file
++   layer answers (it answers no A call: measured 2026-12-14). For a name no mod serves it is CreateFileA. */
++static HANDLE open_game_file_w(const char *path)
++{
++    WCHAR wide[MAX_PATH + 200];
++
++    if (MultiByteToWideChar(CP_ACP, 0, path, -1, wide, MAX_PATH + 200) <= 0)
++        return INVALID_HANDLE_VALUE;
++    {
++        HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
++
++        return file == NULL ? INVALID_HANDLE_VALUE : file;
++    }
++}
++
+ /* FF7 text: each character is its ASCII code minus 0x20, ended by 0xff. */
+ static void encode_text(BYTE *out, const char *ascii)
+ {
+@@ -11506,7 +11568,7 @@
+             n--;
+         for (j = 0; j < n && folder[j] && (folder[j] | 0x20) == (game_dir[j] | 0x20); j++)
+             ;
+-        if (n && j == n && folder[n]) {
++        if (n && j == n && folder[n] && !config_served) {  /* (served config) the copy is named in full, as folder mode's */
+             char relative[MAX_PATH + 200];
+             HANDLE probe;
+ 
+@@ -25219,7 +25281,7 @@
+         while (n > 0 && path[n - 1] != '\\' && path[n - 1] != '/')
+             n--;
+         lstrcpyA(path + n, NATIVE_MAGIC_LGP);
+-        file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
++        file = open_game_file_w(path);  /* (served config) as the game sees it */
+         if (file != INVALID_HANDLE_VALUE) {
+             if (ReadFile(file, head, 16, &got, NULL) && got == 16 && (count = *(const DWORD *)(head + 12)) - 1 < 200000u) {
+                 BYTE *names = VirtualAlloc(NULL, count * 27, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+@@ -25315,7 +25377,7 @@
+         while (k > 0 && path[k - 1] != '\\' && path[k - 1] != '/')
+             k--;
+         lstrcpyA(path + k, NATIVE_MAGIC_LGP);
+-        file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
++        file = open_game_file_w(path);  /* (served config) as the game sees it */
+         if (file != INVALID_HANDLE_VALUE) {
+             if (SetFilePointer(file, (LONG)offset, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER && ReadFile(file, head, 24, &got, NULL) &&
+                 got == 24 && (size = *(const DWORD *)(head + 20)) < 0x100000u &&
+@@ -27337,7 +27399,7 @@
+             n--;
+         for (i = 0; i < n && folder[i] && (folder[i] | 0x20) == (game_dir[i] | 0x20); i++)
+             ;
+-        if (n && i == n && folder[n]) {
++        if (n && i == n && folder[n] && !config_served) {  /* (served config) the copy is named in full, as folder mode's */
+             /* only if the file can be opened that way (the working folder is the game's) */
+             char relative[MAX_PATH + 200];
+             HANDLE probe;
+@@ -33171,7 +33233,7 @@
+         while (n > 0 && path[n - 1] != '\\' && path[n - 1] != '/')
+             n--;
+         lstrcpyA(path + n, "data\\field\\char.lgp");
+-        file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
++        file = open_game_file_w(path);  /* (served config) as the game sees it */
+         if (file != INVALID_HANDLE_VALUE) {
+             if (ReadFile(file, head, 16, &got, NULL) && got == 16 && (count = *(const DWORD *)(head + 12)) - 1 < 200000u) {
+                 BYTE *names = VirtualAlloc(NULL, count * 27, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+@@ -94906,6 +94968,8 @@
+ 
+ #else
+ 
++#include "served_config.inc"        /* (served config) SpellExtConfig inside a mod's .iro: the copy at WinMain */
++
+ /* Built as a mod's DLL (7th Heaven: <LoadLibrary> in mod.xml), the graphics
+    driver is someone else's (FFNx) and nothing calls into this DLL.
+ 
+@@ -94944,6 +95008,8 @@
+ 
+ void __cdecl after_driver_entry(void)
+ {
++    if (config_served)
++        served_copy("WinMain was not hooked: at the driver's entry");   /* (served config) nothing when WinMain made it */
+     log_line("the driver's entry has returned: kernel loader hooks installed: %d of 2", hook_kernel_loader());
+ }
+ 
+@@ -95004,10 +95070,13 @@
+         open_log(self);
+         dll_module = self;
+         AddVectoredExceptionHandler(1, crash_logger);
+-        log_key_early();                /* (log) before the first line, so that log = off counts from there */
++        if (!config_served)
++            log_key_early();            /* (log) before the first line, so that log = off counts from there; served: at WinMain, after the copy */
+         fields_widen_maplist_block();   /* (field capacity, step 0) before the game reads its maplist; whatever the config */
+-        field_limits_dllmain();         /* (field limits) the tables the driver takes from the game's code: only when the game file asks */
+-        battle_limits_dllmain();        /* (more enemies) the battle tables FFNx takes from the game's code: only when the game file asks */
++        if (!config_served) {           /* (served config) served: these two run at WinMain, after the copy */
++            field_limits_dllmain();     /* (field limits) the tables the driver takes from the game's code: only when the game file asks */
++            battle_limits_dllmain();    /* (more enemies) the battle tables FFNx takes from the game's code: only when the game file asks */
++        }
+ #ifndef SPELLEXT_AS_MOD
+         log_line("FF7 SpellExt loaded at %08lx; exe at %08lx, original driver at %08lx", (DWORD)self,
+                  (DWORD)GetModuleHandleA(NULL), (DWORD)GetModuleHandleA("AF3DN_orig.dll"));
+@@ -95020,12 +95089,19 @@
+                      (DWORD)self, (DWORD)GetModuleHandleA(NULL), (DWORD)driver,
+                      ffnx ? " (FFNx.dll also loaded)" : "", config_dir);
+             (void)thread;
++            if (config_served)
++                log_line("config: served mode: no SpellExtConfig beside the DLL nor in the game's folder (%s\\" CONFIG_FOLDER_NAME "): the one 7th Heaven serves there (a mod's .iro) is copied to %s at the game's start",
++                         served_game_a_early, config_dir);
++            else
++                log_line("config: folder mode: %s", config_dir);
+             show_tables_to_driver();
+             if (!hook_driver_entry()) {
+                 fields_give_back();     /* (field capacity) step 0's push back: an inactive DLL leaves the exe as it was */
+                 field_limits_give_back();   /* (field limits) the start-up half back, the same way */
+                 battle_limits_give_back();  /* (more enemies) the start-up half back, the same way */
+                 log_line("NOT active: without the driver's entry there is no safe moment to hook the game");
++            } else if (config_served) {
++                served_hook_winmain();  /* (served config) the copy at WinMain; else at the driver's entry (after_driver_entry) */
+             }
+         }
+ #endif
