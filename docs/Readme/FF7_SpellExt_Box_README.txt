@@ -113,7 +113,7 @@ THE EQUIP MENU SEES THE BOX (stage B4), anywhere the Equip menu opens:
   * A piece that comes off is never dropped while either store can take it. (The game adds the
     old piece to the item list before it removes the new one and does not look whether that
     worked: with a full item list the old piece was lost.) The box takes such a piece even when
-    it holds all the kinds it can, for 64 kinds more.
+    it holds all the kinds it can, for 60 kinds more.
   * Materia in slots the new piece does not have return to the materia list, as always (the
     game's own code; untouched).
   * A thing in the box that nothing defines any more is not offered.
@@ -151,8 +151,9 @@ WIDE GEAR (stage B5): WEAPONS, ARMOUR AND ACCESSORIES NUMBERED FROM 10000
     are never thrown. A SHOP sells it when a line of FF7_SpellExt_Shops.ini names its number
     (add = 10101) and its section is defined while wide gear is at work; the price is its own
     `price` (else its base's), and it arrives by the rules above. The buy window shows it with
-    its name, icon, description, owned and equipped counts, but with no Slot / Growth panel and
-    the row of faces without A / D (as for the new weapons 320-383). A piece with sell = yes (or
+    its name, icon, description, owned and equipped counts, the row of faces with A / D for those
+    who may wear it and, after OK on it, the Slot and Growth panel, as the game's own weapons and
+    armour (an accessory has neither, as the game's own). A piece with sell = yes (or
     a base that can be sold) can be SOLD from the item list for half its price; with sell = no
     it is grey in the sell list. A shop line that names a piece with sell = no is offered all
     the same, with a log line. With box = auto a wide piece
@@ -232,6 +233,15 @@ WIDE GEAR (stage B5): WEAPONS, ARMOUR AND ACCESSORIES NUMBERED FROM 10000
     figures of Tough Ring's place 25... and the walk-heal of place 27) cannot be given to a
     wide accessory; every effect that is in the record (bonus, special, status_defense,
     element) can.
+  * WITH GAMEPLAY TWEAKS' "TWO ACCESSORIES" (1.78, gameplay_tweaks_compat = yes) wide gear works
+    in the weapon, the armour and BOTH accessory rows. A wide piece worn in the SECOND row is
+    saved in the companion file's ACC2 part (the others in WORN, as before). A run without GT,
+    with gameplay_tweaks_compat = no, or an older SpellExt shows that row empty and keeps those
+    pieces in the file unread; they are worn again when GT is back (unless that row was changed
+    meanwhile: then the piece goes to the box). A save with nothing wide in the second row is
+    the same file as without GT. Another GT version, or gameplay_tweaks_compat = no: wide gear
+    is REFUSED (the line says why). See FF7_SpellExt_GameplayTweaks_README.txt (also for GT's
+    own loss of the first row's special effect in battle).
   * Wide gear is decided ONCE, when the game starts: the box must be at work and a gear file
     must define at least one wide piece; the log then says "box: wide gear: 36 of 36 sites
     written ...; wide gear: FFNx tables ours". If it says "*** box: wide gear: REFUSED: ..."
@@ -349,8 +359,7 @@ Not yet in this stage / known limits
   * Wide gear (numbers from 10000): at most 64 wide weapons, 96 wide armours and 96 wide
     accessories WORN at one moment; the Equip menu's list holds 320 entries of a kind for a
     character (above); a wide weapon is thrown only with throw = yes and wide_throw = on (the
-    WideItems readme, "WIDE THROW"); the shop's buy window shows a wide piece with no Slot /
-    Growth panel and no A / D in the row of faces. No selling from the box, no sorting by
+    WideItems readme, "WIDE THROW"); no selling from the box, no sorting by
     name. The window was not seen in the game under Enhanced Stock UI's other layouts than the
     owner's (it reads the rows on screen from the game's code: 8, or the 12 that mod writes).
   * A save made INSIDE the Nibelheim flashback (the game puts Cloud's weapon and armour away

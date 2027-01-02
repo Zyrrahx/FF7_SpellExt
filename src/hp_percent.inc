@@ -27,12 +27,17 @@
 static LONG hpp_live, hpp_take_live, hpp_level_live;
 static LONG hpx_live;           /* (hp share) its hooks stand at this feature's three places and call these */
 
-static const char *const hpp_keys[2] = { "hp_percent", "mp_percent" };
+static const char *const hpp_keys[HPP_KINDS] = { "hp_percent", "mp_percent", "attack_percent", "magic_attack_percent" };     /* (the last two: attack_percent.inc) */
 
-/* 0: the key is hp_percent; 1: mp_percent; -1: another. */
+/* The key's place in hpp_keys; -1: another key. */
 static int hpp_which(const char *key, const char *key_end)
 {
-    return word_is(key, key_end, hpp_keys[0]) ? 0 : word_is(key, key_end, hpp_keys[1]) ? 1 : -1;
+    int k;
+
+    for (k = 0; k < HPP_KINDS; k++)
+        if (word_is(key, key_end, hpp_keys[k]))
+            return k;
+    return -1;
 }
 
 static BOOL hpp_number(char *p, char *end, int *percent)
@@ -48,12 +53,14 @@ static BOOL hpp_number(char *p, char *end, int *percent)
     return TRUE;
 }
 
-/* The value of either key for a weapon, an armour or an accessory: what is wrong with it, or NULL and *percent. */
+/* The value of one of the keys for a weapon, an armour or an accessory: what is wrong with it, or NULL and *percent. */
 static const char *hpp_value(int which, char *value, char *end, int *percent)
 {
-    static const char *const wrong[2] = {
+    static const char *const wrong[HPP_KINDS] = {
 #define HPP_WRONG(key, what) key " takes a whole number from -90 to 1000, without a % sign (50: the wearer's maximum " what " rises by half of the base " what "), or none"
+#define HPP_WRONG_FIGURE(key, what) key " takes a whole number from -90 to 1000, without a % sign (20: the wearer's " what " rises by a fifth), or none"
         HPP_WRONG("hp_percent", "HP") ". The line is not read", HPP_WRONG("mp_percent", "MP") ". The line is not read",
+        HPP_WRONG_FIGURE("attack_percent", "attack") ". The line is not read", HPP_WRONG_FIGURE("magic_attack_percent", "magic attack") ". The line is not read",
     };
 
     if (word_is(value, end, "none")) {
@@ -66,9 +73,11 @@ static const char *hpp_value(int which, char *value, char *end, int *percent)
 /* The same for a materia: up to 20 values, one for each level. A mistake in one of them: the line is not read. */
 static const char *hpp_values(int which, char *value, char *end, struct hpp_list *list)
 {
-    static const char *const wrong[2] = {
+    static const char *const wrong[HPP_KINDS] = {
         HPP_WRONG("hp_percent", "HP") "; on a materia also up to 20 of them, one for each level. The line is not read",
         HPP_WRONG("mp_percent", "MP") "; on a materia also up to 20 of them, one for each level. The line is not read",
+        HPP_WRONG_FIGURE("attack_percent", "attack") "; on a materia also up to 20 of them, one for each level. The line is not read",
+        HPP_WRONG_FIGURE("magic_attack_percent", "magic attack") "; on a materia also up to 20 of them, one for each level. The line is not read",
     };
     struct hpp_list found;
     char *p = value, *word_end;
@@ -93,8 +102,10 @@ static const char *hpp_values(int which, char *value, char *end, struct hpp_list
 
 static void hpp_item_set(int id, const int *percent)
 {
-    if (id >= 0 && id < LB_ITEMS)
-        hpp_item[0][id] = (short)percent[0], hpp_item[1][id] = (short)percent[1];
+    int k;
+
+    for (k = 0; k < HPP_KINDS && id >= 0 && id < LB_ITEMS; k++)
+        hpp_item[k][id] = (short)percent[k];
 }
 
 /* line: of the materia file, where the section begins. */
@@ -102,7 +113,7 @@ static void hpp_materia_set(int id, const struct hpp_list *lists, int line)
 {
     int which, levels;
 
-    for (which = 0; which < 2 && id >= 0 && id < 255; which++) {
+    for (which = 0; which < HPP_KINDS && id >= 0 && id < 255; which++) {
         hpp_materia[which][id] = lists[which];
         materia_level_of((BYTE)id, 0, &levels, NULL);
         if (lists[which].count > levels)
@@ -256,6 +267,9 @@ static void hpp_take_install(void)
     }
 }
 
+static void ap_report(void);            /* (attack percent) attack_percent.inc, this and the next */
+static void ap_battle_line(int slot);
+
 static void hpp_thing(char *out, int n)
 {
     if (n < LB_ITEMS)
@@ -328,6 +342,7 @@ static void hpp_report(void)
         hpp_level_install();
     }
     hpp_take_install();
+    ap_report();                /* (attack percent) */
     pm_install();               /* (percent menu) */
     if (count && hpp_live) {
         hpp_thing(thing, first[0]);
@@ -350,9 +365,12 @@ static void hpp_battle_line(void)
 {
     int slot, percent;
 
-    for (slot = 0; hpp_live && slot < 3; slot++) {
+    for (slot = 0; slot < 3; slot++) {
         BYTE id = ((const BYTE *)ADDR_PARTY)[slot];
 
+        ap_battle_line(slot);           /* (attack percent) */
+        if (!hpp_live)
+            continue;
         if ((percent = hpp_slot(slot, 0)) != 0)
             log_line("hp percent: slot %d (character %d): %d percent of %d base HP, maximum HP %d", slot, id, percent,
                      *(const WORD *)(ADDR_SAVE_RECORDS + (DWORD)((const int *)ADDR_SAVE_RECORD_INDEX)[id] * SAVE_RECORD_SIZE + 0x2e),

@@ -13,8 +13,9 @@ Layout
 
 - The Magic list is in three groups (restore, attack, indirect), in the order
   chosen under Config > Magic order. A new spell is listed after the game's
-  original spells of its own group (see `order`), new spells in the order
-  they are written here.
+  original spells of its own group (see `order`). Spells that one materia
+  teaches together stand in a row of their own, the others in the order they
+  are written here. See "Rows of the Magic list" below.
 - Numbers are decimal, or hexadecimal with 0x.
 - A comment starts with ; or # at the start of a line or after a space, so
   do not put " ;" or " #" inside a name or description.
@@ -24,6 +25,10 @@ Basics
 ------
   name         shown in menus and the cast banner, up to 31 characters
                (about 12 fit a column of the Magic list)
+  banner       other words for the cast banner only, up to 31 characters:
+               a summon listed as "Storm" can announce "Fury of the Sky".
+               Menus keep `name`. Without it the banner shows `name`. Not a
+               key of a limit.
   description  help line, up to 95 characters
   base         kernel attack ID (0 to 0x7f) to copy; anything not set by
                another key comes from it. Needed unless `bytes` is given.
@@ -32,6 +37,43 @@ Basics
                  none           nobody (the default)
                  ID or ID:level up to four materia IDs; level 1-20, default 1
                Example: materia = 0x34:2 0x32
+  master       yes (the default) or no. yes: Master Magic (0x49) gives the
+               spell too, Master Summon (0x5a) for a summon, as soon as the
+               materia line names some magic or summon materia that can give
+               it. See "Master Magic and Master Summon" below.
+  family       a name of 1 to 23 characters, or none. Only needed where the
+               rows of the Magic list should be others than the materia make
+               them. See "Rows of the Magic list" below. Not a key of a limit.
+
+Rows of the Magic list
+----------------------
+The game gives Fire, Fire2 and Fire3 a row, each in a column of its own. New
+spells get the same, without any key:
+- Two or more new spells of the same group (see `order`) that one materia
+  teaches are a family. A family begins at the start of a row, in the order
+  of the levels that teach the spells (the same level: file order), and
+  nothing else stands in its rows. More than three go on in the next row. It
+  makes no difference whether the link is written here (materia = 125:1) or
+  in the materia file (spells = 3380:1).
+- Each spell keeps its column. One the character has not learned leaves its
+  place blank, as with the game's own; a row without a learned spell is not
+  shown.
+- After the families of the group come its other new spells, three to a row,
+  in file order. The families stand in file order of their first spell.
+- Two materia teach the same spell: it belongs to the first one in its
+  materia line that teaches another spell of its group too (what the materia
+  file adds comes after the line's own). If that leaves it without company,
+  the next one counts. The rows are the same for every character, whichever
+  materia taught him the spell, and with Master Magic.
+- Master Magic itself, materia = any and a level its materia never reaches
+  make no family. Summons and list commands keep their own order.
+- family = NAME puts all spells of the group with that name together,
+  whatever teaches them, in file order. family = none lets a spell stand
+  with the others. Either goes before what the materia say. Capital and
+  small letters are the same; a name that only one spell has does nothing.
+    [3085]
+    family = none            ; not in a row with what its materia also has
+- FF7_SpellExt.log has one line with all families, "magic list: ...".
 
 Support materia
 ---------------
@@ -43,6 +85,30 @@ player makes, as for the original spells.
   the linked materia's ability list, as the Materia menu shows it. Spells
   are listed by the level that teaches them, originals before new ones, new
   ones in file order.
+
+Master Magic and Master Summon
+------------------------------
+- Master Magic gives every spell of this file that some magic (or summon)
+  materia can give, at whatever level. Master Summon does the same for the
+  summons (list = summon), and gives them without a limit of uses, as the
+  game's own, whatever else the character wears.
+- Not given: a spell no materia gives (materia = none, or only a level its
+  materia never reaches), and one whose line has `master = no`. materia = any
+  stays what it is: everybody has the spell anyway.
+- A master written in the materia line itself (0x49 or 0x5a) counts in any
+  case, also with master = no.
+- They stand behind the game's own: summons in file order, spells as in
+  "Rows of the Magic list" above. Support materia linked to
+  a master reach them as they reach the game's own: All, Quadra Magic, MP
+  Turbo, MP Absorb, HP Absorb, Added Cut, Steal as well. Counter, Magic
+  Counter, Sneak Attack and Final Attack linked to a master choose at random
+  among the game's and these.
+
+W-Magic and W-Summon
+--------------------
+Both cast the spells and summons of this file as Magic and Summon do, first
+or second pick, together with the game's own: each pays its own MP, each
+summon spends one of its own uses, and Mime repeats both for nothing.
 
 Record fields (offset in the 28-byte attack record)
 ---------------------------------------------------
@@ -68,14 +134,20 @@ Record fields (offset in the 28-byte attack record)
                              and coming back afterwards. The effect itself
                              is still the one named by animation. Grant it
                              from a materia of kind summon.
-                             A character has 16 summon slots in all, the
-                             game's summons included.
+                             The Summon list holds up to 128 summons for each
+                             character, the game's sixteen included. The
+                             game's keep their rows. New ones take the rows
+                             the character leaves blank among the first
+                             sixteen, then the rows below, in file order. A
+                             list with more than 16 scrolls on, in battle and
+                             in the menus. A file can hold 224 summons; any
+                             after that are left out, and the log says so.
                                list = summon
   order                -     which group of the Magic list the spell sits in,
                              for the Config menu's Magic order setting:
                              restore, attack or indirect. The spell is listed
-                             straight after the game's own spells of that
-                             group, new spells in file order. Left out (or
+                             after the game's own spells of that group, see
+                             "Rows of the Magic list" above. Left out (or
                              auto): restore if it is restorative or takes
                              statuses away, attack if it does damage,
                              indirect otherwise.
@@ -87,6 +159,37 @@ Record fields (offset in the 28-byte attack record)
                              FF7_SpellExt_Game.ini), and a target that
                              absorbs the element is healed by it. none or
                              left out: the normal calculation.
+  battle_mp            -     MP given at each landed hit of the spell, on
+                             top of what its formula does, 0 to 9999 (0 or
+                             left out: none):
+                               base      = 0x01      ; Cure2
+                               battle_mp = 50        ; and 50 MP
+                             The MP goes to the target the hit lands on and
+                             shows at the end of the hit as a second
+                             number, the way the game shows MP Absorb; it
+                             is held to the target's max MP. When the hit
+                             hurts (a damage spell, or healing on a target
+                             it harms) the MP is taken instead. A hit that
+                             only changes statuses gives it, when the
+                             status takes (one that does not is a miss).
+                             Nothing on a miss or on a target the hit KOs.
+                             A hit that Reflect bounces gives nothing to
+                             the reflector: the MP goes where it lands.
+                             Every landed hit counts: each target of a cast
+                             on several (All), each cast of Quadra Magic,
+                             each of W-Magic's two, Mime's repeat, a
+                             counter (Magic Counter, Sneak Attack, Final
+                             Attack), a new command or a Mix result that
+                             casts the spell, and an enemy that casts it.
+                             The amount is always N: MP Turbo, elements and
+                             criticals change the formula's amount only.
+                             For the spells of this file only: the game's
+                             magic, summons and limits have none (the
+                             limits file refuses the key; the items file
+                             has its own battle_mp). A DLL older than this
+                             key reports the line as an unknown key and
+                             loads the spell without it. (Read from the
+                             code; not yet seen in game.)
   party_vanishes       -     for a summon: no casts it the way magic is cast,
                              with the party left on screen. Default: yes.
   animation_all        -     a different effect when the spell is cast on more
@@ -106,6 +209,200 @@ Record fields (offset in the 28-byte attack record)
                              Super Nova (the DLL makes Blue Light safe on
                              several targets and Super Nova safe outside
                              Safer Sephiroth's arena).
+  hits_on_every_target -     yes or no (the default). For a spell or summon of
+                             several hits (additional_effect 0,
+                             additional_modifier N): each of the N hits
+                             strikes EVERY target, not one of them picked at
+                             random:
+                               additional_effect    = 0
+                               additional_modifier  = 5
+                               hits_on_every_target = yes
+                             Five hits on six enemies are thirty results. At
+                             most 64 (thirteen hits at five enemies are too
+                             many); a cast past that has its hits at random
+                             targets, with a line in the log.
+                             - Damage and hit chance are worked out for each
+                               hit. A summon, and a spell that always strikes
+                               the whole side (target: multiple without
+                               toggle), does its FULL damage with every hit,
+                               however many enemies there are. A spell for
+                               one or all (toggle) does two thirds a hit when
+                               it is cast at several, as in the game, and a
+                               status that is not certain lands less often.
+                               With Quadra Magic every hit does half.
+                             - A status is rolled at EVERY hit: 30% five
+                               times over is 83%. All statuses of the spell
+                               come with one roll. status_chance = always
+                               lands at once (not on the immune). Do not use
+                               status_mode = toggle: an even number of hits
+                               undoes it.
+                             - battle_mp gives its MP at each hit, too.
+                             - An enemy that falls at an early hit is still
+                               struck by the later ones, and falls at its
+                               last.
+                             - With Quadra Magic each further cast strikes
+                               everyone left alive. A spell aimed at ONE
+                               target under Quadra Magic has its hits at
+                               random targets, as in the game.
+                             - Add special = -reflectable. Without it a
+                               Reflect sends the hits back, but the game does
+                               not show every death then.
+                             An effect script shows such a cast with `hit
+                             round` lines (FF7_SpellExt_EffectsPlayer_
+                             README.txt). An effect of the game's own shows
+                             each target's first hit only.
+                             A limit has the same key in the limits file.
+                             Read from the code and tested outside the game;
+                             not yet seen in the game.
+  hit_elements         -     for a spell or summon of several hits
+  hit_strengths        -     (additional_effect 0, additional_modifier 2 or
+  status_hits          -     more) whose hits differ: the element of each hit,
+                             the strength of each hit, and the numbers of the
+                             hits that carry the spell's statuses:
+                               additional_effect    = 0
+                               additional_modifier  = 2
+                               hits_on_every_target = yes
+                               hit_elements         = none, holy
+                               hit_strengths        = 70, 230
+                               status_hits          = 1
+                             The first hit has no element, strength 70 and
+                             the statuses; the second is holy, 230, without
+                             them.
+                             - Each key may stand alone. Without
+                               hit_elements or hit_strengths every hit has
+                               the spell's element or strength; without
+                               status_hits every hit carries the statuses.
+                             - hit_elements and hit_strengths: separated by
+                               commas, at most 32. A shorter list than there
+                               are hits: its last entry goes on. An entry of
+                               hit_elements may name several elements, as
+                               element does (fire ice, holy). A strength is
+                               0 to 255.
+                             - status_hits: separated by spaces or commas
+                               (1 3).
+                             - Without hits_on_every_target each hit still
+                               strikes one target drawn at random.
+                             - Each further cast of a Quadra Magic, and a
+                               spell sent back by Reflect, begins with hit 1.
+                             - Within one hit the damage comes first and the
+                               statuses after it: MBarrier still weakens the
+                               hit that takes it off, and not the next one
+                               (under New Threat not with Cure's damage
+                               formula, 0x25, which its Knights of Round has:
+                               MBarrier does not touch that one there).
+                             - fixed_damage goes before hit_strengths.
+  status_from          -     an attack of the kernel, 0 to 0x7f, whose
+                             statuses the spell has in place of its own:
+                               status_from = 0x17     ; DeSpell
+                             Its list, whether it puts them on or takes them
+                             off, its chance, and whether immunity counts are
+                             read from the running game at each hit, so a mod
+                             with another DeSpell is followed. Also for a
+                             spell of one hit. With status_hits only those
+                             hits have them.
+                             - The game's DeSpell takes off haste, slow, stop,
+                               regen, barrier, mbarrier, reflect, shield,
+                               death_force and resist. What the target is
+                               immune to stays, and Peerless keeps
+                               everything out.
+                             - New Threat 2.0's also takes off dual,
+                               death_sentence, manipulate, peerless,
+                               dual_drain and lucky_girl, and no immunity
+                               counts.
+                             - Where no immunity counts, the game also leaves
+                               the target's weakness and resistance to the
+                               element out of THAT hit: give it no element.
+                             - Statuses of FF7_SpellExt_Statuses.ini are not
+                               taken from that attack; one named in this
+                               spell's own status line still comes with the
+                               hit.
+                             - An attack that changes no status: the spell's
+                               own list is used, with a word in the log.
+                             A line that cannot be read, or a list longer than
+                             the spell has hits, turns all four keys off for
+                             that spell, with one line in the log.
+                             The limits file has hit_elements of its own, not
+                             the other three. Read from the code and tested
+                             outside the game; not yet seen in the game.
+  one_of               -     one of several other spells of this file is cast
+                             in its place, drawn by chance at each cast:
+                               [3100]                  ; what the player picks
+                               name    = Roulette
+                               base    = 0x1b
+                               mp      = 20
+                               one_of  = 3101 3102:3   ; 3102 three times as
+                               materia = 0x31:1        ; often as 3101
+                               [3101]
+                               name    = Flame
+                               base    = 0x1b
+                               materia = none          ; only by the draw
+                               [3102]
+                               name    = Blaze
+                               base    = 0x1c
+                               materia = none
+                             1 to 8 numbers of spells of this file, each as ID
+                             or ID:WEIGHT (1 to 100, without one 1; together
+                             at most 256).
+                             - From the drawn spell: its effect, cameras,
+                               sounds, the words on the name bar, damage,
+                               accuracy, element, statuses, fixed_damage,
+                               battle_mp, hits_on_every_target, special,
+                               script, script_bytes, special_effect.
+                             - From the spell with the key: mp, target, list,
+                               party_vanishes, materia, master, order, family,
+                               its name and description in the menus, its uses
+                               and its support materia. The mp of the drawn
+                               spells does not count.
+                             - The drawn spells stay in the lists as their own
+                               materia line says: none takes them out.
+                             - One draw a cast. W-Magic and W-Summon draw for
+                               each of their two, a Mime and a counter draw
+                               anew. Quadra Magic repeats the same one. The
+                               same one can come twice running.
+                             - Works for magic and summons, for whoever casts
+                               it. Not a key of the limits file.
+                             - inflicted_by_spells (the statuses file) and an
+                               enemy's AI see the number of the drawn spell.
+                             - A number that is not in the file, the spell
+                               itself, or a spell that has one_of too is left
+                               out, with one line in the log. If none is left
+                               the spell is cast as its own lines say. A DLL
+                               older than this key does that too (unknown key).
+                             In the log, at each cast:
+                               one_of: actor 0's spell 3100: drew 3102 (2 of 2)
+                             Tested outside the game; not yet seen in the game.
+  special_effect       -     for an effect the game does not start from its
+                             effect tables but from its special-effect
+                             routine, which picks what to play by the
+                             caster's command and number: a party member's
+                             Magic cast never matches it, so the effect alone
+                             (animation = 0xde, Heartless Angel) starts
+                             nothing and the battle waits for ever. With
+                             special_effect the cast stays a Magic cast (MP,
+                             banner, gesture, cameras, damage as usual); only
+                             when its effect loads and starts is the routine
+                             shown the command and number it expects, and
+                             the effect then finishes the action itself.
+                             Two numbers, the command type and the number:
+                               animation      = 0x2c       ; Demi3: the fallback
+                               special_effect = 0x20 0x90  ; Heartless Angel
+                             Only pairs the DLL has checked are taken; for
+                             now one: 0x20 0x90, Heartless Angel (an angel
+                             over the target, or over the middle of the
+                             group; every target's number shows at the same
+                             moment). Any other pair is reported in the log
+                             and the line ignored. A spell file key: a limit
+                             refuses it. Keep animation on a safe effect: it
+                             plays if the DLL refuses at the cast (another
+                             program changed the game's code there; the log
+                             says why), and when the spell is cast as a
+                             summon with the party vanishing (not taken).
+                             With animation_all the key applies to one
+                             target only. none or left out: the record's
+                             effect. A DLL older than this key reports the
+                             line as an unknown key and loads the spell
+                             without it. (Read from the code; not yet seen in
+                             game.)
   script               -     the model script the CASTER plays, in place of
                              the command's own (Magic 0x1d, Summon 0x1f): a
                              party member's battle model has 74 scripts, and
@@ -252,16 +549,20 @@ Record fields (offset in the 28-byte attack record)
                              script (and the log says which line played,
                              or why none). Mime plays the mimic's line.
                              Each line is checked on its own: a refused
-                             line is not used, the others are. Up to 8
-                             lines a spell and 16 codes a line; a later
+                             line is not used, the others are. Up to 32
+                             lines a spell and 32 codes a line; a later
                              line for every model replaces the earlier;
                              a code a line names again is not used there;
-                             none drops the lines given before it. All
-                             the spells' lines together: 128.
+                             none drops the lines given before it. Any
+                             number of spells may carry lines, with any
+                             number of lines in all: only memory bounds
+                             them; were memory to run out, that spell
+                             would not use its script_bytes (a line in
+                             the log) and the others would.
                              With script and script_bytes both, script is
-                             not used (a line in the log). Up to 64 spells
-                             may carry it. For party members only; not for
-                             limits (a limit has its own `script`).
+                             not used (a line in the log). For party
+                             members only; not for limits (a limit has
+                             its own `script`).
   script_bytes_model   -     the older way to write one model's line:
                                script_bytes_model = zo
                              makes the spell's line without codes the
@@ -290,7 +591,8 @@ Any field can also be set by its hex offset:
 
 Status
 ------
-  status        = sleep poison     which statuses; none = no status effect
+  status        = sleep poison     which statuses; none = no status effect.
+                                   Also yours: see "Your own statuses" below
   status_mode   = inflict          inflict (default), cure, or toggle
   status_chance = 72               percent in steps of 4, or always (default)
 
@@ -305,6 +607,52 @@ dual_drain death_force resist lucky_girl imprisoned
   Mini and Toad: toggle, 72.
 - The community wiki warns that inflicting dual_drain without dual crashes
   the game.
+
+Your own statuses: a status of FF7_SpellExt_Statuses.ini goes in the same line,
+by the word in [ ] there:
+  [3470]
+  name          = Grave Chill
+  description   = Slows, and turns healing into harm
+  base          = 0x14             ; Slow: its look, its aim
+  mp            = 20
+  status        = zombie slow
+  status_chance = 60
+  materia       = 0x32:2
+- status_mode is the same for all in the line: inflict, cure, or toggle (on
+  who has it not, off who has it).
+- status_chance:
+    alone (status = zombie)        exactly what you write: 25 is 25 in 100,
+                                   for each target, at one or at many, with
+                                   Quadra Magic too. 0 never, always or
+                                   nothing written: always.
+    beside statuses of the game    one roll for all of them, the game's own:
+    (status = zombie slow)         all that can land do, or none. The game
+                                   keeps the chance in steps of 4, so 25 is 23
+                                   in 100; at several targets (a spell for one
+                                   or all) two thirds of it, 15 in 100; with
+                                   Quadra Magic half.
+                                   Beside haste, shield or berserk yours
+                                   ALWAYS lands on a party member, whatever
+                                   status_chance says: the game's own rule for
+                                   these three. On enemies the chance counts.
+  The spell can also miss as a whole, as ever (accuracy, damage_formula).
+- Who is immune to one of them still gets the others. What keeps yours away is
+  in the statuses file (blocked_by, enemies, immune = in an enemy.ini).
+  An action without damage misses as a whole on who is immune to all of the
+  game's statuses in it: yours does not land either.
+- With signs: status = +zombie puts it beside what the base does, in the base's
+  way and with the base's roll.
+- When the spell is named in inflicted_by_spells or cured_by_spells there too,
+  this line counts and the log says so. Without the word here those lists work
+  as before.
+- A name that neither the game nor that file has is an error in the log, with
+  the line; so is every such name when the file or its section is not there.
+  The line is then not used, and the spell does what its base does.
+- `order` left out: a spell that only takes off a status of yours counts as
+  indirect. Write order = restore if you want it there.
+- A limit takes these names in the same way (FF7_SpellExt_Limits_README.txt).
+- An enemy's [attack] does not take them
+  (for an [attack] there is inflicted_by_attacks), nor do items.
 
 Element
 -------

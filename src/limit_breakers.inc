@@ -1,8 +1,10 @@
-/* ==== LIMIT BREAKERS: BEGIN ==== break_limit = hp, mp, stats, damage in a section of the weapon, armour, accessory or materia file:
+/* ==== LIMIT BREAKERS: BEGIN ==== break_limit = hp, mp, stats, damage, attack, magic in a section of the weapon, armour, accessory or materia file:
    whoever wears the piece or has the materia equipped may pass those limits, nobody else. Two keys of the game file, read at start-up:
      party_limits_for = equipped | everyone     whom equipment_break_max_hp, _mp and _stats are for (party_limits.inc, party_stats.inc:
                                                 both ask here for each member, at each rebuild and battle start); equipped without a line
      equipment_break_max_damage = off | 10000 to 9999999    how far a hit on an enemy goes when its actor wears `damage`; it only raises
+   stats is strength, magic, attack and magic attack; attack only strength and attack, magic only magic and magic attack (the one is made of
+   the other); their ceiling is equipment_break_max_stats for all three words.
    (These four were party_max_hp, _mp, _stats and _damage for a day: an old name is not read, the log gives the new one.)
    The words are read from the save's record of the member at the moment they are needed: nothing is kept, nothing is stored.
    Several pieces with one word are one word. The damage part is one item: every place below is checked first, then all written, or none.
@@ -16,6 +18,10 @@
 #define LB_MP                   2
 #define LB_STATS                4
 #define LB_DAMAGE               8
+#define LB_ATTACK               16          /* strength and attack */
+#define LB_MAGIC                32          /* magic and magic attack */
+#define LB_WORDS                6
+#define LB_CEILINGS             (LB_HP | LB_MP | LB_STATS | LB_ATTACK | LB_MAGIC)
 #define LB_ITEMS                28000       /* item IDs, the wide ones too */
 #define LB_SITE_ELEMENT         0x005da759u
 #define LB_FN_ELEMENT           0x005db593u
@@ -25,8 +31,8 @@
 #define LB_GT_NUMBER_MOST       99999        /* the five digits of Gameplay Tweaks' values 1 to 4 */
 
 static const char *type_log_name(int number);
-static const char *const lb_names[4] = { "hp", "mp", "stats", "damage" };
-static const char *const lb_keys[4] = { "equipment_break_max_hp", "equipment_break_max_mp", "equipment_break_max_stats", "equipment_break_max_damage" };
+static const char *const lb_names[LB_WORDS] = { "hp", "mp", "stats", "damage", "attack", "magic" };
+static const char *const lb_keys[LB_WORDS] = { "equipment_break_max_hp", "equipment_break_max_mp", "equipment_break_max_stats", "equipment_break_max_damage", "equipment_break_max_stats", "equipment_break_max_stats" };
 static BYTE lb_item[LB_ITEMS];          /* the words by item ID, as the three gear files give them */
 static BYTE lb_materia[256];            /* ... and by materia ID */
 static BYTE lb_materia_seen[NEW_MATERIA_FIRST];     /* a game's own materia has had its section */
@@ -41,14 +47,14 @@ static BOOL lb_said_equipped;            /* the file has a line party_limits_for
 /* The value of break_limit: what is wrong with it, or NULL and *words. */
 static const char *lb_value(char *value, char *end, int *words)
 {
-    static const char wrong[] = "break_limit takes hp, mp, stats, damage (separated by commas), or none. The line is not read";
+    static const char wrong[] = "break_limit takes hp, mp, stats, damage, attack, magic (separated by commas), or none. The line is not read";
     char *p = value, *word_end;
     int found = 0, none = 0, count = 0, i;
 
     while ((word_end = next_word(&p, end)) != NULL) {
-        for (i = 0; i < 4 && !word_is(p, word_end, lb_names[i]); i++)
+        for (i = 0; i < LB_WORDS && !word_is(p, word_end, lb_names[i]); i++)
             ;
-        if (i < 4)
+        if (i < LB_WORDS)
             found |= 1 << i;
         else if (word_is(p, word_end, "none"))
             none = 1;
@@ -71,15 +77,17 @@ static void lb_clear(int kind)
     static const struct { int first, last; } spans[3][3] = {
         { { 128, 255 }, { 320, 383 }, { 10000, 15999 } }, { { 256, 287 }, { 384, 415 }, { 16000, 21999 } }, { { 288, 319 }, { 416, 447 }, { 22000, 27999 } },
     };
-    int s, n;
+    int s, n, k;
 
     for (n = 0; kind == 3 && n < 256; n++)
-        lb_materia[n] = 0, hpp_materia[0][n].count = hpp_materia[1][n].count = 0;
+        for (lb_materia[n] = 0, k = 0; k < HPP_KINDS; k++)
+            hpp_materia[k][n].count = 0;
     for (n = 0; kind == 3 && n < NEW_MATERIA_FIRST; n++)
         lb_materia_seen[n] = 0;
     for (s = 0; kind >= 0 && kind < 3 && s < 3; s++)
         for (n = spans[kind][s].first; n <= spans[kind][s].last; n++)
-            lb_item[n] = 0, hpp_item[0][n] = hpp_item[1][n] = 0;    /* (hp percent) read from the same sections */
+            for (lb_item[n] = 0, k = 0; k < HPP_KINDS; k++)
+                hpp_item[k][n] = 0;         /* (hp percent) read from the same sections */
 }
 
 static void lb_item_words(int id, int words)
@@ -146,6 +154,12 @@ static int lb_slot(int slot)
 static int lb_most(int slot, int word, int key)
 {
     return !lb_equipped || (key && (lb_slot(slot) & word)) ? key : 0;
+}
+
+/* ... of attack (0) or magic attack (1) and the stat it is made of. */
+static int lb_most_stat(int slot, int k)
+{
+    return lb_most(slot, LB_STATS | (k ? LB_MAGIC : LB_ATTACK), st_most);
 }
 
 /* The same for HP. Where another mod raised the game's own cap for everybody, that is the game's own here: no wearer has less, and
@@ -379,34 +393,34 @@ static void lb_settle(LONG master)
 /* The words that do something in this run. */
 static int lb_at_work(void)
 {
-    return (lb_equipped ? (pl_hp ? LB_HP : 0) | (pl_mp ? LB_MP : 0) | (st_live ? LB_STATS : 0) : 0) | (lb_damage ? LB_DAMAGE : 0);
+    return (lb_equipped ? (pl_hp ? LB_HP : 0) | (pl_mp ? LB_MP : 0) | (st_live ? LB_STATS | LB_ATTACK | LB_MAGIC : 0) : 0) | (lb_damage ? LB_DAMAGE : 0);
 }
 
 /* After each reading of the gear and materia files: what the words found do. Nothing without a word and without the keys. */
 static void lb_report(void)
 {
-    int count[4] = { 0, 0, 0, 0 }, first[4] = { 0, 0, 0, 0 }, any = 0, live = lb_at_work(), n, i;
+    int count[LB_WORDS] = { 0 }, first[LB_WORDS] = { 0 }, any = 0, live = lb_at_work(), n, i;
     char thing[80];
 
     for (n = 0; n < LB_ITEMS + 255; n++) {
         int words = n < LB_ITEMS ? lb_item[n] : lb_materia[n - LB_ITEMS];
 
-        any += (words & (LB_HP | LB_MP | LB_STATS)) != 0;
-        for (i = 0; words && i < 4; i++)
+        any += (words & LB_CEILINGS) != 0;
+        for (i = 0; words && i < LB_WORDS; i++)
             if (words & 1 << i && !count[i]++)
                 first[i] = n;
     }
-    if (lb_equipped && (live & (LB_HP | LB_MP | LB_STATS)))
+    if (lb_equipped && (live & LB_CEILINGS))
         log_line("limit breakers: equipment_break_max_hp, equipment_break_max_mp and equipment_break_max_stats count only for a member wearing something with that word (%d thing(s) have one); for the whole party: party_limits_for = everyone", any);
     else if (lb_equipped && lb_said_equipped)
         log_line("limit breakers: party_limits_for = equipped, but none of equipment_break_max_hp, equipment_break_max_mp and equipment_break_max_stats is on: it changes nothing");
     else if (any && !lb_equipped)
-        log_line("limit breakers: %d thing(s) say hp, mp or stats, but party_limits_for is everyone: these words do nothing, everybody has what equipment_break_max_hp, equipment_break_max_mp and equipment_break_max_stats say", any);
-    for (i = 0; i < 4; i++) {
-        if (i < 3 && !lb_equipped)
+        log_line("limit breakers: %d thing(s) say hp, mp, stats, attack or magic, but party_limits_for is everyone: these words do nothing, everybody has what equipment_break_max_hp, equipment_break_max_mp and equipment_break_max_stats say", any);
+    for (i = 0; i < LB_WORDS; i++) {
+        if (i != 3 && !lb_equipped)
             continue;
         if (live & 1 << i) {
-            if (!count[i])
+            if (!count[i] && i < 4 && !(i == 2 && (count[4] || count[5])))
                 log_line("limit breakers: nothing has break_limit = %s: nobody passes that limit by %s", lb_names[i], lb_keys[i]);
         } else if (count[i]) {
             if (first[i] < LB_ITEMS)
@@ -421,14 +435,14 @@ static void lb_report(void)
 /* load_scene_hook, as a battle begins: one line for each member with a word that does something. */
 static void lb_battle_line(void)
 {
-    char text[40];
+    char text[48];
     int slot, i, words, live = lb_at_work();
 
     for (slot = 0; live && slot < 3; slot++) {
         if (!(words = lb_slot(slot) & live))
             continue;
         text[0] = 0;
-        for (i = 0; i < 4; i++)
+        for (i = 0; i < LB_WORDS; i++)
             if (words & 1 << i) {
                 lstrcatA(text, " ");
                 lstrcatA(text, lb_names[i]);

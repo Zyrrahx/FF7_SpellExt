@@ -81,6 +81,20 @@ element         List of element names (restorative for healing items).
 status          Statuses it deals with, by name.
 status_chance   The record's status byte (0-255), as the base's unless given.
 animation       0-255: which of the game's item effects is shown.
+battle_mp       0-9999: MP restored by each hit of the item that lands, on
+                top of what its formula does (one record restores HP or MP,
+                not both): base = 1 (Hi-Potion) with strength = 25 and
+                battle_mp = 75 restores 500 HP and 75 MP. The MP goes to the
+                target the hit landed on and is shown at the end of the hit
+                as a second number, the way the game shows MP Absorb's; it is
+                held to the target's max MP. Nothing on a miss or for a
+                target that is KO'd; if the hit hurt instead of healing (a
+                target that healing harms, or an item that is not
+                restorative), the MP is TAKEN. An item command's potency
+                (commands file) applies to it, and Mime repeats it. For any
+                use of the item as an item: Item, W-Item, an item command, a
+                Mix result. Default 0. (Read from the code; not yet seen in
+                game.)
 
 
 In the Item menu
@@ -93,6 +107,8 @@ menu_mp         MP restored likewise.
                 is not already full. Other menu effects of the game's items
                 (reviving, curing, stat sources, tents) belong to their item
                 numbers and are not available to a new item yet.
+                menu_hp and menu_mp may both be given: one use restores both
+                (it can be used while either is not full).
 
 A teaching item (stage 9b of the commands file; read from the code, not
 yet seen in game): an item that a list command's entry names

@@ -27,14 +27,57 @@ back when it is seated again, for as long as the game runs.
     game file) lists the whole roster and puts any of them in a party slot,
     giving it a seat: an empty one, else that of a character who is not in
     the party (who keeps its record).
-  - The game's PHS only shows characters who have a seat AND have joined
-    (see Joining below): a seat alone is not enough. Putting a character in
-    the party from the External Characters screen makes it join.
+  - The game's PHS shows the characters who have joined (see Joining below),
+    with a seat or without one, unless a field script hides them. A seat
+    alone is not enough. Putting a character in the party from the External
+    Characters screen makes it join.
     With more than nine characters to show, the PHS grid scrolls: Down on
     its bottom row (or Up on its top row) moves it one row, and a line under
     the grid says which rows are shown. While a character in the grid is
     chosen and waits for the second press, the grid does not scroll (the
     buzzer): choose the party member first, then scroll to the other one.
+  - The Materia menu's Exchange lists the game's nine and then every new
+    character the PHS would show, with a seat or without one, and any who
+    is in the party. Materia can be moved between all of them and the
+    stock. A character who has not joined, or whom the story hides, is not
+    listed. (A character without a seat shows its old HP and MP in the PHS
+    after an HP Plus or MP Plus was moved: they are worked out again when it
+    comes into the party.)
+  - Huge Materia: a mastered materia counts for Master Magic, Master
+    Summon and Master Command whoever wears it: the game's nine, or a new
+    character the PHS would show (with a seat or without one) or who is in
+    the party. The same for Bahamut and Neo Bahamut and the Bahamut ZERO
+    stone. In the original game one of each is then taken for a master:
+    from the nine first, then the stock, then the new characters. New
+    Threat 2.0 takes none. What a hidden character wears does not count and
+    is not taken. With all 200 places of the materia stock taken, what a
+    new character wears does not count either: the materia given would be
+    lost. Make room for one first.
+  - After a won fight a new character who waits in the PHS gets the same
+    experience as an original one who waits: half of the fight's (all of it
+    with Gameplay Tweaks' EXP Share), with the levels, HP and MP that come
+    with it. With or without a seat. A character who has not joined, or whom
+    the story hides, gets none. No limits are learned while waiting, as in
+    the game. The highest HP and MP of a character without a seat may change
+    by a point or two when it comes into the party: only then does the game
+    work them out exactly.
+  - Fort Condor's watch room picks the fight, when the enemy reaches the shed,
+    by how many people are in the party and by their average level. Every
+    party member counts now: a new character with its own level, the game's
+    nine as before (Aeris the way the game, or New Threat, counts her). With
+    none of the nine in the party the game divided by zero there and would
+    have crashed; it no longer does. No field file is changed: it is done in
+    memory as the room is read. The room is known in four forms: the game's,
+    New Threat's, and this mod's own copy of each. If another mod has
+    changed that one script, the room is left as it is and
+    FF7_SpellExt.log says so ("watch-room levels NOT changed").
+  - A character the game has locked in the party (a field script's lock:
+    the leader, or whoever a scene requires; seats 12-15 too) cannot be
+    taken out of the party by the PHS (the buzzer), also when another mod
+    has turned the game's own refusal off. A locked character who is in
+    the grid (another mod's battle swap took it out) may be put back. A
+    character without a seat never takes a locked member's place, nor the
+    seat of a locked seated character.
   - A field script that names character 12 to 15 means "whoever is in that
     seat"; if the seat is empty, the character whose section has that ID.
 
@@ -91,7 +134,23 @@ copy_of         The ID of a character defined EARLIER in this file: this one
                     [14]
                     copy_of = 12
                     name    = Newchar 2
-name            Up to 11 characters.
+name            Up to 11 characters (10 with Gameplay Tweaks' "Two
+                Accessories": the 11th would be its second accessory byte;
+                the log says when a name is cut). A record made from this
+                file has ff in every byte after the name, so Gameplay
+                Tweaks sees no accessory in its second row. A record an
+                older SpellExt made has 00 there, read by Gameplay Tweaks as
+                a Power Wrist: with "Two Accessories" on, it is repaired once
+                at a load, and one Power Wrist is put in the items (see the
+                Gameplay Tweaks readme). A name of 11 characters made without
+                Gameplay Tweaks, or by an older SpellExt, keeps its 11th
+                character in that byte: rename it to 10 characters before you
+                give it a second accessory with "Two Accessories" on.
+                Renaming a new character (12 and up) keeps its second
+                accessory, with Gameplay Tweaks on or off: the name screen
+                gives at most 9 letters and pads the new name with ff only up
+                to the byte before that accessory byte. (The nine use the
+                game's own screen, which never reaches it.)
 keep_seat       yes: the character always has a seat, and its seat is never
                 given to another (not when someone is put in the party, not
                 from the PHS, not by "unseat"). At a load or a new game it
@@ -100,6 +159,39 @@ keep_seat       yes: the character always has a seat, and its seat is never
                 seat too), else in any seat that can be had. More keepers
                 than seats cannot all be seated; the log says so. Default: no.
                 Not copied by copy_of.
+                A section numbered 16 or higher has no seat of its own ID:
+                keep_seat alone does not say WHICH seat it gets (that hangs
+                on who else is in the file). To fix it, use seat, below.
+seat            12, 13, 14 or 15: this seat is the character's own, or none
+                (the default). It is put there before anybody else is seated
+                - at the start, at a new game and at every load - and nobody
+                else is ever given that seat, not even while it is empty.
+                    [26]
+                    seat = 13
+                For a character that field scripts name: a script can only
+                say "seat 13", never "section 26", so that character must
+                sit in 13 in every game. keep_seat adds nothing to it.
+                  - A save with somebody else in the seat: the owner takes
+                    it, and everybody's record, place in the party, PHS lock
+                    and shown / hidden state go with the PERSON. Whoever lost
+                    the seat and was in the party gets another seat if one
+                    can be had; else it leaves the party. Its record is kept
+                    and the PHS offers it as one without a seat. An owner
+                    that has not joined in that save is not made by it.
+                  - Two sections that name one seat: the one further up in
+                    the file has it, the other is seated as if it had no such
+                    key (the log says REFUSED).
+                  - A seat_when key of another character may borrow the seat
+                    while its bit is on. A character with a seat_when key of
+                    its own does not use seat.
+                  - With fewer seats in the game (seats = 2 in the game file)
+                    seat = 14 and 15 are not used; the log says so.
+                  - Re-init .ini files reads the key, but moves nobody: it
+                    counts from the next load or new game.
+                Not copied by copy_of (two cannot have one seat). A key that
+                does not read is skipped with its line:
+                    character file line 12: seat must be 12, 13, 14 or 15 (the seat's character ID), or none
+                Tested outside the game; not seen in the game.
 base            Optional. One of the original nine, by number:
                   0 Cloud   1 Barret   2 Tifa      3 Aeris    4 Red XIII
                   5 Yuffie  6 Cait Sith  7 Vincent  8 Cid
@@ -500,6 +592,10 @@ forget_flag     BANK:BYTE.BIT, a save bit (the bank as a field script names
                     its lent slot), and holds materia of the sheet's kinds in
                     the sheet's slots (their AP is not compared: a fight adds
                     AP).
+                    So a materia of the SAME KIND put in place of the
+                    sheet's own (a mastered Lightning for its Lightning, in
+                    the Materia menu or its Exchange) goes with the record:
+                    take it back before the guest leaves.
                 Forgotten: its record goes (level, experience, stats,
                 equipment, materia and their AP, limits learned, kills, the
                 limit gauge), and the wide pieces its sheet made for it go
@@ -531,6 +627,156 @@ forget_flag     BANK:BYTE.BIT, a save bit (the bank as a field script names
                 and a later look could then forget the character once it
                 has really joined and is hidden again. Do not add the line
                 to a game that is already past that scene.
+seat_when       BANK:BYTE.BIT SEAT, or none (the default). While that save bit
+                is ON the character sits in seat SEAT (13, 14 or 15) of the
+                game's new-character seats: whoever sat there steps aside,
+                keeping its record, and has the seat back when the bit goes
+                off. It is the game's own way with a flashback character (one
+                who borrows a record nobody uses at that time), done per
+                seat: a field script that names the seat's ID gets this
+                character while the bit is on.
+                    seat_when = 3:1.5 13
+                The bit is written as in forget_flag (the bank as a field
+                script names it: 1, 3, 11, 13 or 15, or B, D, F; a byte
+                0-255; a bit 0-7), and a field script turns it on and off.
+                Looked at wherever the seats are settled: every party
+                rebuild (a menu, the PHS), the end of a load and the
+                reading of a field; never during a battle.
+                  - Seat 12 cannot be named (its record is the one the save
+                    file itself holds). A seat past the game's seats (14
+                    and 15 need seats = 4 in the game file) is read, but the
+                    character is not seated while it is missing (the log
+                    says so at each change).
+                  - One key to a seat: when two sections name one seat the
+                    second key is off.
+                  - A seat that another character KEEPS (keep_seat) may be
+                    borrowed: its keeper steps aside while the bit is on and
+                    has the seat back when it goes off. A character with a
+                    seat_when key does not use keep_seat (it sits only
+                    while the bit is on).
+                  - If the seat's ID is in the party when the bit changes,
+                    the party slot is rebuilt at once; the way back waits
+                    until it is safe (the seat's ID out of the party).
+                  - Who stepped aside is kept in the save's companion file,
+                    so a save made with the bit on comes back as it was.
+                Not copied by copy_of (two keys cannot name one seat). A key
+                that does not read is skipped with its line:
+                    character file line 12: seat_when: the seat must be 13, 14 or 15 (a seat's character ID)
+                    character file line 12: seat_when: expected BANK:BYTE.BIT (such as 3:40.1) and then a seat, 13 to 15, or none
+                The log says what the key does:
+                    character 13: seat_when: while save bit 3:1.5 is on it sits in seat 13; whoever sits there (a keeper too) steps aside with its record and has the seat back when the bit goes off
+                    seat_when 3:1.5 is on (...): character 13 takes seat 13 ...; ... steps aside
+                    seat_when 3:1.5 is off (...): character 13 steps aside from seat 13 ...
+                    character 14: seat_when 3:1.5 13 is REFUSED: character 13's seat_when names seat 13 already (one key a seat); the key is off
+                    ... character 14 is NOT seated: this game has 2 seats (12 to 13; ...), so seat 14 is not there
+                Read from the code; not seen in the game.
+stance_scripts  NAME SS:II [SS:II ...]. For a weapon with `stance = NAME` in
+                the weapon file (see FF7_SpellExt_Weapons_README.txt,
+                "Stances"): while the character wears such a weapon, slot SS
+                of its battle model's script table plays entry II of the
+                model's own script file, for the whole battle. SS and II are
+                hex, one or two digits each:
+                    stance_scripts = twohand 00:4a 14:4f
+                This gives a character a different idle, attack or other
+                script for a weapon (a rifle stance, say) without the
+                weapon changing the model. A character may have up to 4
+                lines, one for each stance name; a weapon whose stance the
+                character has no line for plays the character's own
+                scripts. Copied by copy_of.
+                NAME is 1 to 15 letters, digits or _ (any case: the same
+                name as the weapon's). SS is 00 to 2d (the slots the
+                game's own pickers play). Refused with the line (the line is not kept):
+                  - slots 2e-32 and 34-3b (the game takes them from the exe
+                    for every model), 33, and 3c-49 (the limits and the
+                    follow-ups: a limit's script goes in the limits file);
+                  - entries 2e-32 and 34-3b (the places of the exe's
+                    scripts); a slot given twice in a line; a line with no
+                    pair; a name given in two lines; a fifth line.
+                When the model loads, the DLL checks every script it names
+                (inside the file's table, ending in 255 bytes or less; a
+                standing slot's script may end in fe c0, a turn's in 9e;
+                no script that could spin inside one frame) and every
+                animation they play (in the model's animation file, with its
+                weapon track, and a body animation). If anything is wrong
+                NOTHING is written and the model plays its own scripts; the
+                log says why (up to 32 "stance:" lines a run):
+                    stance: character 13 in slot 0: stance twohand (its weapon's model digit f; character file line 31): 2 script slots play entries of its script file (00:4a 14:4f)
+                    stance: character 13 in slot 0 wears a weapon of stance twohand (its model digit f) and has no stance_scripts line for it: its own scripts play
+                    stance: character 13 in slot 0: stance twohand (character file line 31) is NOT used: slot 14 (entry 4f): ... Its own scripts play
+                A line that does not read says why at its line:
+                    character file line 31: each pair is SS:II, a slot and an entry of the script file in hex (one or two digits each), like 14:4f
+                Read from the code; not seen in the game.
+world_model     NAME [MOVES], or none (the default): the character's own
+                walking figure on the world map (all its maps: the world,
+                under water, the snow field, a map of a mod). The game has
+                three: Cloud, Tifa and Cid; everybody else walks as one of
+                them.
+                    world_model = WUAA WUEA
+                NAME is the skeleton (WUAA for wuaa.hrc), 3 or 4 letters and
+                digits. MOVES is the first of its ten movement files, whose
+                last letter is counted up: WUEA stands for wuea.a, wueb.a ...
+                wuej.a, in the order of the game's own ten (cloud: bid.a ...).
+                Without MOVES the figure is moved by Cloud's movements and
+                must have his 21 bones.
+                The figure is shown while the character's STORY BIT is on
+                (world_model_lead, below) and the character is in the party.
+                Without world_model_lead it is never shown; the log says so
+                once.
+                  - All its files (.hrc, .rsd, .p, .tex, .a) lie in the
+                    folder  world  of a 7th Heaven mod (or in direct\world
+                    of the game's folder). It needs FFNx. The names must not
+                    be ones the game uses (world_us.lgp), or every figure
+                    with that name changes.
+                  - All of them are looked for once, when first needed. If
+                    one is missing or does not fit, the game's own figure
+                    walks and the log names the file, once. Re-init .ini
+                    files looks again.
+                  - Somebody taken into the party or out of it in the menu on
+                    the map: the figure changes as soon as the menu is closed
+                    (in a vehicle: on getting off).
+                  - BBE, DLB and ATA are the game's Cloud, Tifa and Cid, with
+                    their own movements: world_model = DLB lets the character
+                    walk as Tifa without any file.
+                Copied by copy_of.
+world_model_when  BANK:BYTE.BIT NAME [MOVES], or none (the default): another
+                walking figure while that bit of the save is on, as
+                field_model_when is for the fields. Use the same bit, so that
+                the two agree. Needs world_model. Without MOVES it has
+                world_model's. Looked at when the map is entered and when its
+                menu is closed. If a file of it is missing, the figure of
+                world_model stays.
+                    world_model_when = 3:62.0 WSAA
+                Copied by copy_of.
+world_model_lead  BANK:BYTE.BIT, or none (the default): the save bit that
+                says "the story has this character lead now". A field script
+                of your mod turns it on when it makes the character the
+                leader, and off when somebody else leads (BITON, BITOFF).
+                    world_model_lead = 3:254.0
+                BANK is 1, 3, 11, 13 or 15 (or B, D, F), BYTE 0-255, BIT 0-7;
+                not 3:9 to 3:11 and not 11:192 to 11:255. Take a bit that no
+                script uses.
+                  - Bit on and the character in the party: the figure of
+                    world_model walks, also when Cloud, Tifa or Cid is in the
+                    party, and also against another mod's choice (Gameplay
+                    Tweaks' Party Leader Override).
+                  - Bit off, or the character not in the party: the game
+                    chooses as always (Cloud, else Tifa, else Cid, else
+                    Cloud), and another mod's choice stands.
+                  - The order of the party in the menu decides nothing.
+                  - Two characters in the party with their bits on: the first
+                    of them in the party (the field's order) is shown.
+                  - Looked at when the map is entered (from a field, a battle
+                    or a load) and when its menu is closed.
+                  - It changes nothing else: who walks in the fields and who
+                    is locked is the script's work.
+                Copied by copy_of (the same bit: the first in the party of
+                the two is shown).
+                The log says what the three keys do:
+                    character 12: world_model: on the world map it walks as WUAA.HRC while save bit 3:254.0 is on and it is in the party, as WSAA.HRC while save bit 3:62.0 is on too (looked at when the map is entered)
+                    world map: character 12 walks as WUAA.HRC, because save bit 3:254.0 is on and it is in the party
+                    world map: the game's own figure walks, because no character's world_model_lead bit is on
+                    character 12: world_model: WUAA.HRC is NOT used on the world map: WUCA.P was not found (direct\world: a mod's world folder); the game's own figure walks
+                This rule is tested outside the game; not seen in the game.
 
 
 Known limits
@@ -544,8 +790,8 @@ Known limits
   others afresh from their sheets; the log says which happened. Overwriting a
   save deletes the companion of the save it replaces.
 - Four new characters at most are known to the game at one time (the seats).
-- A new character outside the party gets no experience, and the game's
-  searches for "who has this materia" do not look at new characters.
+- The game's other searches for "who has this materia" do not look at new
+  characters. (The Huge Materia and the Exchange do.)
 - Limit breaks can only be borrowed whole from one of the nine.
 - A battle model of the character's own replaces parts of an existing
   model; the skeleton and animations must suit the `battle_like` character's

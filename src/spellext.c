@@ -472,6 +472,7 @@ static BYTE materia_given[NEW_MATERIA_COUNT];   /* testing aid: put one in stock
 #define LIMIT_LENT_FIRST        0x80
 #define LIMIT_SCRIPT_MAX        128
 #define LIMIT_SEQ_MAX           24           /* spell effects, or per-hit elements, one limit can list (8 before) */
+#define LIMIT_FOLLOWERS         4            /* (limit follow) characters one limit's `followed_by` may name */
 #define FOLLOW_CHAIN_MAX        6            /* follow-ups in a row (the game queues at most 8 attacks in an action) */
 #define LIMIT_BLOCKS            8
 #define LIMIT_NEW_COUNT         (LIMIT_BLOCKS * 12)     /* entries 0x80-0xdf */
@@ -2340,6 +2341,12 @@ static void __cdecl summon_effect_hook(int actor_arg)
    with an ID that makes it read the record straight from `spells`, and
    the real ID is put back afterwards. */
 static void note_limit_action(int actor, int command, int id);
+static void limit_follow_battle_start(void);    /* (limit follow) limit_follow.inc, with the limits */
+static BOOL limit_follow_refused(const int *action);
+static void limit_follow_lend(const int *action);
+static void limit_follow_give_back(void);
+static void limit_follow_read(void);
+static void __cdecl command_mime_hook(void);
 static void spell_script_apply(int *action, int spell);  /* ("A spell's caster script", after the actor's script table) */
 static void spell_bytes_apply(int *action, int spell);   /* ("A spell's caster script bytes", after it) */
 static void spell_bytes_put_back(void);
@@ -2383,8 +2390,16 @@ static void __cdecl action_setup_hook(void)
         summon_action_done(action[ACT_ACTOR]);
         return;
     }
+    if (limit_follow_refused(action)) {     /* (limit follow) as above: nothing is done and nothing shown */
+        note_limit_action(action[ACT_ACTOR], -1, 0);
+        return_scratch_slot(action[ACT_ACTOR]);
+        summon_action_done(action[ACT_ACTOR]);
+        return;
+    }
     if (!record || action[ACT_COMMAND_TYPE] == 0x20) {
+        limit_follow_lend(action);      /* (limit follow) a follow-up's record where the set-up looks for it, for this call */
         ((void (__cdecl *)(void))FN_ACTION_SETUP)();
+        limit_follow_give_back();
         command_mp_turbo(action);       /* (new commands, stage 6) MP Turbo on a spell command's row: the cost as a spell slot's */
         command_mix_no_mp(action);      /* (new commands, mix) a mix command's spell result costs no MP */
         note_limit_action(action[ACT_ACTOR], action[ACT_COMMAND_TYPE], id);
@@ -3163,6 +3178,7 @@ static BOOL materia_grants(int i, BYTE materia, DWORD ap)
     return FALSE;
 }
 
+static void csg_rebuild(int slot);                  /* (custom status on gear) */
 static void new_characters_joining(void);
 static void command_rebuild_start(int character);  /* ("New commands", stage 6) */
 static void command_view_forget(int character);    /* ("New commands", stage 8) */
@@ -3200,6 +3216,7 @@ static void __cdecl rebuild_start_hook(int character, int record)
     command_view_forget(character);     /* (new commands, stage 8) the rebuild rewrites the slots: a lent list is forgotten */
     command_snapshot_take(character);   /* (new commands, stage 9a) the slot's level and materia, from the record the rebuild reads next */
     command_learn_poll("a party slot rebuilt");     /* (new commands, stage 9b) a field request's two save bytes */
+    csg_rebuild((BYTE)character);       /* (custom status on gear) the slot's custom statuses begin with what is worn */
     ((void (__cdecl *)(int, int))FN_REBUILD_START)(character, record);
 }
 
@@ -3837,9 +3854,19 @@ static void cs_enemy_type(int type, DWORD bits);
 static BOOL cs_word(const char *word, int length, DWORD *bits);
 static const char *cs_unknown(const char *word, int length);
 static void cs_spell(int id, DWORD bits, int mode, int percent, BOOL beside, int line);
+static const char *cs_names_out(char *value, char *end, DWORD *custom);     /* (custom status, limits) these */
+static void cs_limits_clear(void);
+static void cs_limit(int who, int index, BYTE *record, const DWORD custom[2], int mode, int mode2, int percent, int line);
+static int cs_limit_chance(int who, int index);
+static BOOL cs_limit_landed_on(int target);
 static BOOL cs_takes_rule(void *hook);
 static void cs_install(void);
 static void load_statuses_file(void);
+static void csg_clear(int kind);            /* (custom status on gear) custom_status_gear.inc, these */
+static int csg_key(int kind, int id, char *value, char *end, DWORD *out, const char **why);
+static void csg_base(int id, int base);
+static void csg_link(DWORD support, DWORD partner, DWORD armour);
+static void csg_weapon_note(void);
 static void pl_keys_begin(void);
 static int pl_key_line(char *start, char *key_end, char *value, char *stop, const char **fault);
 static void pl_keys_settle(LONG master);
@@ -3854,10 +3881,11 @@ static void lb_hit_note(const int *action);
 static void lb_report(void);
 static void lb_battle_line(void);
 static DWORD lb_ceiling(const char *key, DWORD n);
-#define HPP_LEVELS 20                   /* (hp percent) hp_percent and mp_percent; hp_percent.inc, all these. The first index: 0 HP, 1 MP */
+#define HPP_LEVELS 20                   /* (hp percent) hp_percent and mp_percent; hp_percent.inc, all these. The first index: 0 HP, 1 MP, 2 attack, 3 magic attack (attack_percent.inc) */
+#define HPP_KINDS 4
 struct hpp_list { short count, value[HPP_LEVELS]; };    /* a materia's: a value for each level, the last one also for the levels after it; 0 none */
-static short hpp_item[2][28000];        /* by item ID */
-static struct hpp_list hpp_materia[2][256];
+static short hpp_item[HPP_KINDS][28000];        /* by item ID */
+static struct hpp_list hpp_materia[HPP_KINDS][256];
 static int hpp_which(const char *key, const char *key_end);
 static const char *hpp_value(int which, char *value, char *end, int *percent);
 static const char *hpp_values(int which, char *value, char *end, struct hpp_list *list);
@@ -11546,6 +11574,8 @@ static char override_paths[16][MAX_PATH + 200];  /* the game keeps the name poin
 static LONG override_next, overrides_logged;
 
 static BOOL base_model_part_name(const char *name, char *out);   /* defined with the new characters' model code */
+static BOOL wmf_is_due(const char *name);    /* (weapon model) */
+static BOOL party_model_call_ready(void);
 
 /* ---- Files when the driver reads them itself (FFNx) ---------------------------
    FFNx replaces the game's model and texture loaders with its own, which do
@@ -12425,7 +12455,7 @@ static void *__cdecl open_file_hook(int *source, const char *name)
     if (override_on && source && name && source[1] != 0) {
         char *fallback = override_paths[InterlockedIncrement(&override_next) & 15];
 
-        if (base_model_part_name(name, fallback)) {
+        if (!wmf_is_due(name) && base_model_part_name(name, fallback)) {      /* (weapon model) a file named by the weapon is there, or is not */
             char translated[512];
             const char *final = name, *c;
 
@@ -12694,6 +12724,7 @@ static void enemies_game_scene(void);                                           
 static void surrounded_new_load(void);                                              /* (surrounded) */
 static void bi_new_battle(void);                                                    /* (battle image) battle_image.inc, this and the next */
 static void bi_install(void);
+static void command_panel_install(void);                                         /* (command panel) command_panel.inc */
 static void far_apply(int want, const char *where);                                 /* (far plane) */
 static void stage_release(const char *why);                                         /* (stage model) */
 static void stage_move_release(const char *why);                                    /* (stage section) */
@@ -13192,6 +13223,7 @@ static void install_hooks(void)
             more += patch_call(more_text_sites[k], FN_TEXT_FETCH, text_fetch_hook);
         log_line("text fetch: %u of 4 further call sites hooked", more);
     }
+    command_panel_install();        /* (command panel) 005cd1e9: a command materia's Ability list; logs itself */
     ok += patch_call(0x00715910u, 0x00717691u, item_icon_hook_a);
     ok += patch_call(0x007162cdu, 0x007177a8u, item_icon_hook_b);
     ok += patch_call(0x0071b8d4u, 0x0071e1e7u, item_icon_hook_c) & patch_call(0x0071c16cu, 0x0071e1e7u, item_icon_hook_c);
@@ -19332,7 +19364,7 @@ static const char *apply_key(struct spell_draft *draft, char *key, char *key_end
             DWORD mask;
             char *q = value, *w_end;
             int signed_words = 0, plain_words = 0;
-            BOOL own = flag_fields[i].offset == REC_STATUS && spell_file_reading;   /* (custom status) their names too; a limit has none */
+            BOOL own = flag_fields[i].offset == REC_STATUS;     /* (custom status) their names too, in a limit as well */
             DWORD custom = 0;
 
             /* `+name -name`: change those flags and keep the rest of what the base has.
@@ -19368,12 +19400,10 @@ static const char *apply_key(struct spell_draft *draft, char *key, char *key_end
 
             if (own) {
                 /* the custom names are taken out of the text, so the game's list is read as ever */
-                for (q = value; (w_end = next_word(&q, end)) != NULL; q = w_end)
-                    if (cs_word(q, (int)(w_end - q), &custom))
-                        for (; q < w_end; q++)
-                            *q = ' ';
-                    else if (!parse_flags(q, w_end, status_flags, limit, &mask))
-                        return cs_unknown(q, (int)(w_end - q));
+                const char *unknown = cs_names_out(value, end, &custom);
+
+                if (unknown)
+                    return unknown;
                 draft->custom = custom;
                 draft->custom_line = draft->key_line;
             }
@@ -26445,6 +26475,9 @@ struct new_character {
     /* (every target) `hits_on_every_target`; each spell_effects entry's `room N` (0 = none) */
     BYTE limit_every_target[12];
     BYTE limit_seq_room[12][LIMIT_SEQ_MAX];
+    /* (limit follow) `followed_by`: who follows this limit with a limit of its own: the file's ID << 4 | which of the twelve */
+    BYTE limit_follower_count[12];
+    WORD limit_follower[12][LIMIT_FOLLOWERS];
     /* `state = NAME` of a limit, and the character's [12 state NAME] sections (inside the part
        copy_limits copies, and zeroed with the sheet when the files are read again) */
     struct limit_state state[STATE_MAX];
@@ -28333,10 +28366,15 @@ static int __cdecl load_party_model_hook(int zero, int slot, const char *name)
 #define MODEL_BLEND_AS_FILE     6               /* FUN_00694c80: each hundred's own (its +0x44) */
 #define BODY_BLEND_LOG_MAX      16
 
+static BOOL wmf_letters(const char *name, char *out);   /* (weapon model) weapon_model.inc, this and the next three */
+static int wmf_begin(int slot, const char *name);
+static void wmf_end(int slot, int id);
+static BOOL wmf_prop_name(int actor, char *out);
+
 static int __cdecl load_character_model_hook(int zero, int slot, void *source, void *context, const char *name)
 {
     static LONG logged;
-    int stem;
+    int stem, model, weapon;
     const struct new_character *c = name ? model_name_owner(name, &stem) : NULL;
 
     if (c && c->body_blend && c->battle_prefix[0]) {
@@ -28345,7 +28383,11 @@ static int __cdecl load_character_model_hook(int zero, int slot, void *source, v
             log_line("character %d: body_blend: its model %s in slot %d keeps each group's blend mode",
                      character_file_id(c), name, slot);
     }
-    return ((int (__cdecl *)(int, int, void *, void *, const char *))FN_LOAD_CHARACTER_MODEL)(zero, slot, source, context, name);
+    weapon = wmf_begin(slot, name);      /* (weapon model) what the slot wears has a file of its own, and it can be used */
+    model = ((int (__cdecl *)(int, int, void *, void *, const char *))FN_LOAD_CHARACTER_MODEL)(zero, slot, source, context, name);
+    if (weapon)
+        wmf_end(slot, weapon);
+    return model;
 }
 
 /* Builds, in `out`, the game's own name for the same part of the model a new
@@ -28408,6 +28450,8 @@ static void __cdecl archive_name_hook(int patterns, void *table, const char *nam
     int stem;
     struct new_character *c;
 
+    if (wmf_letters(name, out))          /* (weapon model) the one weapon of the load under way */
+        return;
     if (mc_own_letters(name, out))      /* (map change, stage 2) */
         return;
     c = model_name_owner(name, &stem);
@@ -35340,7 +35384,7 @@ static void enable_new_characters(void)
     ok += install_limit_hooks();
     for (i = 0; i < (int)(sizeof load_party_model_sites / sizeof load_party_model_sites[0]); i++)
         ok += patch_call(load_party_model_sites[i], FN_LOAD_PARTY_MODEL, load_party_model_hook);
-    if (!patch_call(SITE_LOAD_CHARACTER_MODEL, FN_LOAD_CHARACTER_MODEL, load_character_model_hook))
+    if (!party_model_call_ready())
         log_line("body_blend: NOT on (the party model load call is not the game's): a character's body stays solid");
     for (i = 0; i < ROSTER_MAX; i++)
         if (new_characters[i].defined && new_characters[i].body_blend && !new_characters[i].battle_prefix[0])
@@ -37758,6 +37802,7 @@ static void __cdecl weapon_setup_hook(void)
     lent = command_weapon_before(saved);
     ((void (__cdecl *)(void))FN_WEAPON_SETUP)();
     command_weapon_after(saved, lent);      /* (new commands) the record put back at once; a physical command's writes */
+    csg_weapon_note();          /* (custom status on gear) its hits carry the actor's */
     action = current_action();
     actor = action[ACT_ACTOR];
     special_effect_note(action, -1);    /* (special_effect) a weapon action is no cast of the noted spell (review r1 minor) */
@@ -38917,6 +38962,8 @@ static BOOL state_weapon_prop_name(int actor, char *out, int *model)
 
     *model = n;
     out[0] = 0;
+    if (wmf_prop_name(actor, out))       /* (weapon model) the file the weapon names */
+        return TRUE;
     if (!archive_name_usable() || !state_weapon_part_name(part, party_model_file[actor], n))
         return FALSE;
     for (i = 0; i < (int)sizeof letters; i++)
@@ -39643,6 +39690,8 @@ static void state_landed_after(const DWORD *before)
         return;
     after = *(const DWORD *)(ADDR_ACTOR_STATE + (DWORD)target * 0x68);
     state_run[actor].landed |= state_dex_landed_bit(target, before[target], after, (DWORD)action[0x20], action[0x86] & 1);
+    if (cs_limit_landed_on(target))     /* (custom status) one of the limit's own */
+        state_run[actor].landed |= (WORD)(1u << target);
 }
 
 /* state_enter: the state with the key is entered: the dexterity is raised by what its limit's hits counted. */
@@ -40440,6 +40489,7 @@ static void battle_start_steps(void)
     native_battle_start();          /* native effects: no group handle or task is carried over */
     prop_battle_start();        /* props: no group handle, armed prop or task is carried over */
     state_battle_start();       /* states: nobody is in one when a battle starts */
+    limit_follow_battle_start();    /* (limit follow) the queue was emptied: nobody is to follow */
     gt_phs_lock_said = 0, gt_phs_said = FALSE, gt_phs.actor = -1, gt_phs_leaving[0] = gt_phs_leaving[1] = gt_phs_leaving[2] = 0xff;   /* (other mods' code) GT's In-Battle PHS: this battle's list line; no list, no choice yet */
     form_in_slot[0] = form_in_slot[1] = form_in_slot[2] = NULL;    /* forms: every slot holds its own model */
     pause_battle_start();
@@ -42576,6 +42626,10 @@ static void limit_status2_apply(int *action, const struct new_character *c, int 
     chance = action[ACT_STATUS_CHANCE];
     result = status2_add(masks, &chance, c->limit_status2[position], c->limit_status2_mode[position],
                          c->limit_record[position][REC_STATUS_CHANGE]);
+    if (result == STATUS2_ADDED_CERTAIN && (k = cs_limit_chance((int)(c - new_characters), position)) >= 0) {
+        chance = k;                     /* (custom status) its `status` names custom ones only: the one chance of both is the line's */
+        result = STATUS2_ADDED;
+    }
     if (result == STATUS2_NOTHING)
         return;
     if (result != STATUS2_SPECIAL) {
@@ -42820,11 +42874,16 @@ static void gt_lo_kept(int actor, int queued)
              actor, ((const BYTE *)ADDR_PARTY)[actor], queued, (int)*(const WORD *)(0x009a8dc0u + actor * 0x34));
 }
 
+static void __cdecl limit_command_handler_hook(void);
+#include "limit_follow.inc"      /* (limit follow) followed_by: others of the party follow a limit with their own */
+
 static void __cdecl limit_command_handler_hook(void)
 {
     int *action = current_action();
     int queued = action[ACT_QUEUED_ID], actor = action[ACT_ACTOR];
 
+    if (limit_follow_handler(action, queued, actor))    /* (limit follow) no gauge, no use, no event */
+        return;
     if (queued < LIMIT_LENT_FIRST || queued >= LIMIT_LENT_FIRST + LIMIT_NEW_COUNT) {
         ((void (__cdecl *)(void))FN_LIMIT_COMMAND_HANDLER)();
         if (queued < 0x60 && gt_lo_closed_seat(actor))
@@ -42961,8 +43020,11 @@ static BYTE limit_seq_draft_room[LIMIT_SEQ_MAX], limit_every_target_draft;   /* 
 static BYTE limit_element_draft_count;
 static WORD limit_element_draft[LIMIT_SEQ_MAX];
 static DWORD limit_status2_draft;       /* status2: the statuses; 0 = none */
+static DWORD limit_custom2_draft;       /* (custom status) those of status2 */
 static int limit_status2_mode_draft;    /* status2_mode: 0 inflict (the default), 1 cure, 2 toggle */
 static BYTE limit_script_draft[3][LIMIT_SCRIPT_MAX];    /* script, followup_script, followup_chain_script */
+static WORD limit_follower_draft[LIMIT_FOLLOWERS];      /* (limit follow) followed_by */
+static BYTE limit_follower_draft_count;
 static int limit_follow_chain_draft, limit_follow_strength_draft[FOLLOW_CHAIN_MAX];
 static char limit_swap_draft[2][32];
 static char limit_prop_draft[12];       /* prop: the model's name, upper case; "" = none */
@@ -43650,6 +43712,11 @@ static void finish_limit(struct spell_draft *draft, struct new_character *c, int
         if (draft->is_set[i])
             entry[i] = draft->value[i];
     apply_flag_changes(draft, entry);
+    {                                   /* (custom status) */
+        DWORD custom[2] = { draft->custom, limit_custom2_draft };
+
+        cs_limit((int)(c - new_characters), index, entry, custom, draft->status_mode, limit_status2_mode_draft, draft->status_percent, line);
+    }
     warn_reflect_with_hits(entry, "the limit of character", NEW_CHARACTER_FIRST_ID + (int)(c - new_characters), line);
     /* The number of the limit whose effect it uses (see LIMIT_BLANK_NUMBER above),
        unless the file sets `animation` itself. */
@@ -43759,6 +43826,9 @@ static void finish_limit(struct spell_draft *draft, struct new_character *c, int
                  limit_status2_mode_draft == 1 ? "cured" : limit_status2_mode_draft == 2 ? "toggled" : "inflicted",
                  entry[REC_STATUS_CHANGE], (unsigned)*(const DWORD *)(entry + REC_STATUS));
     c->limit_every_target[index] = limit_every_target_draft;   /* (every target) */
+    c->limit_follower_count[index] = limit_follower_draft_count;    /* (limit follow) */
+    for (i = 0; i < LIMIT_FOLLOWERS; i++)
+        c->limit_follower[index][i] = limit_follower_draft[i];
     for (i = 0; i < LIMIT_SEQ_MAX; i++) {
         c->limit_seq_effect[index][i] = limit_seq_draft_effect[i];
         c->limit_seq_frame[index][i] = limit_seq_draft_frame[i];
@@ -44012,6 +44082,7 @@ static void load_limits(void)
 
     config_reading(CONFIG_LIMITS);
     copy_limit_tables();
+    cs_limits_clear();                  /* (custom status) */
     /* nobody has a limit item until the file gives one; the texts start as these for every character */
     encode_text(limit_item_other_default, "This isn't meant for me.");
     for (i = 0; i < ROSTER_MAX; i++) {
@@ -44165,9 +44236,10 @@ static void load_limits(void)
                         limit_effect = -1;
                         limit_script_draft_length[0] = limit_script_draft_length[1] = limit_script_draft_length[2] = 0;
                         limit_seq_draft_count = limit_element_draft_count = 0;
-                        limit_status2_draft = 0;
+                        limit_status2_draft = limit_custom2_draft = 0;
                         limit_status2_mode_draft = 0;
                         limit_every_target_draft = 0;   /* (every target) */
+                        limit_follower_draft_count = 0; /* (limit follow) */
                         for (i = 0; i < LIMIT_SEQ_MAX; i++)
                             limit_seq_draft_room[i] = 0;
                         limit_follow_chain_draft = 0;
@@ -44352,6 +44424,8 @@ static void load_limits(void)
                         problem = "followup_chain is how many follow-ups run in a row, 1 to 6";
                     else
                         limit_follow_chain_draft = (int)n;
+                } else if (word_is(start, key_end, "followed_by")) {
+                    problem = limit_follow_parse(value, stop, character_file_id(owner), limit_follower_draft, &limit_follower_draft_count);   /* (limit follow) */
                 } else if (word_is(start, key_end, "followup_strengths")) {
                     char *q = value, *word_end;
                     int k = 0;
@@ -44504,14 +44578,16 @@ static void load_limits(void)
                         limit_element_draft_count = 0;
                 } else if (word_is(start, key_end, "status2")) {
                     /* a second status change of the limit: the names as for `status`; none = no second change */
-                    DWORD mask;
+                    DWORD mask, custom = 0;
 
-                    if (!parse_flags(value, stop, status_flags, 0xffffffffu, &mask))
+                    if ((problem = cs_names_out(value, stop, &custom)) != NULL)
+                        ;
+                    else if (!parse_flags(value, stop, status_flags, 0xffffffffu, &mask))
                         problem = "status2 is a list of status names, as for status (regen barrier ...), or none";
                     else if (mask & 0x80000000u)
                         problem = "status2 cannot hold imprisoned (the game reads that bit of a status list as something else)";
                     else
-                        limit_status2_draft = mask;
+                        limit_status2_draft = mask, limit_custom2_draft = custom;
                 } else if (word_is(start, key_end, "status2_mode")) {
                     static const char *const modes[] = { "inflict", "cure", "toggle" };
                     int k;
@@ -44667,6 +44743,7 @@ static void load_limits(void)
     check_limit_numbers();
     if (limits_defined)
         move_limit_tables();
+    limit_follow_read();        /* (limit follow) after the copies, every limit known */
 }
 
 static BOOL battle_start_install(void);        /* ("New commands": the battle-start call, put in once for whoever needs it) */
@@ -55368,6 +55445,8 @@ static void set_up_new_characters(void)
 
 #define WEAPON_FILE_NAME        "FF7_SpellExt_Weapons.ini"
 
+#define MF_NAME_MOST            8           /* (weapon model) the letters of a model_file */
+
 struct weapon_draft {
     int id;                                 /* item ID, or -1 for none */
     int line;
@@ -55380,9 +55459,16 @@ struct weapon_draft {
     char icon_file[CI_FILE_ROOM];           /* (custom icons) icon = file:NAME; "" none */
     int stance;                             /* (stances) `stance`: the model byte's high digit it gets (0 = none); -1 not given */
     int breaks;                             /* (limit breakers) break_limit's words */
-    int percent[2];                         /* (hp percent) hp_percent, mp_percent */
+    int percent[HPP_KINDS];                 /* (hp percent) hp_percent, mp_percent, attack_percent, magic_attack_percent */
     int sort_anchor, sort_which;            /* (item sort by type) the game's number it follows in Arrange > Type, or -1; which key gave it (1 sort_type, 2 sort_after, 0 none) */
+    char model_file[MF_NAME_MOST + 1];      /* (weapon model) model_file; "" none */
 };
+
+/* (weapon model) weapon_model.inc */
+static void wmf_clear(void);
+static const char *wmf_value(const char *value, const char *end, char *out);
+static void wmf_take(int id, const char *name);
+static void wmf_install(void);
 
 static const struct flag_name equip_flags[] = {
     { "cloud", 0x0001 }, { "barret", 0x0002 }, { "tifa", 0x0004 }, { "aeris", 0x0008 }, { "aerith", 0x0008 },
@@ -55561,12 +55647,22 @@ static const char *apply_weapon_key(struct weapon_draft *draft, char *key, char 
     char *p = value, *word_end;
     int i;
 
+    if (word_is(key, key_end, "status")) {      /* (custom status on gear) names, too */
+        const char *why;
+
+        if ((i = csg_key(0, draft->id, value, end, &n, &why)) == 1)
+            set_weapon_bytes(draft, 0x05, 1, n);
+        if (i)
+            return why;
+    }
     if (type_sort_key_is(key, key_end))       /* (item sort by type) sort_type, sort_after: refused in a section of one of the game's own weapons */
         return type_sort_key(draft->id, is_kernel_gear_item(0, draft->id), &draft->sort_anchor, &draft->sort_which, key, key_end, value, end);
     if (word_is(key, key_end, "break_limit"))
         return lb_value(value, end, &draft->breaks);        /* (limit breakers) */
     if ((i = hpp_which(key, key_end)) >= 0)
         return hpp_value(i, value, end, &draft->percent[i]);        /* (hp percent) */
+    if (word_is(key, key_end, "model_file"))
+        return wmf_value(value, end, draft->model_file);     /* (weapon model) */
     if (is_kernel_gear_item(0, draft->id)) {
         /* (kernel overrides) a section of one of the game's own weapons: two keys of a new weapon do not apply */
         if (word_is(key, key_end, "base"))
@@ -55719,8 +55815,9 @@ static void start_weapon_draft(struct weapon_draft *draft, int id, int line)
     draft->icon_file[0] = 0;                /* (custom icons) */
     draft->stance = -1;                     /* (stances) */
     draft->breaks = 0;                      /* (limit breakers) */
-    draft->percent[0] = draft->percent[1] = 0;      /* (hp percent) */
+    draft->percent[0] = draft->percent[1] = draft->percent[2] = draft->percent[3] = 0;      /* (hp percent) */
     draft->sort_anchor = -1, draft->sort_which = 0;     /* (item sort by type) */
+    draft->model_file[0] = 0;               /* (weapon model) */
 }
 
 /* ---- (kernel overrides) the kernel's prices and throw tables, kept ---- */
@@ -55802,6 +55899,7 @@ static int finish_kernel_weapon(struct weapon_draft *draft)
     kernel_override_on[0][k] = 1;
     lb_item_words(draft->id, draft->breaks);        /* (limit breakers) */
     hpp_item_set(draft->id, draft->percent);     /* (hp percent) */
+    wmf_take(draft->id, draft->model_file);       /* (weapon model) */
     draft->id = -1;
     return 1;
 }
@@ -55850,6 +55948,7 @@ static int finish_wide_weapon(struct weapon_draft *draft)
     g->price = draft->price >= 0 ? (DWORD)draft->price : kernel_price(draft->base + ITEM_ID_WEAPON_BASE);
     lb_item_words(draft->id, draft->breaks);        /* (limit breakers) */
     hpp_item_set(draft->id, draft->percent);     /* (hp percent) */
+    wmf_take(draft->id, draft->model_file);       /* (weapon model) */
     type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
@@ -55897,6 +55996,7 @@ static int finish_weapon(struct weapon_draft *draft)
     throw_models[NEW_WEAPON_FIRST + w] = kernel_throw_model(i);
     lb_item_words(draft->id, draft->breaks);        /* (limit breakers) */
     hpp_item_set(draft->id, draft->percent);     /* (hp percent) */
+    wmf_take(draft->id, draft->model_file);       /* (weapon model) */
     type_anchor_take(draft->id, draft->sort_anchor);       /* (item sort by type) */
     draft->id = -1;
     return 1;
@@ -56014,6 +56114,8 @@ static void load_weapons(void)
     config_reading(CONFIG_WEAPONS);
     lb_clear(0);                    /* (limit breakers) no weapon has a word until its section gives it */
     type_anchor_clear_file(0);      /* (item sort by type) the weapon file's numbers follow nothing until it is read again */
+    csg_clear(0);                   /* (custom status on gear) */
+    wmf_clear();                     /* (weapon model) */
     kernel_prices_restore(ITEM_ID_WEAPON_BASE, WEAPON_COUNT_ORIGINAL);     /* (kernel overrides) the game weapons' prices and throw effects: the kernel's again */
     kernel_throw_restore();
     stance_name_count = 0;      /* (stances) the names as this reading gives them: digits from 0xf again */
@@ -56125,6 +56227,7 @@ static void load_weapons(void)
     log_line("weapon file: %d weapons loaded, %d line(s) with problems", loaded, errors);
     config_was_read(CONFIG_WEAPONS, loaded, errors);
     kernel_overrides_report(0, "weapon", kernel_sections, kernel_problems);
+    wmf_install();                   /* (weapon model) its two hooks, when a weapon has the key */
 }
 
 /* ---- Armour, accessory and item files ---------------------------------------- */
@@ -56149,7 +56252,7 @@ struct gear_draft {
     BYTE name[32], description[96];
     char icon[CI_FILE_ROOM];                /* (custom icons) icon = file:NAME; "" none */
     int breaks;                             /* (limit breakers) break_limit's words */
-    int percent[2];                         /* (hp percent) hp_percent, mp_percent */
+    int percent[HPP_KINDS];                 /* (hp percent) hp_percent, mp_percent, attack_percent, magic_attack_percent */
     int sort_anchor, sort_which;            /* (item sort by type) the game's number it follows in Arrange > Type, or -1; which key gave it (1 sort_type, 2 sort_after, 0 none) */
 };
 
@@ -56239,6 +56342,14 @@ static const char *apply_gear_key(struct gear_draft *draft, char *key, char *key
     char *p = value, *word_end;
     DWORD n;
 
+    if (kind != GEAR_ITEM && word_is(key, key_end, "status_defense")) {     /* (custom status on gear) */
+        const char *why;
+
+        if ((i = csg_key(kind + 1, draft->id, value, end, &n, &why)) == 1)
+            set_gear_bytes(draft, kind == GEAR_ARMOUR ? 0x06 : 0x08, kind == GEAR_ARMOUR ? 1 : 4, n);
+        if (i)
+            return why;
+    }
     if (type_sort_key_is(key, key_end))       /* (item sort by type) sort_type, sort_after: refused in a section of one of the game's own armour or accessories */
         return type_sort_key(draft->id, kind != GEAR_ITEM && is_kernel_gear_item(kind + 1, draft->id), &draft->sort_anchor, &draft->sort_which,
                              key, key_end, value, end);
@@ -56248,7 +56359,7 @@ static const char *apply_gear_key(struct gear_draft *draft, char *key, char *key
         return lb_value(value, end, &draft->breaks);        /* (limit breakers) */
     }
     if ((i = hpp_which(key, key_end)) >= 0)                 /* (hp percent) */
-        return kind == GEAR_ITEM ? "hp_percent and mp_percent are for weapons, armour, accessories and materia; an item is not worn. The line is not read"
+        return kind == GEAR_ITEM ? "hp_percent, mp_percent, attack_percent and magic_attack_percent are for weapons, armour, accessories and materia; an item is not worn. The line is not read"
                                  : hpp_value(i, value, end, &draft->percent[i]);
     if (kind != GEAR_ITEM && is_kernel_gear_item(kind + 1, draft->id)) {
         /* (kernel overrides) a section of one of the game's own pieces: two keys of a new one do not apply */
@@ -56601,6 +56712,8 @@ static void load_gear_file(int kind)
         lb_clear(kind + 1);                 /* (limit breakers) no piece has a word until its section gives it */
     type_anchor_clear_file(kind + 1);       /* (item sort by type) this file's numbers follow nothing until it is read again */
     if (kind != GEAR_ITEM)
+        csg_clear(kind + 1);                /* (custom status on gear) */
+    if (kind != GEAR_ITEM)
         kernel_prices_restore(gear_kinds[kind].base_id, GEAR_COUNT_ORIGINAL);     /* (kernel overrides) the game pieces' prices: the kernel's again */
     for (i = 0; i < gear_kinds[kind].count && (kind == GEAR_ITEM || price_first_materia == PRICE_MATERIA_MOVED); i++)
         price_table[gear_kinds[kind].first_id + i] = 0;
@@ -56656,7 +56769,7 @@ static void load_gear_file(int kind)
                     draft.base = -1;
                     draft.price = draft.menu_hp = draft.menu_mp = -1;
                     draft.battle_mp = -1;      /* (battle_mp) */
-                    draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = 0;
+                    draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = draft.percent[2] = draft.percent[3] = 0;
                     draft.roster_equip = 0;
                     for (i = 0; i < GEAR_RECORD_MAX; i++)
                         draft.value[i] = draft.is_set[i] = 0;
@@ -56675,7 +56788,7 @@ static void load_gear_file(int kind)
                     draft.base = -1;
                     draft.price = draft.menu_hp = draft.menu_mp = -1;
                     draft.battle_mp = -1;      /* (battle_mp) */
-                    draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = 0;
+                    draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = draft.percent[2] = draft.percent[3] = 0;
                     draft.roster_equip = 0;
                     for (i = 0; i < GEAR_RECORD_MAX; i++)
                         draft.value[i] = draft.is_set[i] = 0;
@@ -56694,7 +56807,7 @@ static void load_gear_file(int kind)
                     draft.base = -1;
                     draft.price = draft.menu_hp = draft.menu_mp = -1;
                     draft.battle_mp = -1;      /* (battle_mp) */
-                    draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = 0;
+                    draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = draft.percent[2] = draft.percent[3] = 0;
                     draft.roster_equip = 0;
                     for (i = 0; i < GEAR_RECORD_MAX; i++)
                         draft.value[i] = draft.is_set[i] = 0;
@@ -56722,7 +56835,7 @@ static void load_gear_file(int kind)
                 draft.base = -1;
                 draft.price = draft.menu_hp = draft.menu_mp = -1;
                 draft.battle_mp = -1;      /* (battle_mp) */
-                draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = 0;
+                draft.sell = draft.give = draft.battle = -1, draft.breaks = draft.percent[0] = draft.percent[1] = draft.percent[2] = draft.percent[3] = 0;
                 draft.roster_equip = 0;
                 for (i = 0; i < GEAR_RECORD_MAX; i++)
                     draft.value[i] = draft.is_set[i] = 0;
@@ -56801,7 +56914,7 @@ struct materia_draft {
     BYTE more_value[MATERIA_MORE_LEVELS];
     int more_values;                    /* per-level values given past the fifth level */
     int breaks;                         /* (limit breakers) break_limit's words */
-    struct hpp_list percent[2];         /* (hp percent) hp_percent, mp_percent */
+    struct hpp_list percent[HPP_KINDS]; /* (hp percent) hp_percent, mp_percent, attack_percent, magic_attack_percent */
 };
 
 static void set_materia_bytes(struct materia_draft *draft, int offset, int size, DWORD value)
@@ -56820,12 +56933,20 @@ static const char *apply_materia_key(struct materia_draft *draft, char *key, cha
     char *p = value, *word_end;
     int i;
 
+    if (word_is(key, key_end, "status")) {      /* (custom status on gear) */
+        const char *why;
+
+        if ((i = csg_key(3, draft->id, value, end, &n, &why)) == 1)
+            set_materia_bytes(draft, MATERIA_STATUS, 3, n);
+        if (i)
+            return why;
+    }
     if (word_is(key, key_end, "break_limit"))
         return lb_value(value, end, &draft->breaks);        /* (limit breakers) */
     if ((i = hpp_which(key, key_end)) >= 0)
         return hpp_values(i, value, end, &draft->percent[i]);       /* (hp percent) */
     if (draft->id < NEW_MATERIA_FIRST)
-        return "[0] to [95] are the game's own materia: only break_limit, hp_percent and mp_percent can be given there. The line is not read";
+        return "[0] to [95] are the game's own materia: only break_limit, hp_percent, mp_percent, attack_percent, magic_attack_percent and a custom status can be given there. The line is not read";
     if (word_is(key, key_end, "name")) {
         encode_text_range(draft->name, sizeof draft->name, value, end);
     } else if (word_is(key, key_end, "description")) {
@@ -57023,7 +57144,8 @@ static void start_materia_draft(struct materia_draft *draft, int id, int line)
     draft->spell_count = 0;
     draft->more_values = 0;
     draft->breaks = 0;                  /* (limit breakers) */
-    draft->percent[0].count = draft->percent[1].count = 0;      /* (hp percent) */
+    for (i = 0; i < HPP_KINDS; i++)
+        draft->percent[i].count = 0;    /* (hp percent) */
     for (i = 0; i < MATERIA_MORE_LEVELS; i++)
         draft->more_ap[i] = 0xffff;
     for (i = 0; i < MATERIA_RECORD_SIZE; i++)
@@ -57094,6 +57216,7 @@ static int finish_materia(struct materia_draft *draft)
     }
     lb_materia_words(draft->id, draft->breaks);     /* (limit breakers) */
     hpp_materia_set(draft->id, draft->percent, draft->line);        /* (hp percent) after the levels past the fifth */
+    csg_base(draft->id, draft->base);   /* (custom status on gear) without a `status` line: those of the materia it is made from */
     copy_bytes(materia_names[m], draft->name, sizeof draft->name);
     copy_bytes(materia_descriptions[m], draft->description, sizeof draft->description);
     materia_given[m] = draft->give == 1;
@@ -57159,6 +57282,7 @@ static void load_materia(void)
 
     config_reading(CONFIG_MATERIA);
     lb_clear(3);                        /* (limit breakers) no materia has a word until its section gives it */
+    csg_clear(3);                       /* (custom status on gear) */
     magic_plan_due = TRUE;              /* (magic rows) the materia file teaches spells too, and says how many levels there are */
     if (materia_base != materia_table)
         return;
@@ -61493,6 +61617,7 @@ static BOOL command_may_log(void)
 
 /* text_fetch_hook: a live new command's name or description; (stage 4) a blank for any other index from 0x20 to
    0xff of the two command sections; else NULL. */
+static const BYTE *command_panel_text(int row);    /* (command panel) command_panel.inc */
 static const BYTE *command_text_answer(int section, int index)
 {
     static const BYTE blank[1] = { 0xff };
@@ -61509,6 +61634,8 @@ static const BYTE *command_text_answer(int section, int index)
             ext_index(index) >= 0)
             return spells[ext_index(index)].name;
     }
+    if (index >= PANEL_HANDLE_FIRST && index < PANEL_HANDLE_FIRST + INFO_ABILITY_COUNT && section == descriptions + TEXT_NAME_OFFSET)
+        return command_panel_text(index - PANEL_HANDLE_FIRST);     /* (command panel) a line of a list command's materia */
     text = command_text(section, index, descriptions, new_commands);
     return text ? text : command_text_blank(section, index, descriptions) ? blank : NULL;
 }
@@ -62181,6 +62308,7 @@ static void __cdecl command_mime_hook(void)
     int *action, actor, k;
 
     ((void (__cdecl *)(void))FN_MIME_STORE_BEFORE)();
+    limit_follow_built();       /* (limit follow) a menu limit with followers: they are queued here */
     if (!command_tables_moved)
         return;
     action = current_action();
@@ -62201,7 +62329,8 @@ static void command_mime_install(void)
 {
     if (command_mime_live)
         return;
-    command_mime_live = patch_call(SITE_MIME_STORE_CALL, FN_MIME_STORE_BEFORE, command_mime_hook);
+    command_mime_live = command_call_goes_to(SITE_MIME_STORE_CALL, (const void *)command_mime_hook) ||     /* (limit follow may have put it in) */
+                        patch_call(SITE_MIME_STORE_CALL, FN_MIME_STORE_BEFORE, command_mime_hook);
     if (command_mime_live)
         log_line("Mime: the call at %08lx (-> %08lx, before the game's store) is followed: 0x26-0x3f are stored for Mime", SITE_MIME_STORE_CALL, FN_MIME_STORE_BEFORE);
     else
@@ -62881,6 +63010,21 @@ static void __cdecl support_link_hook(DWORD support, DWORD partner, DWORD x, DWO
     master_commands_add();              /* (master materia) before the first pair of a rebuild */
     ((void (__cdecl *)(DWORD, DWORD, DWORD, DWORD))FN_SUPPORT_APPLY)(support, partner, x, armour);
     command_support_pair(support, partner);
+    csg_link(support, partner, armour); /* (custom status on gear) Added Effect */
+}
+
+/* The two calls, both or neither, once: for whoever needs them first, a new command or a custom status on a materia. */
+static BOOL support_link_install(void)
+{
+    static BOOL live;
+
+    if (!live && command_call_goes_to(SITE_SUPPORT_PAIR_A, (const void *)FN_SUPPORT_APPLY) && command_call_goes_to(SITE_SUPPORT_PAIR_B, (const void *)FN_SUPPORT_APPLY) &&
+        patch_call(SITE_SUPPORT_PAIR_A, FN_SUPPORT_APPLY, support_link_hook)) {
+        live = patch_call(SITE_SUPPORT_PAIR_B, FN_SUPPORT_APPLY, support_link_hook);
+        if (!live)
+            patch_call(SITE_SUPPORT_PAIR_A, (DWORD)support_link_hook, (void *)FN_SUPPORT_APPLY);
+    }
+    return live;
 }
 
 /* rebuild_start_hook, before the game's FUN_005cf282: the slot's Quadra Magic counts (filled again by its pairs). */
@@ -63047,12 +63191,7 @@ static void command_support_install(void)
     command_quadra_ok = post_ok && bytes_are(FN_QUADRA_REPEAT, quadra_code, sizeof quadra_code) &&
                         *(const DWORD *)ADDR_ACTION_SETUP_ENTRY == (DWORD)action_setup_hook &&
                         command_call_goes_to(SITE_REBUILD_START, rebuild_start_hook);   /* (stage 7) the counts are cleared only there */
-    if (command_call_goes_to(SITE_SUPPORT_PAIR_A, (const void *)FN_SUPPORT_APPLY) && command_call_goes_to(SITE_SUPPORT_PAIR_B, (const void *)FN_SUPPORT_APPLY) &&
-        patch_call(SITE_SUPPORT_PAIR_A, FN_SUPPORT_APPLY, support_link_hook)) {
-        command_support_live = patch_call(SITE_SUPPORT_PAIR_B, FN_SUPPORT_APPLY, support_link_hook);
-        if (!command_support_live)
-            patch_call(SITE_SUPPORT_PAIR_A, (DWORD)support_link_hook, (void *)FN_SUPPORT_APPLY);    /* both or neither */
-    }
+    command_support_live = support_link_install();
     if (command_support_live)
         log_line("support materia: the calls %08lx and %08lx of %08lx are followed for the new commands (Counter, Sneak Attack, Final Attack, All, Quadra Magic, MP Turbo)",
                  SITE_SUPPORT_PAIR_A, SITE_SUPPORT_PAIR_B, FN_SUPPORT_APPLY);
@@ -64715,11 +64854,15 @@ static int widest_kernel_name(int first, int last)
     return widest;
 }
 
+#include "command_panel.inc"      /* (command panel) a command materia's Ability list: the mark, and a list command's spells */
+
+static int ap_text_limit(const BYTE *text);     /* (attack percent) attack_percent.inc */
+
 /* Percent to draw a string at: 100 unless it is one of the DLL's names and wider than its kind allows. */
 static int text_fit_percent(const BYTE *text)
 {
     const BYTE *p = text;
-    int limit = 0, width, percent;
+    int limit = ap_text_limit(text), width, percent;
 
     /* Only the NAME held at that address counts: the same blocks of memory also hold descriptions,
        which have a window of their own and must not be squeezed to a name's width. */
@@ -64741,6 +64884,8 @@ static int text_fit_percent(const BYTE *text)
         if (p >= (const BYTE *)c->limit_name && p < (const BYTE *)c->limit_name + sizeof c->limit_name
             && (p - (const BYTE *)c->limit_name) % sizeof c->limit_name[0] == 0)
             limit = widest_kernel_name(0x80, 0xc8);
+    } else if (p >= (const BYTE *)cp_copies && p < (const BYTE *)cp_copies + sizeof cp_copies) {
+        limit = CP_COLUMN;      /* (command panel) */
     }
     if (!limit)
         return 100;
@@ -89535,14 +89680,16 @@ static const char *menu_items(void)
     return NULL;
 }
 
+/* The game's statuses by their bits, as these tables name them. */
+static const char *const menu_status_names[32] = {
+    "Death", "Near-death", "Sleep", "Poison", "Sadness", "Fury", "Confusion", "Silence",
+    "Haste", "Slow", "Stop", "Frog", "Small", "Slow-numb", "Petrify", "Regen",
+    "Barrier", "MBarrier", "Reflect", "Dual", "Shield", "D.Sentence", "Manipulate", "Berserk",
+    "Peerless", "Paralysis", "Darkness", "Dual-drain", "Death Force", "Resist", "Lucky Girl", "Imprisoned",
+};
+
 static void draw_item_view(void)
 {
-    static const char *const statuses[32] = {
-        "Death", "Near-death", "Sleep", "Poison", "Sadness", "Fury", "Confusion", "Silence",
-        "Haste", "Slow", "Stop", "Frog", "Small", "Slow-numb", "Petrify", "Regen",
-        "Barrier", "MBarrier", "Reflect", "Dual", "Shield", "D.Sentence", "Manipulate", "Berserk",
-        "Peerless", "Paralysis", "Darkness", "Dual-drain", "Death Force", "Resist", "Lucky Girl", "Imprisoned",
-    };
     static const int column[7] = { 0x10, 0xa0, 0xcd, 0xfa, 0x15e, 0x1cc, 0x226 };
     static const char *const heading[7] = { "Name", "ID", "Pow", "Element", "Status", "Restores", "Price" };
     int row, k, y = 0x33 + 0x0c;
@@ -89603,9 +89750,9 @@ static void draw_item_view(void)
         if (first < 0)
             lstrcpyA(text, "-");
         else if (more)
-            wsprintfA(text, "%s +%d", statuses[first], more);
+            wsprintfA(text, "%s +%d", menu_status_names[first], more);
         else
-            lstrcpyA(text, statuses[first]);
+            lstrcpyA(text, menu_status_names[first]);
         menu_text_ascii(column[4], y, text, first < 0 ? 0 : 7);
         if (menu_hp && menu_mp)
             lstrcpyA(text, "HP + MP");
@@ -90992,7 +91139,9 @@ static void battle_view_input(void)
 #include "party_limits.inc"     /* (party limits) equipment_break_max_hp, equipment_break_max_mp: the party's HP and MP above 9999 and 999 */
 #include "party_stats.inc"      /* (party limits) equipment_break_max_stats: strength and magic above 255 */
 #include "limit_breakers.inc"   /* (limit breakers) break_limit in the gear and materia files, party_limits_for, equipment_break_max_damage */
+#include "weapon_model.inc"     /* (weapon model) model_file in the weapon file: a weapon's own model file */
 #include "hp_percent.inc"       /* (hp percent) hp_percent and mp_percent in the same files; the field scenes "to 1 HP" above 10000 HP */
+#include "attack_percent.inc"   /* (attack percent) attack_percent and magic_attack_percent in the same files */
 #include "percent_menu.inc"     /* (percent menu) ... in the Materia menu and the shop's Sell list */
 #include "hp_share.inc"         /* (hp share) equipment_break_max_hp above 32767: a share in the game's words, the real HP beside it; outside battle */
 #include "hp_battle.inc"        /* (hp battle) ... and in battle; the places of both are written here; party_hit_limit */
@@ -91003,6 +91152,8 @@ static void battle_view_input(void)
 #include "enemy_hp_bars.inc"    /* (enemy HP bars) enemy_hp_bars: a bar over each enemy */
 #include "ui_file.inc"          /* (UI file) FF7_SpellExt_UI.ini: the keys of what SpellExt adds to the screen; after the two above */
 #include "custom_status.inc"    /* (custom status) FF7_SpellExt_Statuses.ini: statuses the game does not have */
+#include "custom_status_gear.inc"   /* (custom status on gear) ... named by materia and gear, and on the Status screen */
+#include "status_view.inc"      /* (status menu) "Check External Statuses" */
 #include "clean_missing.inc"    /* (clean missing) "Clean missing entries": what a save holds and no file defines any more */
 
 static const struct { const char *label; const char *(*run)(void); } menu_entries[] = {
@@ -91014,6 +91165,7 @@ static const struct { const char *label; const char *(*run)(void); } menu_entrie
     { "Check External Accessories", menu_accessories },
     { "Check External Items", menu_items },
     { "Check External Characters", menu_characters },
+    { "Check External Statuses", menu_statuses },    /* (status menu) */
     { "Check Current Seats", menu_seats },
     { "Check Shops", menu_shops },
     { "Clean missing entries", menu_clean },         /* (clean missing) */
@@ -91049,6 +91201,14 @@ static int menu_entry_index(int k)
             k--;
         }
     return 0;
+}
+
+/* The distance of two rows: the game's, or less when the last one would reach into the box at the bottom. */
+static int menu_entry_pitch(void)
+{
+    int n = menu_entry_count(), fits = (0x1a0 - 0x33 - 0x10 - 0x1c) / (n > 1 ? n - 1 : 1);
+
+    return fits < 0x1a ? fits : 0x1a;
 }
 
 static DWORD own_grid[14];
@@ -91674,7 +91834,7 @@ static void __cdecl own_menu_handler(DWORD frame)
     }
     ((void (__cdecl *)(void))FN_MENU_HEADER)();
     if (open && menu_view == 0)
-        ((void (__cdecl *)(int, int, DWORD))FN_DRAW_CURSOR)(0x0c, 0x33 + 0x15 + (int)own_grid[1] * 0x1a, DEPTH_CURSOR);
+        ((void (__cdecl *)(int, int, DWORD))FN_DRAW_CURSOR)(0x0c, 0x33 + 0x15 + (int)own_grid[1] * menu_entry_pitch(), DEPTH_CURSOR);
     encode_text(text, menu_view == 1 ? "SpellExt  -  external spells" : menu_view == 2 ? "SpellExt  -  external materia"
                     : menu_view == 3 ? gear_views[gear_view_kind].title
                     : menu_view == 4 ? "SpellExt  -  external items"
@@ -91683,6 +91843,7 @@ static void __cdecl own_menu_handler(DWORD frame)
                     : menu_view == BATTLE_VIEW ? battle_list_title()
                     : menu_view == WARP_VIEW ? "SpellExt  -  warp (a testing aid)"
                     : menu_view == CLEAN_VIEW ? "SpellExt  -  clean missing entries"
+                    : menu_view == STATUS_VIEW ? "SpellExt  -  external statuses"
                     : menu_view >= 5 ? "SpellExt  -  external characters" : "SpellExt  -  debug");
     menu_text(0x18, 0x0d, text, 7);
     if (menu_view) {
@@ -91713,6 +91874,8 @@ static void __cdecl own_menu_handler(DWORD frame)
             draw_warp_view();
         else if (menu_view == CLEAN_VIEW)
             draw_clean_view();
+        else if (menu_view == STATUS_VIEW)
+            draw_status_view();
         menu_text_quarters = 4;
         if (menu_view == 5)
             draw_character_list();
@@ -91720,7 +91883,7 @@ static void __cdecl own_menu_handler(DWORD frame)
     } else {
         for (i = 0; i < menu_entry_count(); i++) {
             encode_text(text, menu_entries[menu_entry_index(i)].label);
-            menu_text(0x42, 0x33 + 0x10 + i * 0x1a, text, 7);
+            menu_text(0x42, 0x33 + 0x10 + i * menu_entry_pitch(), text, 7);
         }
     }
     if (menu_message && lstrlenA(menu_message) < (int)sizeof text) {
@@ -91743,6 +91906,8 @@ static void __cdecl own_menu_handler(DWORD frame)
             warp_view_input();
         else if (menu_view == CLEAN_VIEW)
             clean_view_input();
+        else if (menu_view == STATUS_VIEW)
+            status_view_input();
         else
             character_view_input();
         if (menu_view == 0)

@@ -568,7 +568,8 @@ prop            A model that stays with the character while the state lasts,
                 limit's `prop`), or
                     prop = weapon
                 = the model of the weapon the character has equipped, as a
-                second copy. The game loads only the equipped weapon's
+                second copy. (A weapon with a `model_file`: NAME.RSD and
+                NAME.P, see FF7_SpellExt_Weapons_README.txt.) The game loads only the equipped weapon's
                 model, from the model's own weapon file (letters C K to
                 C Z after the model's two: ZACK ... ZACZ), and that loaded
                 model cannot be drawn twice; so the copy is a file of the
@@ -950,6 +951,27 @@ kills           For the FIRST limit of level 2 and of level 3: total kills
                 by the character that teach it.
 uses            For the SECOND and THIRD limits of levels 1-3: uses of that
                 level's first limit that teach it.
+followed_by     Other new characters who follow this limit with a limit of their
+                own. Up to four pairs: a character's number and one of its
+                limits, separated by commas; or none (the default).
+                    [16 1-1]
+                    followed_by = 17 1-1, 18 2-1
+                When character 16 uses this limit from the menu, 17 follows
+                with its limit 1-1 and then 18 with its 2-1, in that order,
+                before the next turn.
+                  - Only new characters (12 and up), each once, and never
+                    the limit's own character. Only who is in the party
+                    follows. Who is KO'd, asleep, petrified or cannot act
+                    for another reason is passed over.
+                  - A follower need not have learned the limit. It costs no
+                    gauge and no turn, and does not count as a use.
+                  - It aims at the same target; if that one is gone, at
+                    another one alive.
+                  - A limit that follows, or one repeated with Mime, is
+                    followed by nobody, so no chain can start.
+                  - The log's "followed_by:" lines say who follows, and why
+                    somebody does not.
+                (Read from the code. NOT YET SEEN IN THE GAME.)
 learned         yes = the character has it from the moment it is created.
                 Default: only limit 1-1.
 
@@ -978,6 +1000,34 @@ status2         A second status change, beside the one `status` and
                 follow-up hit keeps its own record's status.
 status2_mode    inflict (default), cure or toggle: what status2 does.
 (Read from the code. NOT YET SEEN IN THE GAME.)
+
+Your own statuses: a status of FF7_SpellExt_Statuses.ini goes in `status` and in
+`status2` too, by the word in [ ] there, beside the game's statuses or alone:
+    status        = zombie
+    status_mode   = inflict         ; or cure, or toggle
+    status_chance = 25              ; or always (the default)
+- The same meaning as in the spell file, +name and -name in `status` included:
+  see "Your own statuses" in FF7_SpellExt_Spells_README.txt.
+- One roll for each hit, for all the limit's statuses together, `status2` too:
+  all that can land do, or none. Without any of the game's statuses in the limit
+  the chance is exactly what you write; with one it is the game's own roll, in
+  steps of 4. A limit of several hits rolls anew at each: three hits at 25 on
+  one target are 58 in 100.
+  An action without damage misses as a whole on who is immune to all of the
+  game's statuses in it: yours does not land either.
+- A name in both lists: `status` counts for it, and the log says so.
+- A limit that only changes a status and does no damage (strength = 0) works;
+  "Miss" shows on who is not changed.
+- What keeps the status away is in the statuses file (blocked_by, immune,
+  enemies) and on gear (status_defense), as everywhere.
+- A limit's own hits only: a follow-up hit keeps its own record's status. The
+  base is always one of the game's limits, so none of yours comes from it.
+- The lists inflicted_by_spells and so on never count for a limit, whatever its
+  number. A weapon's status is for weapon hits: most limits do not bring it,
+  as with the game's statuses.
+- dexterity_per_target counts a status of yours like the game's.
+- A name that neither the game nor the statuses file has is an error in the log
+  with the line; that line is not used, the rest of the limit is.
 
 
 The game's limits (for `base`)

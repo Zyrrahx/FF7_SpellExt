@@ -22,11 +22,13 @@ Re-init .ini files
 
   What is read again
     spells and spell names, materia, weapons, armour, accessories, items,
-    the game file (damage limits), the character file, the limits file,
+    the game file (damage limits), the UI file (HP bars, the picture on the
+    battle screen), the character file, the limits file,
     the effects file (effect copies; new files in the mod's magic folder
     still need a restart).
     The camera texts in SpellExtConfig\cameras are read again at the next
     battle. Animation packs are read by the game for every battle anyway.
+    `log` in the game file (below).
 
   What still needs a restart
     - going from no new characters at all to some (the game is only patched
@@ -38,6 +40,28 @@ Re-init .ini files
     - a character's portrait, once it has been shown
     - files added to or removed from SpellExtConfig\files
     - give_on_load and the other "on load" keys act when a save is loaded
+
+The log (FF7_SpellExt.log), and switching it off
+  A line of FF7_SpellExt_Game.ini:
+
+    log = on      on (the default: no line needed) or off
+
+  on   Everything is written, as always. The game does not wait for the
+       disk: a thread of the DLL's own writes the lines, which reach the
+       file within about a fiftieth of a second. (If the disk falls more
+       than 4,000 lines behind, lines are left out and the log says how
+       many: "log: N line(s) are missing here".)
+  off  Only these are written: the line that names the DLL at the start,
+       "log: OFF ...", mistakes in the config files (every "... line N: ..."
+       message, and files or entries that are not found, skipped, refused
+       or not defined), things the DLL could not do, alarms (lines with
+       "***"), and crashes (every "CRASH: ..." line).
+  Anything else is a mistake: on is used, and the log says so.
+
+  The key is read before the first line is written, and again by "Re-init
+  .ini files": a change counts at once.
+  Leave it on while you write or test config files, and before you report a
+  fault: with off the log cannot show what led up to it.
 
 Check External Spells
   A table of every spell in the spell file (and the test spell file):
@@ -160,6 +184,33 @@ Check External Characters
       "file" an effect file, "script" a script of its own
     A character that borrows one of the nine's limits just says whose.
 
+Check External Statuses
+  Lists the statuses of FF7_SpellExt_Statuses.ini, one line each:
+      Name | Bit | Colour | Healing | Revive | Inflict | Cure
+  Name is what the player sees; in grey the word in [ ], for a status with
+  name = none. Healing: "hurts" when it takes HP, Revive: "kills" when it
+  kills. Inflict and Cure: how many spells, attacks, items, limits, materia
+  and weapons put it on, and how many spells, attacks, items and limits take
+  it off.
+  In red under the list: the statuses are not at work, and the log says why.
+
+  OK on one shows everything about it, Up/Down and Page scroll, Cancel goes
+  back to the list:
+    - Healing, Revive, Regen, Colour and Enemies (who of them can get it);
+    - Immune to: what does not land on somebody who has it; Blocked by: what
+      keeps it away;
+    - Inflicted by, Cured by: each spell, attack and item with its number (an
+      attack's as in the file, without the 0x), its name and its chance; also
+      the spells that name the status in their own section. An attack only an
+      enemy has is "an enemy's own": its name is not known outside battle;
+    - there too the limits of FF7_SpellExt_Limits.ini that name it: "12 1-1" is
+      character 12, limit 1-1, then the limit's name and in ( ) whose it is;
+    - under Inflicted by also the materia (with Added Effect on a weapon) and
+      the weapons that have it; Kept off by: the materia (with Added Effect
+      on armour), armour and accessories that protect from it.
+  It shows the files as they were read last: after an edit run "Re-init .ini
+  files" first. Nothing is changed here.
+
 Check Current Seats
   Every character in a grid of three columns: name, ID, and where it
   stands. The colour says how it stands:
@@ -193,6 +244,58 @@ Check Shops
   change the shop (0 to 79, named as in the shop file's list); up and down
   scroll a long list. Use "Re-init .ini files" after changing the shop
   file, then look here.
+
+Clean missing entries
+  A save goes on holding materia, items and gear whose section is no longer
+  in the .ini files (a test materia that was taken out again). They show as
+  "Glitch" or without a name and do nothing. This page lists them and takes
+  them out of the game that is loaded.
+
+  Each line is a number, how many there are, and where: the materia stock,
+  on a character, the bag (the item list), the box. In front of it stands
+  "Take out" or "leave"; OK on a line changes that. The page buttons turn a
+  page. OK on the top line asks once more ("No" is what the cursor stands
+  on), then takes out what is marked.
+  Nothing on the disk changes by that: SAVE to keep it. To undo it, load the
+  save again without saving.
+
+  "leave" at the start, to be marked by hand:
+    - "commented out": the section is still in the file behind a ; (put
+      away, not deleted)
+    - "another mod's?": the items [105] to [127]. A mod with its own
+      kernel (New Threat, for one) may own the number while it is on.
+  IF A MOD OR AN OPTION IS OFF JUST NOW, whose items you still have, answer
+  No: they would count as missing. The same if you have taken sections out
+  of a file only for a while.
+
+  Only listed when it is certain. The file of that kind must have been read
+  whole, without a line with a problem, and must still be there without the
+  section: it is read again when the page opens and before anything is taken
+  out. If not, a green line says why, for example "Materia: 3 not checked:
+  its file has lines with problems". "In the files but not loaded" means:
+  run "Re-init .ini files" first; if it is still said then, the section has
+  a mistake and was skipped (a materia without kind, for one): see the log.
+  If the LAST section of a kind was deleted ("its file has no section"),
+  nothing of that kind can be taken out: the DLL cannot tell it from a file
+  that was lost. Put any one section of that kind in the file, run "Re-init
+  .ini files", then look again.
+
+  Never taken out
+    - gear a character is WEARING: a line in grey names the wearer. Change
+      it in the Equip menu, then come back
+    - the game's own materia, items and gear
+    - materia stolen by Yuffie, learned commands and limits, the characters
+    - wide rows this run "carries unseen" (the log says so): they are not
+      in the bag and come back with their section
+
+  What was taken out is written down first, a line for each piece, in
+    FF7_SpellExt_Saves\removed_entries.txt      (beside ff7_en.exe)
+  with the number, the AP, the place, and what brings it back once its
+  section is there again: give_materia under [test] in
+  FF7_SpellExt_Materia.ini (gives one of a number, or one mastered, not two),
+  items_on_load in FF7_SpellExt_Game.ini for items, give_on_load = yes in the
+  section for the others. If that file cannot be written, nothing is taken
+  out. The log has the same lines until the next start.
 
 The entry is not shown in the tutorial's menu. If another mod has changed
 the three places of the main menu's code this needs, the log says

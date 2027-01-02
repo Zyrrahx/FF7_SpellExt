@@ -256,6 +256,7 @@ engine = ff8
 unit_scale = 1.0                ; FF8 units x this = FF7 units (not measured yet; frame1-frame4 ignore it)
 zoom = fov                      ; (stage 2) FF8's H as the field of view (the default), dolly, or none
 blend = 8                       ; (stage 2, optional) glide back to the battle view over the effect's last 8 frames
+clock = effect                  ; (optional) effect (the default) or action: see `clock = action` below
 select = 0.0                    ; the chain played: animation 0-15 . variant 0-7
 
 [anim 0 variant 0]              ; a segment of chain 0.0 (another such heading is its next segment)
@@ -272,17 +273,20 @@ key 1  eye frame1 -976 -130 8188  target frame1 14 56 81
 | `key FRAMES eye REF X Y Z target REF X Y Z` | with two keys: from key 0 to key 1 over key 0's frames, then key 1 for its own; with one: held for its frames; with three or more (stage 2, up to 32): FF8's natural cubic spline through them all, every key but the last 1 frame at least |
 | `H A > B`, `roll A > B` | (stage 2) FF8's zoom (1-4096) and roll (-32768 to 32767) from the segment's start to its end, straight; no H line: the last segment's H again; no roll line: the roll held |
 | `zoom = fov / dolly / none` | (stage 2) H as the battle's own H (00c05f7c, the default: the game makes its field of view and projection from it each frame, so the 2-D overlays follow it), as the eye moved along its line of sight, or not played |
-| `blend = N` | (stage 2) FF8's `04 N`: a sine glide to the battle's view over the effect's last N frames (1-255) in place of the cut; nothing is made longer |
+| `blend = N` | (stage 2) FF8's `04 N`: a sine glide to the battle's view over the effect's last N frames (1-255) in place of the cut; nothing is made longer; refused with `clock = action` (the action's clock has no last frames: use a `[sequence]`'s `blend N`) |
+| `clock = effect / action` | `effect` (the default): frame 0 is a native effect's first frame, as above. `action`: frame 0 is the action's effect step (script `ec`), and the camera is played on the action's own clock through every step of the action (a limit's `spell_effects` steps too) until the next action is set up or another camera runs, up to 2400 frames. Pausing the battle holds it; it goes on after the pause. It needs no native effect. Given twice, or in an FF7 camera, it is refused |
 | `camera`, `focus` | where the camera was and where it looked (at the effect's start: the battle's view); the key's X Y Z are ignored, as in FF8 |
 | `world` | the battle's centre: X Y Z is a place |
 | `frame0`-`frame4` | FF8's effect frames: centred halfway from the caster to the target (the middle of the targets when there are several), Z pointing at the target, so X Y Z turn with that line; `frame0` in FF8 units, `frame1`-`frame4` in 5000ths of the caster-target distance (`unit_scale` does not apply to them); `frame0` on the floor, `frame1`-`frame4` (stage 2) between the caster's and the target's body point (the model's point 0, which the game aims its cursor at) |
+| `home` | the caster's home spot: where it stands between actions, taken from its place when its action with an attack record is set up, on the floor; the offset is not turned (as `caster`). If no spot was taken in this battle (the actor's action passed no attack set-up) it is the actor's place now, and the log says so once a battle. `home.bone` is refused |
+| `frame0.home` | FF8's `frame0` measured from the home spot to the target (or to the centre of the box round several), the rest as `frame0`. An older SpellExt refuses a file with `home` or `frame0.home` |
 | `target`, `caster` | the highest-numbered target, the caster, on the floor; `target.bone N`, `caster.bone N` one of its bones |
 | `group` | (stage 3) FF8's 0xb0: a frame at the target (several: the centre of the box round them, on the floor), turned half round about Y (X and Z negated) when no party member is a target; FF8 units |
 | `effect` | (stage 3) FF8's 0xf9, a frame the effect module itself moves (Death's object); FF7's effects have none, so it is the target's place on the floor, the battle's axes, FF8 units |
 | `#hhhh` | (stage 3) a reference word as FF8 stores it; only its low byte counts, as in FF8 (`#5ef7` = `frame3`, FF8 Water's data) |
 | `snap` | without it, a key that names the target follows the target while the segment plays |
 
-- It plays as the roll does: only while a **native effect** runs under the camera, frame 0 being the effect's first.
+- It plays as the roll does: only while a **native effect** runs under the camera, frame 0 being the effect's first. (With `clock = effect`, the default; for `clock = action` see the table above.)
   A chain shorter than the effect holds its last shot; when the effect ends the game **cuts** back to the battle's
   view, and the next turn is not delayed.
 - Before and after the effect, under the Config menu's fixed camera and with the game's own effects, the camera shows
@@ -297,6 +301,16 @@ key 1  eye frame1 -976 -130 8188  target frame1 14 56 81
   offsets with that actor's facing; this stage does not (they are measured from the battle's axes, up as -Y).
 - Stage 2 plays FF8's curved paths (three or more keys), its zoom and its roll, and the blend back. With `select =
   A.V` one chain plays; `select = sequence` (stage 3, below) lets FF8's own program choose it each cast.
+
+What the reader refuses in an FF8 camera (the message and the line are the DLL's; CAMMY shows them and refuses to save such a file):
+
+- Forms the converter's text uses that SpellExt does not read: `H keep`, `H reset`, `H 512 > keep` and `roll keep` (only `H A` and
+  `H A > B`, `roll A` and `roll A > B`, with numbers, are read), and a header line such as `frame1 = targets centre` (a header
+  line is one of the keys in the examples above and below; any other word gives "expected camera = NUMBER (in hex) before the first [variant ...] heading").
+- A header key other than `camera` given twice (a second `camera =` line is read, and its number wins); `unit_scale`, `select`, `zoom`, `blend` or `clock` in an FF7 camera; `camera_mode` without `select = sequence`;
+  a `[variant ...]` script section in an FF8 camera (its scripts are made for it).
+- `blend` with `clock = action`.
+- `home.bone` (home is a spot and has no bones).
 
 ### FF8's sequence: `select = sequence` (stage 3)
 
@@ -366,6 +380,11 @@ CAMMY (`External Tools/CAMMY`, a page you open in a browser) reads the game's ca
 3D and lists every command with what it does, so it is the quickest way to learn the language: take a game camera
 close to the shot you want, change it, give it a number from 190 up, and **Save .txt**.
 
+CAMMY also opens, previews, creates and saves FF8 cameras (`engine = ff8`): a pane of keys, segments and chains, a
+sequence box that assembles as you type, five templates and a Check folder that reads `SpellExtConfig/cameras`
+with SpellExt's reader and limits (in name order; the order SpellExt meets the files in under Wine is not confirmed). It refuses to save a camera SpellExt would refuse. Its preview is read from the code, not seen in the
+game. See CAMMY's README, the section "FF8 cameras".
+
 ## 8. What is not known yet
 
 - How the game chooses which of the three variants it shows (give all three the same scripts).
@@ -374,13 +393,18 @@ close to the shot you want, change it, give it a number from 190 up, and **Save 
 - What camera numbers −1, −2 and −3 (built into the program) are for.
 - Which way a positive roll turns the picture (clockwise or not) has not been seen in the game yet.
 - FF8 cameras (`engine = ff8`): the size of FF8's units in FF7's arena (`unit_scale`, for every offset but frames
-  1-4) is not settled. Stage 1 has been seen in the game (camera 199); nothing of stage 2 has been seen yet: the
-  zoom's look against FF8's, which way the roll turns on screen, and whether FF7's body point (point 0) sits where
-  FF8's points 0xf0 / 0xf1 do are read from the code only.
+  1-4) is not settled. Stage 1 was seen in the game (camera 199, 2026-10-19). Stage 2 was seen too: the user wrote
+  "I have checked the camera and it looks good" (2026-10-19, `FF7FF8Fusion/Notes/Camera_Stage2.md`, line 320). The
+  note says "the camera", not which of 19a and 19b, and not what was judged, so the zoom's look against FF8's, which
+  way the roll turns on screen, and whether FF7's body point (point 0) sits where FF8's points 0xf0 / 0xf1 do are
+  still read from the code only. `clock = action`, `home` and `frame0.home` have not been seen in the game, and
+  CAMMY's FF8 preview has not been compared with the game.
 - The game's Config menu option for a fixed camera skips most special cameras (except a short list of the game's
   numbers); whether it skips new ones has not been tested.
-- FF8's sequence (stage 3) is read from FF8's code and checked against the converter's reference machine; nothing of
-  it has been seen in the game. Its `var15` (the target's size class) and `var17` have no FF7 source and are 0;
+- FF8's sequence (stage 3) is read from FF8's code and checked against the converter's reference machine; of the whole
+  only one chain, Fire's far wide shot (about 1 cast in 8), has been seen in the game ("confirmed the far wide
+  camera", 2026-10-19, `Camera_Stage3.md`, line 424): the program's choice by target side and state, the dice and the
+  other 23 chains have not. Its `var15` (the target's size class) and `var17` have no FF7 source and are 0;
   `effect` stands at the target.
 
 Corrections and findings are welcome: every reading above came from the game's two camera interpreters and from

@@ -6,7 +6,10 @@ loads its kernel data (at start-up), after the spell file. Problems are
 reported in FF7_SpellExt.log with the line number.
 
 Each new materia is a section whose name is its materia ID, from 96 to 254.
-(The kernel's own materia are 0 to 95. 255 means "no materia".)
+(The kernel's own materia are 0 to 95. 255 means "no materia".) A section [0]
+to [95] is read for six keys only: break_limit, hp_percent, mp_percent,
+attack_percent, magic_attack_percent and status (custom statuses only); see
+"Break a limit", "More HP or MP", "More Attack or Magic attack" and status.
 
     [96]
     name = Test Magic
@@ -65,6 +68,9 @@ spells          Extended spells (IDs 3000 and up, from the spell file) this
                 use either side, or both. If both name the same pair, the
                 lower level wins. Up to 24 per line here; a spell can be
                 granted by at most 4 materia in total.
+                Two or more spells of one materia stand together in the
+                Magic list, in the order of their levels, from the start of
+                a row (see "Rows of the Magic list" in the spells readme).
 
 
 Summons (summon materia)
@@ -120,6 +126,153 @@ element         One element (for Elemental pairing): fire ice lightning
 status          Status names (for Added Effect pairing), from the first 24
                 of the spell file's list (death ... berserk), or none.
                 Default: none.
+                A status of your own from FF7_SpellExt_Statuses.ini can stand
+                here too, alone or beside the game's:  status = slow zombie
+                With Added Effect in a weapon the hits can bring it, in armour
+                it protects. All about it: "On gear and materia" in
+                FF7_SpellExt_Statuses_README.txt.
+                One of the game's own materia, [0] to [95], can be given your
+                own statuses this way; the game's statuses it has stay as they
+                are, and a status of the game's in that line is refused with a
+                line in the log. A new materia made with  base  from it has
+                them too, unless it has a status line itself.
+
+
+Break a limit for whoever has it equipped
+-----------------------------------------
+break_limit     One or more of hp, mp, stats, damage, attack, magic, separated by
+                commas; or none (the default). Whoever has the materia in a slot of the
+                weapon or the armour may pass these limits, nobody else in
+                the party:
+                    hp      maximum HP above 9999, up to equipment_break_max_hp
+                    mp      maximum MP above 999, up to equipment_break_max_mp
+                    stats   strength, magic, attack and magic attack above
+                            255, up to equipment_break_max_stats
+                    damage  a hit on an enemy above the damage limit, up to
+                            equipment_break_max_damage
+                    attack  the attack half of stats: strength and attack
+                    magic   the other half: magic and magic attack
+                            (both up to equipment_break_max_stats)
+                The four numbers are keys of FF7_SpellExt_Game.ini, with
+                breaking_limits = on; a word whose key is off does nothing.
+                (With party_limits_for = everyone there, all but damage are
+                lifted for the whole party and these words do nothing.)
+- Any kind of materia can have it, at any level, linked or not.
+- One of the game's own materia, [0] to [95], can have a section with this key,
+  the four ..._percent keys (below), status (a custom one) and nothing else:
+      [1]                 ; HP Plus
+      break_limit = hp
+  Every other key there is refused with a line in the log. Such a section is
+  not counted as a new materia and changes nothing else of the materia.
+- It only lifts a ceiling. Nobody gets stronger by the word itself.
+- A new materia with  kind = independent  says it in the Materia menu's
+  ability list, one line for each limit: Breaks HP limit, Breaks MP limit,
+  Breaks damage limit, Breaks attack limit, Breaks magic limit (stats is the
+  last two). For other materia say it in the description.
+- Without an  ap  line it has one level and never breeds a second one.
+- A line with a mistake is not read, and the log says so. Read again at
+  "Re-init .ini files" (it shows at the next battle or visit to the menu).
+- All about it: FF7_SpellExt_BreakingLimits_README.txt, "Limits for the
+  wearer only". Read from the code; not yet seen in the game.
+
+
+More HP or MP for whoever has it equipped
+-----------------------------------------
+hp_percent      One to 20 whole numbers from -90 to 1000, without a % sign, or
+mp_percent      none (the default). Whoever has the materia in a slot has that
+                many percent of the BASE HP (mp_percent: of the BASE MP) more
+                as maximum HP (MP); below 0, less. The base is what the
+                character has without gear and materia.
+                One number: the same at every level. Several: one for each
+                level, the first at level 1. A shorter list keeps its last
+                number for the levels after it; numbers for levels the materia
+                does not have (see  ap) are not used, and the log says so.
+    [100]
+    name = Vigour
+    kind = independent
+    ap = 20000, 50000, 100000, 200000
+    description = Raises maximum HP by up to 300%
+    hp_percent = 50, 100, 150, 200, 300
+    [101]
+    name = Clarity
+    kind = independent
+    ap = 20000, 50000, 100000, 200000
+    description = Raises maximum MP by up to 300%
+    mp_percent = 50, 100, 150, 200, 300
+    [102]
+    name = Glass Mind
+    kind = independent
+    description = More MP, fewer HP
+    mp_percent = 100                    ; at every level
+    hp_percent = -30
+- One of the game's own materia, [0] to [95], can have them, beside
+  break_limit:
+      [1]                 ; HP Plus
+      break_limit = hp
+      hp_percent = 20, 40, 60, 80, 100
+- All percentages are of the base and simply add up: HP Plus or MP Plus (the
+  game counts at most 100 of each) and every percentage worn. 8000 base HP
+  with HP Plus 50 and hp_percent = 50 is 8000 + 4000 + 4000 = 16000. So a
+  materia with  attributes = 0x08, ...  AND hp_percent gives both.
+- They do not break the limits of 9999 HP and 999 MP by themselves. That takes
+  break_limit = hp (or mp) on something worn, and equipment_break_max_hp (or
+  equipment_break_max_mp) in FF7_SpellExt_Game.ini.
+- The Materia menu shows them under "Equip effect", with the game's own words:
+  MaxHP +200%, MaxMP -30%, with the number of the level the materia has. So
+  does the shop when you sell materia. A materia that already changes maximum
+  HP or MP when equipped (most magic materia: MaxHP -2%) shows the sum.
+    More than six lines there are drawn closer together; none is left out.
+    Master Command, Master Magic and Master Summon show them too. Enemy Skill
+    has no room for a list: there they count, but are not shown.
+    A new materia made like HP Plus or MP Plus (attributes = 0x08 or 0x09)
+    shows its value in the ability list, as those two do: MaxHPUP +30%.
+    A new materia with  kind = independent  and no attributes shows them in
+    its ability list and not under "Equip effect": MaxHP +130%. So it can go
+    past the 100 at which the game stops HP Plus and MP Plus.
+- Two of the same count twice.
+- base does not copy them. The text of one of the game's own materia cannot be
+  changed in this file.
+- A line with a mistake is not read (none of its numbers), and the log says
+  so. Read again at "Re-init .ini files" (it shows at the next battle or visit
+  to the menu).
+- All about it: FF7_SpellExt_BreakingLimits_README.txt, "More HP or MP for the
+  wearer". Tested outside the game; not yet seen in it.
+
+
+More Attack or Magic attack for whoever has it equipped
+-------------------------------------------------------
+attack_percent        One to 20 whole numbers from -90 to 1000, without a %
+magic_attack_percent  sign, or none (the default). Whoever has the materia in a
+                      slot has that many percent more attack (magic attack);
+                      below 0, less. One number, or one for each level, as
+                      with hp_percent.
+    [103]
+    name = Might
+    kind = independent
+    ap = 20000, 50000, 100000, 200000
+    description = Raises Attack by up to 30%
+    attack_percent = 10, 15, 20, 25, 30
+- It is the Attack or Magic atk the Status page shows, NOT Attack%, the chance
+  to hit. No key here changes Attack%.
+- The sum: the figure as everything else has made it (strength and the weapon,
+  magic and the gear, materia) and that many percent of it; all percentages
+  worn add up first, and the result is cut to a whole number. Attack 143 with
+  30 is 185.
+- It does not break the limit of 255 by itself: that takes break_limit = attack
+  (or magic, or stats) on something worn, and equipment_break_max_stats in
+  FF7_SpellExt_Game.ini. Without it, someone with 255 gains nothing.
+- It counts on the Status page, in battle, and for magic attack in the cures
+  cast from the menu. Damage rises faster than attack: 30 percent more attack
+  is about half as much damage again; 30 percent more magic attack is about a
+  quarter more. Throw does not use attack: no percent of it.
+- The Materia menu shows it with the number of the present level: a new
+  materia with  kind = independent  in its ability list (Attack +20%, Magic
+  atk +20%), any other under "Equip effect". So does the shop when you sell.
+- One of the game's own materia, [0] to [95], can have them. Two of the same
+  count twice. base does not copy them.
+- A line with a mistake is not read, and the log says so. Read again at
+  "Re-init .ini files" (it shows at the next battle or visit to the menu).
+- Tested outside the game; not yet seen in it.
 
 
 Shops and testing
@@ -163,6 +316,9 @@ attributes      The six attribute bytes, in order; none for an unused one.
                               level
                                   attributes = 0x08, 10, 20, 30, 40, 50
                                                                  (HP Plus)
+                              With no attributes it is an HP Plus of 0:
+                              what it does can come from hp_percent and
+                              mp_percent (above) alone.
 
                 The game's materia and their attribute bytes are listed at
                 the end of this file to copy from.
@@ -196,11 +352,13 @@ What a level past the fifth does depends on the kind:
                 materia goes on gaining levels but works as it does at
                 level 5.
   command       The commands are those of levels 1 to 5; further levels
-                add nothing by themselves.
+                add nothing by themselves, but the spells of a list
+                command can name them (the commands' readme), up to 20.
+                The Materia screen shows the command in white at every
+                level, and a list command's spells below it.
                 Give a command materia at least one ap total (two
                 levels), as the game's own do: with no ap line it has one
-                level, and the Materia screen then draws its command grey
-                and a stray "MaxMP" line (the battle row still works).
+                level and is a Master from the start.
 
 Limits to know about:
 - A few of the game's materia use the level NUMBER itself, not a value from
@@ -334,6 +492,14 @@ ID   Name            type  equip  attributes
 0x58 Bahamut ZERO    0x3b  15     0x46, 0x01, 0x02, 0x03, 0x04, 0x05
 0x59 Knights of Roun 0x3b  16     0x47, 0x01, 0x02, 0x03, 0x04, 0x05
 0x5a Master Summon   0x0c  0      none, none, none, none, none, none
+
+The three masters (0x30, 0x49, 0x5a) name nothing in their attributes: the game gives all of its own kind. SpellExt
+gives the new ones with them: Master Command the new commands, Master Magic the new spells, Master Summon the new
+summons (without a limit of uses), each as soon as some command, magic or summon materia can give it. A new materia
+with type 0x08, 0x0a or 0x0c is such a master too. `master = no` in a spell's or a command's own section leaves it
+out (see the readmes of the spells and of the commands).
+
+The Huge Materia ask only for the game's own materia, never for a new one, and never take a new one.
 
 
 A full stock, and stolen materia

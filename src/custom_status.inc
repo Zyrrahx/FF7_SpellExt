@@ -72,6 +72,11 @@ static DWORD cs_all, cs_healing, cs_reviving;       /* the masks of all, of thos
 static LONG cs_live, cs_tint_live;
 static DWORD cs_rule_next = CS_FN_RULE, cs_element_next = CS_FN_ELEMENT;
 static int cs_turned_target = -1;                   /* the running hit's target, when its healing was turned */
+/* A limit of the limits file, by its character and its place among the twelve: the custom ones of `status` and of `status2`. Not in cs_sources: a
+   limit has no number of its own, its table entry is lent to whoever sits in a seat (limit_entry_owner). */
+static struct cs_limit { DWORD bits[2]; BYTE mode[2], chance, names[2]; } cs_limits[ROSTER_MAX][12];      /* names: as the limits file has them, by their place in cs_limit_names */
+static char cs_limit_names[CS_MOST][CS_NAME_MOST + 1];      /* the names the limits file used when it was read last: no more than there were statuses */
+static int cs_limit_roll, cs_limit_landed;          /* the running hit: its one roll (-1 not made yet); the target a limit has put one on, or -1 */
 static DWORD cs_types[11];                          /* the battle's enemy types: the statuses their enemy.ini keeps away */
 static struct { DWORD bits; BYTE who; } cs_notes[3];
 static LONG cs_names_live;
@@ -86,6 +91,13 @@ static BOOL cs_turns(int target)
 {
     return cs_turned_target >= 0 && cs_turned_target == target;
 }
+
+static void csg_install(void);                      /* (custom status on gear) custom_status_gear.inc, these */
+static void csg_battle_line(void);
+static void csg_before_hit(void);
+static void csg_element_note(const int *a);
+static int csg_does(int *a, DWORD bit);
+static BOOL csg_keeps(int target, DWORD bit);
 
 static BOOL cs_actor(int actor)
 {
@@ -170,6 +182,7 @@ static void cs_new_battle(void)
     for (i = 0; i < 11; i++)
         cs_types[i] = 0;
     cs_turned_target = -1;
+    csg_battle_line();
 }
 
 /* enemies_overwrite: what the enemy files of a DLL scene say (`immune = zombie`). */
@@ -237,6 +250,7 @@ static void __cdecl cs_element_hook(void)
                 log_line("custom status: actor %d's action %d would revive or fully restore actor %d: it kills", a[ACT_ACTOR], a[ACT_ATTACK_ID], target);
         }
     }
+    csg_element_note(a);
     ((void (__cdecl *)(void))cs_element_next)();
     a = current_action();
     if (here && (CS_FLAGS(target) & cs_healing) && (a[0x88] & 1) && !(a[0x86] & 1)) {
@@ -442,7 +456,8 @@ static void cs_names_install(void)
 /* ---- Around the hit (hit_target_hook) ---- */
 static int cs_before_hit(void)
 {
-    cs_turned_target = -1;
+    cs_turned_target = cs_limit_roll = cs_limit_landed = -1;
+    csg_before_hit();
     cs_settle();
     return *(const int *)ADDR_RESULT_COUNT;
 }
@@ -451,6 +466,64 @@ static int cs_before_hit(void)
    game's those come with the game's one roll for all of them ([91]: the statuses that roll let through); alone with a roll of their own. */
 #define CS_OWN                  0x80
 #define CS_WAY                  3
+
+/* The running action's limit, if it is one of the limits file's. Command type 14 with a number from 80 up is a limit itself (its follow-ups are below);
+   the game's own end where the lent entries begin. Asked while the action runs: nobody's entry changes hands in it. */
+static const struct cs_limit *cs_limit_of(const int *a)
+{
+    const struct new_character *c;
+    int position;
+
+    if (a[ACT_COMMAND_TYPE] != 0x14 || a[ACT_ATTACK_ID] < 0x80 || !(c = limit_entry_owner(a[ACT_ATTACK_ID] - 0x80, &position)))
+        return NULL;
+    return &cs_limits[c - new_characters][position];
+}
+
+/* cs_does for a limit: with statuses of the game's (status2 included) their one roll; else the limit's own chance. */
+static int cs_limit_does(const int *a, DWORD bit, int *chance)
+{
+    const struct cs_limit *l = cs_limit_of(a);
+    int k;
+
+    if (!l || !((l->bits[0] | l->bits[1]) & bit))
+        return 0;
+    k = l->bits[0] & bit ? 0 : 1;
+    *chance = l->chance;
+    if (a[0x20] | a[0x21] | a[0x22]) {
+        if (!a[0x91])
+            return 0;
+        *chance = 100;
+    }
+    if (l->mode[k] == 2)
+        return (CS_FLAGS(a[0x82]) & bit) ? -1 : 1;
+    return l->mode[k] ? -1 : 1;
+}
+
+/* One roll a hit for all a limit's custom ones, as the game's for its own. */
+static BOOL cs_fails(const int *a, int chance)
+{
+    if (chance >= 100)
+        return FALSE;
+    if (a[ACT_COMMAND_TYPE] != 0x14)
+        return ((int (__cdecl *)(int))CS_FN_RANDOM)(100) >= chance;
+    if (cs_limit_roll < 0)
+        cs_limit_roll = ((int (__cdecl *)(int))CS_FN_RANDOM)(100);
+    return cs_limit_roll >= chance;
+}
+
+/* (dexterity_per_target) As the game's: only a list that inflicts counts. */
+static void cs_limit_note(const int *a, DWORD bit, int target)
+{
+    const struct cs_limit *l = cs_limit_of(a);
+
+    if (l && (((l->bits[0] & bit) && !l->mode[0]) || ((l->bits[1] & bit) && !l->mode[1])))
+        cs_limit_landed = target;
+}
+
+static BOOL cs_limit_landed_on(int target)
+{
+    return cs_live && target >= 0 && cs_limit_landed == target;
+}
 
 /* Does the running action put status `s` on (1), take it off (-1), or neither (0)? The target must be an actor. */
 static int cs_does(const int *a, int s, int *chance)
@@ -463,6 +536,8 @@ static int cs_does(const int *a, int s, int *chance)
         way = CS_BY_ATTACK;
     else if (spell_mp_attack_id(a) >= 0)
         way = CS_BY_SPELL;
+    else if (type == 0x14)
+        return cs_limit_does(a, custom_statuses[s].bit, chance);
     else
         return 0;
     if (way == CS_BY_SPELL && hbh_bare_hit())
@@ -516,21 +591,28 @@ static void cs_after_hit(int results)
         return;                         /* missed, or Reflect sent it on */
     for (i = 0; i < cs_count; i++) {
         const struct custom_status *s = &custom_statuses[i];
-        BOOL on = (CS_FLAGS(target) & s->bit) != 0;
+        BOOL on = (CS_FLAGS(target) & s->bit) != 0, weapon = FALSE;
 
-        if (!(way = cs_does(a, i, &chance)) || (way < 0 && !on))
+        if (!(way = cs_does(a, i, &chance)) && (way = csg_does(a, s->bit)) != 0)
+            weapon = TRUE, chance = 100;        /* (custom status on gear) the weapon's: its roll is made */
+        if (!way || (way < 0 && !on))
             continue;
-        if (way > 0 && ((CS_STATUS(target) & s->blocked) || cs_enemy_immune(s, target))) {
+        if (way > 0 && ((CS_STATUS(target) & s->blocked) || cs_enemy_immune(s, target) || csg_keeps(target, s->bit))) {
             if (cs_say())
-                log_line("custom status: %s does not land on actor %d (%s)", s->name, target, (CS_STATUS(target) & s->blocked) ? "a status of his keeps it away" : "immune");
+                log_line("custom status: %s does not land on actor %d (%s)", s->name, target, (CS_STATUS(target) & s->blocked) ? "a status of his keeps it away" :
+                         csg_keeps(target, s->bit) ? "his gear or materia keeps it away" : "immune");
             continue;                   /* the game shows nothing for an immune target either */
         }
-        if ((way > 0 && on) || (chance < 100 && ((int (__cdecl *)(int))CS_FN_RANDOM)(100) >= chance)) {
+        if (weapon && way > 0 && on)
+            continue;                   /* the game says nothing either when a weapon's status is there already */
+        if ((way > 0 && on) || cs_fails(a, chance)) {
             missed = TRUE;
             continue;
         }
         landed = TRUE;
         cs_put(target, (CS_FLAGS(target) & cs_all) ^ s->bit);
+        if (way > 0 && !weapon)
+            cs_limit_note(a, s->bit, target);
         if (way > 0 && (CS_STATUS(target) & s->immune)) {
             CS_STATUS(target) &= ~s->immune;        /* a Doom that is counting: the game stops its clock when the bit is gone */
             a[0x8a] = (int)CS_STATUS(target);
@@ -731,6 +813,107 @@ static const char *cs_unknown(const char *word, int length)
     return problem;
 }
 
+/* `status` and `status2`: the custom names are taken out of the text, so the game's list is read as ever. */
+static const char *cs_names_out(char *value, char *end, DWORD *custom)
+{
+    char *q, *word_end;
+    DWORD mask;
+
+    for (q = value; (word_end = next_word(&q, end)) != NULL; q = word_end)
+        if (cs_word(q, (int)(word_end - q), custom))
+            for (; q < word_end; q++)
+                *q = ' ';
+        else if (!parse_flags(q, word_end, status_flags, 0xffffffffu, &mask))
+            return cs_unknown(q, (int)(word_end - q));
+    return NULL;
+}
+
+/* load_limits: nothing until the file says it. */
+static void cs_limits_clear(void)
+{
+    int i;
+
+    for (i = 0; i < (int)sizeof cs_limits; i++)
+        ((BYTE *)cs_limits)[i] = 0;
+    for (i = 0; i < CS_MOST; i++)
+        cs_limit_names[i][0] = 0;
+}
+
+/* load_statuses_file, at a Re-init: the limits keep theirs by name until their file is read, which it is not when the characters stay as they were.
+   By the names kept, not by the bits of before: a status whose section was out at one Re-init and is back at the next is the limit's again. */
+static void cs_limits_follow(void)
+{
+    int who, i, k, s;
+
+    for (who = 0; who < ROSTER_MAX; who++)
+        for (i = 0; i < 12; i++)
+            for (k = 0; k < 2; k++) {
+                DWORD bits = 0;
+
+                for (s = 0; s < CS_MOST; s++)
+                    if (cs_limits[who][i].names[k] >> s & 1)
+                        cs_word(cs_limit_names[s], lstrlenA(cs_limit_names[s]), &bits);
+                cs_limits[who][i].bits[k] = bits;
+            }
+}
+
+/* cs_limit: the places in cs_limit_names of the statuses in `bits`, a bit each. */
+static BYTE cs_limit_name_bits(DWORD bits)
+{
+    int s, i, found = 0;
+
+    for (s = 0; s < cs_count; s++) {
+        if (!(custom_statuses[s].bit & bits))
+            continue;
+        for (i = 0; i < CS_MOST && cs_limit_names[i][0] && lstrcmpA(cs_limit_names[i], custom_statuses[s].name); i++)
+            ;
+        if (i == CS_MOST)
+            continue;                   /* (cannot be: one reading of the limits file sees one set of statuses) */
+        lstrcpyA(cs_limit_names[i], custom_statuses[s].name);
+        found |= 1 << i;
+    }
+    return (BYTE)found;
+}
+
+/* finish_limit: the custom ones of a limit's section. `mode`, `percent`: as written, -1 without the line. */
+static void cs_limit(int who, int index, BYTE *record, const DWORD custom[2], int mode, int mode2, int percent, int line)
+{
+    static const char *const does[3] = { "puts on", "takes off", "toggles" };
+    struct cs_limit *l = &cs_limits[who][index];
+    DWORD mask = *(const DWORD *)(record + REC_STATUS);
+    BOOL beside = mask && mask != 0xffffffffu && record[REC_STATUS_CHANGE] >> 6 < 3;
+    int s, k;
+
+    l->bits[0] = custom[0];
+    l->bits[1] = custom[1] & ~custom[0];
+    l->names[0] = cs_limit_name_bits(l->bits[0]);
+    l->names[1] = cs_limit_name_bits(l->bits[1]);
+    if (!(custom[0] | custom[1]))
+        return;
+    if (mask == 0xffffffffu)
+        record[REC_STATUS_CHANGE] = 0xff;       /* "no status" with a mode and a chance would be all of them */
+    l->mode[0] = (BYTE)(beside ? record[REC_STATUS_CHANGE] >> 6 : mode < 0 ? 0 : mode);
+    l->mode[1] = (BYTE)mode2;
+    if (beside && percent < 0)                  /* only shown: the record's chance counts there */
+        percent = (record[REC_STATUS_CHANGE] & 63) == 63 ? 100 : (record[REC_STATUS_CHANGE] & 63) * 4;
+    l->chance = (BYTE)(percent < 0 ? 100 : percent);
+    if (custom[0] & custom[1])
+        log_line("limits file line %d: a custom status is in `status` and in `status2` of this limit: `status` counts for it", line);
+    for (s = 0; s < cs_count; s++)
+        for (k = 0; k < 2; k++)
+            if (l->bits[k] & custom_statuses[s].bit)
+                log_line("character %d limit %d-%d: %s %s, %d in 100, or the one chance of the game's statuses beside it", NEW_CHARACTER_FIRST_ID + who,
+                         index / 3 + 1, index % 3 + 1, does[l->mode[k]], custom_statuses[s].name, l->chance);
+}
+
+/* limit_status2_apply: the limit's chance as the game has it in an action (0 to fc), or -1: it has no custom ones. */
+static int cs_limit_chance(int who, int index)
+{
+    const struct cs_limit *l = &cs_limits[who][index];
+
+    return !(l->bits[0] | l->bits[1]) ? -1 : l->chance >= 100 ? 0xfc : (l->chance + 2) / 4 * 4;
+}
+
 /* finish_spell: the custom statuses of a spell's own section (`bits`). They count before the lists of the statuses file, which were read earlier. */
 static void cs_spell(int id, DWORD bits, int mode, int percent, BOOL beside, int line)
 {
@@ -777,8 +960,10 @@ static void load_statuses_file(void)
     cs_all = cs_healing = cs_reviving = 0;
     text = read_whole_file(CS_FILE_NAME, &size);
     cs_file_there = text != NULL;
-    if (!text)
+    if (!text) {
+        cs_limits_follow();
         return;
+    }
     file_end = text + size;
     for (line = ui_text_start(text, size); line < file_end; line = end + 1) {
         char *start = line, *stop, *equals, *key_end, *value;
@@ -853,6 +1038,7 @@ static void load_statuses_file(void)
     }
     VirtualFree(text, 0, MEM_RELEASE);
     cs_masks();
+    cs_limits_follow();
     log_line("statuses file: %d custom status(es), %d source(s) (%d line(s) with problems)", cs_count, cs_source_count, problems);
 }
 
@@ -923,5 +1109,6 @@ static void cs_install(void)
                  s->name, bit, 0x4020 + bit, s->healing_hurts ? "hurts" : "as ever", s->revive_kills ? "kills" : "as ever", s->regen_rate, s->immune, s->blocked);
     }
     cs_names_install();
+    csg_install();
 }
 /* ==== CUSTOM STATUS: END ==== */

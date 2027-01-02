@@ -59,12 +59,13 @@ Head:
               this sheet (each must still be a loaded texture). A model file is never one of a sheet's
               textures: the default list stops before it, and tex= naming one is refused.
 
-  file N = MODEL.RSD [blend=KIND] [morph=NAME.MRF]
+  file N = MODEL.RSD [blend=KIND] [morph=NAME.MRF | skin=NAME.SKN]
       A 3-D model, drawn by `model` lines: the game reads NAME.RSD, the .P its PLY line names and the
       textures (.TIM, asked for as .TEX) its TEX lines name. A model's line names the .RSD alone: no
       second name and no tex=. blend: add (the default), average, subtract, quarter, or solid (drawn
       as an opaque model; solid is for a model only). morph: the model's vertex sets, for a model
-      whose shape changes from frame to frame (see "Morph files" below). At "Re-init .ini files" the DLL looks for NAME.RSD
+      whose shape changes from frame to frame (see "Morph files" below). skin: the model's skeleton
+      with its movements (see "Skeleton files" below); one of the two, not both. At "Re-init .ini files" the DLL looks for NAME.RSD
       and the .P its PLY line names (108.RSD names 101.PLY: 101.P is looked for; NAME.P when the RSD
       cannot be read or has no PLY line); its textures are only checked when the effect is cast. Sprite and model files may be mixed in
       one effect (the game's own effects do: Holy's group is a sprite sheet and a model).
@@ -119,10 +120,14 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
                         at a target are not either. For a picture fixed in the arena: FF8's Meteor drops
                         its rocks round the arena, not round the target. No bone=, depth= or each=
                         (refused).
+        at=path         on the straight line in the battle's world from the caster to each target (one
+                        sprite each), or to the middle of the targets (to=centre). along= says how far.
+                        For anything thrown or fired. See "Something thrown: at=path" below.
         bone=N          the bone place it sits at, 0 to 49 (default 1; 0 is the model's root, inside its
                         body, not its feet; past a model's last bone: its last). bone=random: a bone
                         chosen once for each target (as Fire's bursts; not with at=centre). bone=ground:
                         on the floor under the actor (see `model`); x, y and depth still apply on top
+                        at=path: bone=A>B, the caster's place A and the target's B; one number is both
         page=loop       one page a frame, from the first, round the sheet (the default)
         page=N          always page N
         page=A>B        from page A at FIRST to page B at LAST (page=0>13; page=13>0 backwards)
@@ -153,8 +158,8 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
                         On an additive sprite, toward 0,0,0 fades it out. (color= also works)
         each=K          targets in turn: the second target's sprite runs K frames after the first's,
                         the third's 2K after, and so on (in the order of the actors: party, then
-                        enemies). Not with at=caster, at=centre, at=screen or at=arena.
-      Any value except bone, at and each may be FROM>TO: it goes from FROM at the line's first frame to
+                        enemies). Not with at=caster, at=centre, at=screen, at=arena or to=centre.
+      Any value except bone, at, each, to and leave may be FROM>TO: it goes from FROM at the line's first frame to
       TO at its last, in a straight line (scale=60>140, colour=255,255,255>0,0,0, rot=0>180, y=0>-200).
       With each=K the change runs over each target's own frames.
 
@@ -178,6 +183,8 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
                         target (never turned with the caster: see the sprite's at=arena). face=camera
                         works as at a target (its axes the screen's, at that place). No bone= or each=
                         (refused).
+        at=path         on the straight line from the caster to each target (one model each), or to the
+                        middle of the targets (to=centre), as a sprite's at=path (see below)
         bone=N          the bone place it sits at, 0 to 49 (default 1, as a sprite; 0 is the model's
                         root, inside its body (about the hips), NOT its feet; past a model's last bone:
                         its last). bone=random as a sprite (not with at=centre)
@@ -234,12 +241,30 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
                         (refused: a screen model's axes are the screen's). The last face= of a line counts.
                         (A camera looking within about 14 degrees of straight down takes the screen's
                         right for x instead.)
+        face=path       at=path only: the model lies along the path. Its top (-y) points to the target,
+                        its bottom back to the caster, and it is rolled about that line so that its front
+                        is turned to the camera: a trail picture drawn for face=camera with its head at
+                        the top flies head first, whichever way the throw goes. x=, y= and z= stay as with
+                        face=camera (the screen's plane and the line of sight); turn= and scale= are about
+                        the model's own axes first (turn=0,0,180: tail first). Caster and target the same
+                        place: as face=camera.
         shape=N         a model with a morph file (morph= on its file line): its vertex set N, 0 and up
                         (below the file's set count). shape=A>B: from set A at FIRST to set B at LAST in
                         whole sets, as a sprite's page=A>B (the last set shows on the last frame;
                         shape=59>0 backwards). Without shape= a line of a morph file draws set 0.
         tween=smooth    with shape=A>B: blended between neighbouring sets instead of stepping, in 256ths
                         of a step (10 sets over 60 frames, smoothly). tween=step: the default.
+        tween=follow    whole sets, one a frame, as tween=step; but where the driver draws 30 or 60 pictures
+                        a second (FFNx's battle fps; a script frame is a 15th), the pictures between two
+                        frames show the vertices on their way from the one frame's set to the next's. For a
+                        body moving with one set for each frame (shape=0>59 over 60 frames), which otherwise
+                        moves in 15 steps a second. Give it on every line of the movement: it also goes on
+                        from a line into the one that takes over from it on the next frame (the same file, at
+                        nearly the same place), where BOTH have it; anywhere else the new set shows at once.
+                        At 15 fps, or with effect_follow = off in [Spells], the same as tween=step. The last
+                        tween= of a line counts.
+        clip= keys= speed= play= mix=   a model with a skeleton file (skin= on its file line): which
+                        movement, which part of it and how. See "Skeleton files" below.
         zoom=fixed      at=screen only: as a sprite's zoom=fixed (the model keeps the size it has at H
                         512 whatever H a camera plays; its depth unchanged). Keep such a model's scale=
                         at 150 or below if it must stay whole down to H 128 (x 4): the matrix holds at
@@ -261,9 +286,9 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
           0-59 model 0 at=target bone=ground shape=0>59
       draws set 0 at frame 0, set 1 at frame 1, ... set 59 at frame 59.
         NAME.MRF        in SpellExtConfig\effects, beside the scripts (the DLL reads it itself, at
-                        "Re-init .ini files"; the game never asks for it, so it is never looked for in
-                        the magic folder or magic.lgp). Several file lines and scripts may name one: it
-                        is read once.
+                        "Re-init .ini files" only its size and header, its sets when the effect plays;
+                        the game never asks for it, so it is never looked for in the magic folder or
+                        magic.lgp). Several file lines and scripts may name one: it is in memory once.
         its bytes       (little-endian) "SXMORPH1", then 32 (the header's size), V (the vertices of a
                         set, 1 to 32768: the .P's own count), S (the sets, 1 to 600), and three 0s; then
                         S sets of V vertices, each three 32-bit floats x, y, z in the .P's own units and
@@ -279,9 +304,141 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
       give each its own file line naming the same RSD and morph= (file 3 and file 4 both
       RIBBON.RSD morph=RIBBON.MRF). An each=K line is taken as on to LAST + 9 K for that test. A line
       of a morph file without shape= asks for set 0.
+      So too for tween=follow: two lines that draw one morph file on the same frame both have it, or
+      neither; else the script is refused.
       The sets are written into the model's own vertices each frame it is drawn, through the game's own
       vertex lock (the routine its fades use); under FFNx they reach the screen the same frame. Cost:
       12 bytes a vertex a frame for each morph file drawn.
+
+      How much of them is in memory: effect_pose_memory, in FF7_SpellExt_Game.ini
+          effect_pose_memory = 64      ; megabytes, 16 to 512; 64 without a line
+      Morph files are large (a summon of FF8 has about 12 MB). A file is read when its effect is about to
+      play, before its first frame, and stays for the next cast of that battle; at the battle's end all
+      are freed. The key is the most that is in memory AT ONCE, not a limit for all the files you have.
+      When a new effect needs room, the files that were not used for the longest time go first; never
+      those of an effect or a loop (loop=, arena_effect) that still plays.
+      What does not fit beside them is not drawn: those models are missing, the rest of the effect plays
+      with its hits and its end, and the log says which and why. Then raise the key; the log's line at the
+      end of a battle says the most it had. A file counts in whole steps of 64 KB. 512 is the end because
+      the game is a 32-bit program: it had about 1500 MB free in a battle, and needs some of that itself.
+      A value that is not a whole number from 16 to 512 is named in the log, and 64 is used. The key is
+      read when the game starts and at "Re-init .ini files".
+      A file changed or removed while the game runs is noticed when it is read (another size, other
+      counts, a value that is no number): it is not drawn, with a line. After changing one, use Re-init.
+      With effect_warm on, the thread that reads the custom spells' files ahead reads these ahead too.
+
+  Skeleton files: a model with bones and movements
+      A creature or a figure that moves takes much less memory as a mesh with bones than as a morph file
+      (about 200 KB instead of 5 MB), every copy of it can stand in its own pose, and it moves smoothly at
+      30 and 60 pictures a second without a word for it.
+          file 0 = GLIDER.RSD blend=solid skin=GLIDER.SKN
+          0-35  model 0 at=target each=4 clip=hover play=loop
+          36-51 model 0 at=target each=4 clip=strike mix=4
+      The two lines: every target gets a glider, each 4 frames later than the one before, with beating
+      wings; then it strikes, and takes 4 frames to come out of the wing beat.
+        NAME.SKN        in SpellExtConfig\effects, beside the scripts: the skeleton, each vertex's bones
+                        (up to four, with weights) and the clips, one for each movement. It belongs to one
+                        .P. Make both with the Blender add-on ff7_fx_skin (File > Export).
+        clip=NAME       the clip. Without it: the file's first. Capital letters do not count.
+        keys=A>B        from key A at FIRST to key B at LAST (0 is the first key; keys=20>0 backwards).
+                        A clip has 15 keys a second, or what was chosen when it was made. Fewer keys than
+                        frames play it slowly, not jerkily. keys=A: that pose, held.
+        speed=P         plays at P percent of the clip's own speed (10-1000) from A toward B and then holds
+                        B. Without keys=: the whole clip. A line with neither: speed=100.
+        play=loop       after the last key (B) comes the first (A) again, blended across. It plays at
+                        speed=, or 100 without. Leave a last key that is the same as the first out of the
+                        clip (the Blender add-on does when the action is Cyclic). play=once: the default.
+        mix=N           the first N frames of the line (1-60, no more than it lasts) blend over from the
+                        line it goes on from: the one of the same file that ends on the frame before, at
+                        nearly the same place. That one's clip plays on meanwhile (with keys=A>B it holds B).
+                        Without mix= the change takes one frame. mix=0: a cut.
+      Pictures between two frames (30 and 60 a second): the pose moves on by itself, as the place does.
+      Where the place cuts, the pose cuts: when the model turns by more than a quarter between two lines,
+      or the next line stands somewhere else. mix=N of 1 or more on the new line blends the pose even over
+      such a turn. At 15 pictures a second, or with effect_follow = off, it goes in steps.
+      A loop's end and start are such a change too (loop=, arena_effect): lines at both of the same file
+      and place join.
+      All else of a model line works as for any model: at=, bone=, x=, turn=, scale=, fade=, colour=, uv=,
+      palette=, face=, each=. Copies of one file may show different clips and keys at once.
+      shape= and tween= are for morph= only, the five words above for skin= only; the other way round the
+      script is refused.
+      Light: a model with a skeleton is not lit; its light and shade are its vertex colours (paint).
+      Front and back: a material shows its front only, or both sides (in Blender: Backface Culling on or
+      off). Every group of the .P must say which (its state's feature 4000); the add-on does.
+      Something held in a hand belongs into the mesh, on the hand's bone. Something apart that goes with a
+      bone needs x= y= z= lines (skn.py track writes them).
+      Memory: as morph files, under effect_pose_memory: read at the cast, freed after the battle.
+        its bytes       (little-endian, all parts one after another without gaps)
+          header 64     "SXSKIN01", then dwords 64, V (vertices, the .P's count), B (bones), C (clips),
+                        0, the file's size; the rest 0
+          B bones, 80 each   name (16 bytes, filled with 0), the parent's number (16 bits; -1: none; it
+                        comes before its children), 2 bytes 0, the inverse of its matrix at rest (3 rows
+                        of 4 floats), its place against its parent at rest (3 floats)
+          C clips, 48 each   name (16), dwords keys, keys a second, P, S, where its data starts; the rest 0
+          V vertices, 20 each   place at rest (3 floats, as in the .P), 4 bone numbers, 4 weights (bytes,
+                        the largest first, 255 together)
+          each clip's data   P bone numbers (bones with places of their own), S bone numbers (with sizes of
+                        their own), 0 up to the next 4 bytes; then for each key: B turns (quaternions w x y
+                        z, 16 bits each, 32767 = 1), P places and S sizes (3 floats each)
+        A bone's matrix is its parent's times (place, turn, size); a size also acts on its children.
+  FRAME move hold
+      (an effect that carries a move) the cast waits before FRAME while the move it carries walks;
+      it ends at the arrival, when no move walks, or at its own cap (the move's time + 3 s). One
+      a script. See FF7_SpellExt_Enemies_README.txt, "One battle in phases".
+
+  FRAME move name=NAME
+      (any effect) at FRAME the cast ASKS for [move NAME] of the battle's scene: after the action,
+      the "after attack" wave whose move is NAME comes. It moves nothing itself. One a script, not
+      together with move hold. (Read from the code; not yet seen in the game.)
+
+  FRAME parts look=N [who=caster or targets or all]
+      (enemies with a parts.ini in their model folder: the Enemies readme) at FRAME they take look N
+      (0 to 15) of that file: parts of their model come or go. Without who=, the caster. It stays so
+      until another line or their AI changes it, or the battle ends. One frame, not a range; as many
+      lines in a script as you like; not in a loop part. (Tested outside the game only.)
+
+  FRAME map name=NAME [out=SECONDS] [in=SECONDS] [effects=stay or fade] [start=EFFECT,EFFECT]
+      (any effect, any battle) at FRAME the cast ASKS for another battle map. The change comes after the
+      action: the map alone fades to black, the next one is put in, and it fades in; fighters and menus
+      stay as they are, and the next action waits until it is over.
+        name=           looked up in this order (capitals do not matter):
+                        start           the map the battle began on, a stage folder too
+                        a [map NAME]    of the battle's scene file (the Enemies readme)
+                        0 to 89         the game's own map; not 1, 18, 37, 57, 58, 68, 69, 71 and 78
+                                        (moving pieces, or rules of their own)
+                        FOLDER          SpellExtConfig\stages\FOLDER, or FOLDER:SECTION for a folder in it
+                                        (1 to 15 letters, digits, _ or - each)
+        out= in=        0.1 to 5 seconds each; else the [map NAME]'s fade_out and fade_in; else 0.5.
+        effects=        the looping effects that run (a battle's own and those of spells) in this change:
+                        stay            all of them go on over the new map
+                        fade            all of them fade out with the old map and are gone when it is black
+                        Without it each does what its own loop_map says (part 6); without that it stays.
+        start=          the looping effects the new map brings: 1 to 8 numbers of [effect N] sections, each
+                        once, with commas between (start=0x5c1,0x5c2), or none. They come up from black with
+                        the new map. Without it: the [map NAME]'s arena_effect (the Enemies readme). start=
+                        counts before that list, for any name, start and a number too.
+      One a script; not together with move hold. As many different maps in one battle as you like, in
+      any order. A map that is not found or damaged, or a folder with a file that could not be opened
+      even once: the one shown stays (the log says why). If two
+      are asked for in one action, the later stands, with its own effects= and start=.
+      Looping effects over a change. One that stays goes on where it is, and the fade does not darken it. One
+      that fades gets darker in step with the map, whatever its blend, and ends in the black picture; it does
+      not come back by itself, not with map name=start either: name it in start= or in the [map NAME]'s
+      arena_effect, or cast it again. One that is named and stays goes on untouched, never twice; a spell's
+      stays the spell's then, with its own loop_ends and loop_for. One that is named and fades comes back
+      with the new map. New ones begin at their loop's first frame, without cast
+      and without loop_intro, and are the battle's own from then on (8 at most; one that does not fit or
+      cannot be loaded is left out with a line in the log; for one that is not there, one line a battle).
+      Their files are loaded in the black picture.
+      A change that is refused (the map is shown already, or is not there) or given up ends and starts
+      nothing. Example: the planets go, another set comes with the terrace:
+          20 map name=terrace out=1 in=1 effects=fade start=0x5c1
+      Fighters' places, cameras, waves and the far plane are the battle's and do not change with the map:
+      every map needs its floor at height 0 where they stand.
+      A battle that begins on one of the nine refused maps cannot change.
+      At most 256 different names in all effect scripts together; a script with one more is refused.
+      The Effect Editor does not know this line yet: do not save such a script with it.
+      (Folders: tested with the game's own code outside the game; not yet seen in the game.)
 
   FRAME hit [each=K]
       Shows the cast's result on every target (the damage number and the target's reaction). Each
@@ -289,6 +446,46 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
       effect ends (its length, or the effect cut short) is hit then. each=K: the first target at FRAME,
       the next at FRAME + K, ... Without a frame: a third of the way in. A script with no hit line hits
       every target a third of the way in.
+
+  FRAME hit next [sound=ID|HANDLE]
+      For a spell of several hits on enemies picked at random (additional effect 0, as the game's Comet2): shows the
+      cast's NEXT result, on whichever target it struck, with its own number, reaction and barrier flash. A plain
+      `hit` shows a target's first result only. One line, one result, in the battle's order:
+          99  hit next
+          145 hit next sound=54
+      The number appears the frame after. sound=: a game sound (1 to 751) or a [sound N] handle, by that target; no
+      result, no sound. More lines than results: the rest do nothing. Results left when the effect ends are shown
+      then: a target's earlier ones as numbers, its last with its reaction. An enemy that dies falls at its last
+      result; until then it flinches. If the game's lists are full a line waits a frame.
+      The damage is worked out by the spell, before the effect starts: these lines only show it.
+      Not in a script with a plain `hit`, and no each=. In a limit (spell_effects) it is a plain hit.
+
+  FRAME hit round [sound=ID|HANDLE]
+      For a spell, or an enemy's attack, of several hits with hits_on_every_target = yes: shows one whole round of hits, the NEXT result of
+      EVERY target at once, each with its own number, reaction and barrier flash. One line for each hit of the spell,
+      whatever the number of enemies:
+          317 hit round sound=54
+          336 hit round sound=54
+          352 hit round
+      The numbers appear the frame after. sound= as for hit next, once a line, from the middle of the targets struck.
+      A miss or an immune enemy has its result in the round like the others. An enemy that died at an earlier hit goes
+      on flinching and falls at its last result. More lines than hits: the rest do nothing. Hits left when the effect
+      ends are shown then: a target's earlier ones as numbers, its last with its reaction.
+      Leave 14 frames between two rounds: a number stays for 13, and a nearer one is drawn over it. If the game's
+      lists are full a part of the round waits a frame.
+      Without hits_on_every_target the hits are at random targets: a round is then one more for each target that has
+      one left.
+      Not in a script with `hit` or `hit next`, no each=, and no land= or result= (these need hit next). In a limit
+      (spell_effects) it is a plain hit.
+
+  land=N,X,Z    (a key of `model` and `sprite` lines with at=arena, in a script with `hit next`)
+      Moves the line across the arena so that the point X,Z comes down on the target of result N (1 to 255: the Nth
+      `hit next`). Give every line of one falling thing the same land=, X,Z where it lands: rock, blast and ring move
+      as one. Also the hidden lines that keep its place in the list (fade=0, an empty model):
+          97-98  model 4 at=arena x=148>165 y=-1294>-527 z=412>458 land=1,182,506
+          99-105 model 6 at=arena x=182 y=239 z=506 scale=25>81 land=1,182,506
+      The target's place is taken as the effect starts. No result N: the line stays where it is. Not in a loop part.
+      FF8 Meteor (F8METEOR, F8METEOR_ALL) is made this way.
 
   FRAME sound ID [pan=targets|caster] [kind=0x20] [each=K]
   FRAME sound HANDLE [pan=targets|caster] [each=K]
@@ -465,6 +662,38 @@ Timeline: one command a line, `FRAME` or `FIRST-LAST` first (0 to length - 1):
       move shows one frame after the line's frame. Without a frame: the whole effect. Belongs to the
       cast: no at=, bone= or each=. (Read from the game's code; to be confirmed in the game.)
 
+Something thrown: at=path. A sprite or model line with at=path stands on the straight line between two
+places of the battle: the caster's bone and the target's. It is worked out in the battle's world, so it aims
+from the caster whatever the camera does, from any seat, at any distance, at any size of enemy, and for an
+enemy that casts too.
+    0-4   model 0 at=caster bone=12                                   ; in the hand
+    5-15  model 0 at=path along=0>100 bone=12>1 leave=5 face=camera   ; thrown: hand to body in 11 frames
+    15-30 sprite 1 at=target bone=1                                   ; where it lands
+        along=N         percent of the way: 0 the caster, 100 the target. along=A>B flies from A at the
+                        line's first frame to B at its last, at an even speed. -100 to 200 (under 0:
+                        behind the caster; over 100: past the target). Default 0>100. For a trail, give
+                        each piece the same line a few percent behind (along=-10>90).
+        bone=A>B        the caster's bone place and the target's, 0 to 49 or ground (bone=12>1,
+                        bone=ground>ground). One value is used for both. Default 1. Not random.
+        to=target       a path to each target of the cast (the default); each=K sends them in turn
+        to=centre       ONE path to the middle of the targets, the place at=centre uses (no each=)
+        leave=FRAME     the caster's end follows the caster's hand up to this frame, and then stays where
+                        it was. Give it the frame the thing leaves the hand: without it the line's start
+                        goes on moving with the arm and the flight bends a little. A script frame, 0 to 599
+                        (with each=K, K later for each next target). It may be before the line's own first
+                        frame.
+    x=, y=, depth= (a sprite) and x=, y=, z= (a model) move it from that point, as at a target; give the
+    same ones to the lines before and after and nothing jumps: along=100 is exactly the at=target line's
+    place (to=centre: the at=centre line's), along=0 the at=caster line's. depth=model goes from the
+    caster's height to the target's on the way.
+    The target's end follows a target that moves. If an actor dies or is taken away during the effect, its end
+    stays where it last was and the line goes on. A target that is the caster itself: the two places are one,
+    and so the line stands still there (or goes from one bone to the other).
+    Each path counts as one sprite or model a frame for each target (to=centre: one), as any line does.
+    Not in a loop part (section 6). A DLL from before at=path refuses the line ("at is target ..."), so it does
+    not use the script at all: the spell plays its base effect. Read from the code and tested outside the
+    game; not yet seen in the game.
+
 Palettes. A .TEX file may hold several palettes (rows) of the same size: its header says how many (Fire's
 FIRE00.TEX holds 4 rows of 16 colours). palette=N picks one per sprite, per frame, and FFNx draws each row
 as its own texture, so two sprites of one texture may show two rows in the same frame (read from the game's
@@ -500,6 +729,7 @@ a script from another game's frames would make) is simply one line per sprite pe
     palette rows             0-255, and below the count in every .TEX the sheet draws with (checked at the cast);
                              a model's: below its first texture's count
     x, y, z, depth           -8192 to 8192
+    along                    -100 to 200 %                    leave   0-599 (a frame)
     stage dark               0-4096     stage colour              0-255 each
     fill / flash colour      0-255 each fill alpha                0-255
     fill and flash lines     16 drawn a frame (the rest of that frame is not drawn; the log says so once)
@@ -510,7 +740,12 @@ a script from another game's frames would make) is simply one line per sprite pe
     actors turn              -36000 to 36000 degrees about each axis
     backdrop (layer=back)    one a frame (the last line on)
     morph file (.MRF)        1-600 vertex sets of 1-32768 vertices (the .P's count); 16 MiB a file;
-                             64 MiB and 256 names for all the scripts' morph files together
+                             1024 names for all the scripts' morph files together; at once in memory:
+                             effect_pose_memory (64 MB without a line)
+    skeleton file (.SKN)     1-32768 vertices (the .P's count), 1-255 bones, 1-64 clips of 1-2400 keys, 1-60 keys a
+                             second; 16 MiB a file; names 1-15 characters. In the 1024 names and the
+                             memory of the morph files. 8192 bones in a picture for all copies together
+                             (what is over is not drawn, with a line)
     shape                    0-599, below the morph file's set count; one set a frame for each file
 
 The pool of timeline lines grows to what the scripts need, up to 1048576 (the log says its size after each reading:
@@ -552,7 +787,11 @@ Notes (the line or key is ignored; the effect still plays):
 
 Refused for now (the whole script is not used, as for any refused line):
     at=point              a fixed place in the arena is at=arena. A sprite or a model is at=target,
-                          at=caster, at=centre, at=screen or at=arena.
+                          at=caster, at=centre, at=screen, at=arena or at=path.
+    along=, leave=, to=, face=path or bone=A>B without at=path
+    hit and hit next in one script; a key other than sound= on hit next; land= without at=arena or hit next
+    hit round with hit or hit next in one script; a key other than sound= on hit round; land= or result= with hit round
+    at=path with bone=random, or to=centre with each=; z= or zoom=fixed on an at=path line's sprite
     at=arena with bone=, each=, depth= (a sprite) or zoom=fixed
     each= or bone=random with at=centre   one draw for all the targets has no turn and no bone of its own
     at=screen without z=, or with z below 1; with bone=, each=, depth= (a sprite) or face=world (a model);
@@ -561,11 +800,10 @@ Refused for now (the whole script is not used, as for any refused line):
     face=yaw with at=screen
     morph= on a sprite file, or a name that is not NAME.MRF; shape= on a model without morph=; tween=
     without shape=; each= with a changing shape=; two lines of one morph file asking for different sets
-    on one frame:
+    on one frame, or only one of the two with tween=follow:
     effect script effects\x.txt line 14: this line and line 12 draw file 0 with different vertex sets on frame 6: a morph file shows one vertex set a frame for all its lines and copies (...)
     the morph file itself (on the file line): not found, a bad header, a size that does not match its
-    counts, a value that is not a finite number below 2097152 (the log names its set and vertex), past
-    16 MiB, or past 64 MiB for all the morph files together; a shape= at or past its set count; a .P
+    counts, past 16 MiB; a shape= at or past its set count; a .P
     whose vertex count is not the morph file's (when the .P can be read at "Re-init .ini files"):
     native effects: morph file effects\RIBBON.MRF (4000 bytes): the morph file's size is not 32 + sets x vertices x 12 bytes (...)
     effect script effects\x.txt line 3: the morph file's size is not 32 + sets x vertices x 12 bytes (...)
@@ -604,10 +842,29 @@ and each cast:
     native effect 0203: first model draw at frame 0: 0 sprite(s), 2 model(s), the last model of line 16 at (...), turn (0, 0, 0), scale (300, 300, 300)
     native effect 0205: first model draw at frame 0: ..., the last model of line 12 at (...) on the ground, turn (0, 0, 0), scale (500, 500, 500), fade 255 colour none 000000 uv 0,0 row -1 (context ...)
       (the line is about the last model line drawn in that frame; the longer form when that line uses
-      bone=ground or a key of fade, colour, uv, palette, face; face=yaw says "turned to the camera's yaw")
+      bone=ground or a key of fade, colour, uv, palette, face; face=yaw says "turned to the camera's yaw",
+      face=path "turned along the path")
     native effects: morph file effects\SXF1QUAD.MRF: 60 vertex set(s) of 6 vertices (4 KiB)
-    native effects: 1 morph file(s) named, 1 read (4 KiB of vertex sets; 64 MiB at most)
-      (at "Re-init .ini files", only when a script names a morph file)
+    native effects: 1 morph file(s) named, 1 sound (4 KiB of vertex sets); each is read when its effect plays, at most 64 MB in memory at once (effect_pose_memory)
+      (at the start and at "Re-init .ini files", only when a script names a morph file)
+    native effects: skeleton file effects\GLIDER.SKN: 540 vertices, 12 bone(s), 3 clip(s) (15 KiB)
+      (at the start and at "Re-init .ini files", for each skeleton file a script names; a file that is
+      not right is named with the reason: "bone 12 (wing_l2): its parent 14 does not come before it")
+    native effects: skins on (0068d2b8, 0068e1ef, 0068f860 as expected): ...
+      (at the first cast with a skeleton file. "skins OFF: 0068e1ef is not as expected": another mod
+      changed the game there; an effect with a skeleton file then plays its base effect)
+    native effect 0301: file 0 (NAME.RSD): vertex 7 does not lie where the skeleton file NAME.SKN has it at rest: the two files were not made together: not drawn, the rest of the effect plays
+    native effect 0301: (note) its poses take 40 MB together, effect_pose_memory is 16: some of its models will not be drawn (raise the key in FF7_SpellExt_Game.ini)
+      (the same time: an effect that needs more than the key by itself)
+    effect poses: native effect 0301: 14 file(s) read, 12020 KiB in 5.1 ms (0 there already, 0 freed for room); 12416 of 65536 KiB in memory
+      (at a cast that had to read some; at most 60 lines a battle)
+    effect poses: native effect 0301: 3 of its file(s) do not fit into effect_pose_memory = 16 (effects that run hold 9024 KiB of it): file 4 (NAME.RSD) and the others are not drawn this time, the rest of the effect plays
+    effect poses: native effect 0301: effects\NAME.MRF: it is another size than when the scripts were read (...): file 4 (NAME.RSD) is not drawn this time, the rest of the effect plays
+      (so too: it cannot be opened, it cannot be read, it is another file than when the scripts were
+      read, there is no memory for it, "set 7, vertex 100, value 1 (0 x, 1 y, 2 z) is 7fc00000, not a
+      finite number below 2097152": the values are looked at each time a file is read)
+    effect poses: the battle had at most 12416 KiB of them in memory (effect_pose_memory = 64: 65536 KiB); 14 file(s) read, 0 freed to make room, 0 left out; all freed now
+      (once, at the end of a battle that read any)
     native effects: morph files on (00670196, 00670144 as expected; the driver's vertex arrays (d3d2_flag 1: FFNx)): ...
       (once, at the first cast of an effect with a morph file)
     native effect 04f0: first morph set at frame 0: line 13, file 0 (SXF1QUAD.RSD, SXF1QUAD.MRF): set 0, 6 vertices
@@ -615,7 +872,14 @@ and each cast:
       line ends "set A and N/256 of the way to set A+1")
     native effect 0286: first arena draw at frame 90: line 896 (sprite) at (14, -6575, 61) in the world (caster 0, targets 0010)
       (once a cast, the first at=arena line drawn, at the place the line gives: the same for every caster)
+    native effect 0286: first path draw at frame 5: line 20 (model) at (-880, -610, 1650), 0/4096 of the way from caster 0's (-880, -610, 1650) to target 4's (0, -900, -1300)
+      (once a cast, the first at=path line drawn, before its x, y, z or depth; 4096 is the whole way)
+    native effect 0286: at=path: actor 5 has no battle model: a path from or to it is not drawn (said once)
     native effect 0201: hit queued at frame 14 for targets 0010
+    native effect 0278: hit next: 6 result(s); 6 shown by its lines (target@frame 5@99 7@145 4@159 7@170 6@188 5@205), 0 as it ended
+      (once a cast with `hit next` lines, when its last result is out)
+    native effect 0290: hit round: 30 result(s); 30 shown by its lines (target@frame 4@317 5@317 6@317 7@317 8@317 9@317 4@336 ...), 0 as it ended
+      (once a cast with `hit round` lines; the first 24 results are named)
     stage lines: on (0042e52e as expected) (...)          (once, when the first script with stage lines loads)
     stage: darkening starts at native effect 027c's frame 0 (0 toward 0,0,0); the game's own 0, tint 0,0,0
     stage: hidden (07 of 07) at native effect 027c's frame 51
@@ -654,6 +918,59 @@ effects\stage3b_model.txt (bone=ground beside bone 0, fade, colour, uv, face=cam
 game's own BRIZAG_1, DYNAMITE and Fire files: no file needed; effects\SXF1_MORPH.txt (a quad stretched by its
 morph file SXF1QUAD.MRF over 60 frames, then shrunk back with tween=smooth, and a face=yaw plane beside a
 face=camera one), with base\magic\SXF1QUAD.RSD/.P and SXF1YAW.RSD/.P.
+
+
+Files read ahead: effect_warm
+-----------------------------
+
+An effect's files are read from the disk when the effect starts, on the game's own thread. On a busy drive
+that can take seconds. So a thread of the DLL's own reads the same files beforehand, for nothing but this:
+the system then has them in memory, and the game's own load, which is unchanged, is quick.
+
+    ; FF7_SpellExt_Game.ini
+    effect_warm = on        ; on (the default: no line needed) or off
+
+  - When a battle starts (after about 3 seconds): the files of the native effects the party can use now.
+    First the limits of a member whose gauge is full, then the Magic lists from the top, the commands that
+    cast a spell, the summons, then the other limits of the level set. 32 MB at most for one battle.
+  - When such a spell is chosen, and when its action (or a limit, or an enemy's attack) is set up: its files
+    at once, before what is left of the battle's list. This does not wait for the 3 seconds.
+
+The thread reads one file at a time: a chosen spell's files wait until the file under way is read.
+
+Read ahead: native effects (`play =`), from a mod's folder, SpellExtConfig\files or magic.lgp. Not read
+ahead: files inside a mod's .iro, a model's textures that are only in magic.lgp (they are looked for beside
+the model), copies of the game's own effects (`file =` renames), sounds. Those load as before; that is not
+an error. A file that cannot be read ahead never stops a spell.
+
+"Re-init .ini files" reads the key and looks for the files again. The log, at the start and at Re-init:
+    effect_warm = on: the custom spells' files are read ahead by a thread of their own: 3000 file(s) known by their place (12 of them in magic.lgp), 0 not (...)
+and one line a battle, once its files are read (written at the next action, battle or Re-init):
+    effect_warm: the party's custom effects: 210 file(s) read ahead, 9800 KB, 640 ms (14 effect(s))
+
+
+Effects and the camera at 30 and 60 fps: effect_follow
+------------------------------------------------------
+
+An effect moves 15 times a second. At 30 and 60 fps the pictures in between are worked out from the two steps
+around them. With effect_follow on, each of these pictures uses its own camera, so a part that stands on the
+ground stays on the ground while the camera moves. Each part is mixed only with the line it goes on from.
+
+    ; FF7_SpellExt_Game.ini
+    effect_follow = on      ; on (the default: no line needed) or off (as it was before)
+
+A line goes on from a line that ends one frame before it starts, if both have the same model, each=, face= and
+at=, and if place, turn and size are near enough for a movement. If they are not, it is a cut: the new line is
+drawn at its own place at once, with nothing in between. bone=random always cuts. Three or more lines right
+after each other in the script are taken as one part's track and may move fast. A part thrown along a path
+(at=path) goes on into at=target (with to=centre: at=centre) from anywhere on the way, if the step is near
+enough for a movement; the target counts as along=100.
+
+For models (native effects). Sprites still move 15 times a second. Nothing changes at 15 fps.
+"Re-init .ini files" reads the key. The log, once, at the first custom effect:
+    effect follow: on (4 pictures a step; ...): parts are drawn with each picture's own camera
+If it says "switched off until the game is closed: ...", FFNx did not behave as expected and effects are drawn
+the way they were before.
 
 
 5. Sound handles: sounds of your own
@@ -703,3 +1020,156 @@ The log, at "Re-init .ini files" and at the start:
     sound handles: 3, 3 usable (...); the channel player 00745160 is now a jump out of the game (FFNx's): handles play
 and with each play (up to 40 lines a battle):
     sound handle 56780 = ff8_fire_0: channel 4, pan 64 (00745160 -> ...)
+
+
+6. An effect that stays: the loop keys
+--------------------------------------
+
+A native effect (an [effect N] section with play =) plays its script as a CAST: the script's `length`
+frames, which the battle waits for. With a `loop` key the effect goes on after the cast: its frames past
+`length` are played again and again, drawing only, until the battle ends (a tornado or a dome that stays
+in the arena, say). Every loop key goes in the effect's section of FF7_SpellExt_Effects.ini, so anything
+that plays the effect (a spell's animation, a limit's spell_effects) gets the loop.
+
+    [effect 0x2a0]
+    play = my_arena                  ; effects\my_arena.txt: length = 40, loop part at frames 40-99
+    base = 0x00
+    loop = 60-99                     ; FIRST-LAST: the frames played again and again after the cast
+    loop_intro = 40-59               ; optional: frames played once, before the loop (it ends at FIRST - 1)
+    loop_ends = battle ko            ; optional: what ends it besides the battle's end
+    loop_outro = 100-119             ; optional: frames played once when it is ended (from LAST + 1 on)
+    loop_hide = summon limit         ; optional: when it draws nothing (default: summon)
+    loop_at = actors                 ; optional: where its at=centre lines stand (default: held)
+
+  loop          FIRST-LAST, decimal or 0x hex, 0 <= FIRST < LAST <= 599. FIRST may be below `length` (the cast's
+                own frames looped) or at or past it (a loop part only the loop plays). The one key that turns
+                the loop on: any other loop key without it refuses the loop.
+  loop_intro    I-J: frames played once by the loop, right after the cast and before the loop. J must be
+                FIRST - 1 of `loop`, and I at least `length`. Default: none (the loop starts at FIRST).
+  loop_ends     Words: battle (always on; may be written), ko, frog, stance. ko and frog end the loop when the CASTER
+                is shown KO'd or as a frog. Default: battle.
+                stance (tested outside the game only): it ends when the caster leaves the idle movement it had
+                when the cast ended. For an enemy whose AI gives it another idle_anim for a while (a charge,
+                a guard): it lasts through hits, counters and everybody's turns, and ends when an effect of
+                the caster's starts after the AI has set another idle_anim, or at the latest when that action
+                is over (or 150 frames later, should there be no such action).
+  loop_outro    I-J: frames played once when loop_ends or loop_for ends the loop (it drains, fades, sinks), from
+                whatever frame it is at. I must be LAST + 1 of `loop`. Its lines follow the loop part's rules,
+                and its sounds play. A model line with tween=follow goes over smoothly from any frame when one
+                line draws it through the whole loop. Not played at the battle's end, when the effect is cast
+                again, at "Re-init .ini files", or when it goes with a map change. Default: none (it is gone
+                at once). Tested outside the game only.
+  loop_for      0 to 32767: the most frames the loop plays, counted from the end of the cast (the intro
+                counts). 0 = no limit. Default 0.
+  loop_hide     Words: summon, limit, or none alone. While a summon (the game's or the DLL's own) or a limit
+                is shown the loop draws nothing (its frames go on). Default: summon.
+  loop_sound    no or yes. no: the loop's `sound` lines play on the intro and on the loop's first pass only;
+                yes: on every pass. Default no. (A loop of the cast's own frames, FIRST below length, had its
+                first pass in the cast: with no, its sounds do not play again. A hidden loop plays no sounds.)
+  loop_at       Where the loop part's `at=centre` lines stand, taken when the cast ends: held (the cast's
+                targets' centre), arena (the arena's origin), or actors (the middle of every actor present).
+                Default held. `at=target` lines keep each target's place from the end of the cast (drawn
+                whether it lives or not), `at=caster` follows the caster, `at=arena` and `at=screen` are as in
+                a cast (loop_at does not move them). With held and no target that had a model at the
+                hand-over, its at=centre lines are not drawn (the log says so once).
+  loop_x, loop_z  -32767 to 32767: battle units added to loop_at's place (arena or actors). Default 0.
+  loop_glide    0 to 600: over this many frames the at=centre place moves smoothly from the held centre to
+                loop_at's place. 0: it stands there from the first frame. Default 0.
+  loop_wall     R1-R2, 1 <= R1 <= R2 <= 32767: the band of the effect's wall, as floor distances from the
+                loop's place (the at=centre place, glide included). Needed by loop_wall_fade and loop_outside.
+  loop_wall_fade  0 to 32767 (0 = off): the width D of a fade at both edges of the wall. The loop part is drawn
+                at full strength while the camera's eye is more than D inside R1, fades out toward R1, is not
+                drawn between R1 and R2, and fades in again between R2 and R2 + D. Default 0.
+  loop_outside  show or hide. hide: not drawn while the eye is at or past R2 (outside the wall). Default show.
+  loop_map      stay or fade: what the loop does when the battle's map changes (`FRAME map name=`). stay: it
+                goes on over the new map. fade: it fades out with the old map, over the same time, and ends.
+                The map line's effects= counts before it. Default stay. Any blend: a solid thing darkens to
+                black with the map behind it (in front of a fighter it is a dark shape until it is gone).
+
+A key given twice in one section is refused. The numbers may be decimal or 0x hex.
+
+What the loop part may hold. Frames from FIRST (or the intro's) on belong to the loop, and the script's
+rules for them are tighter than for a cast:
+  - the script must have a `length =` line, the cast's frames;
+  - only sprite, model and sound lines (no hit, stage, fill, flash, shake or actors line) touch the loop's or
+    the intro's frames, and no each= or at=path line;
+  - a line belongs wholly to one part: it may not run across the cast's end, the intro's first frame, or the
+    loop's first or last frame, and a line past `length` must lie inside the intro or the loop;
+  - a script with no `hit` line is refused when its default hit (at a third of the length) would fall in the
+    loop part: give it a hit line in the cast;
+  - with loop_wall_fade or loop_outside = hide, every file the loop part draws must be blend=add or quarter
+    (a solid or averaged one would darken, not fade).
+
+When a key does not read, the keys do not agree (loop_intro not ending at FIRST - 1, loop_wall_fade or
+loop_outside = hide without loop_wall, a value out of its range, a loop key without loop, a loop key in a
+section that is not a native effect), or the loop part breaks a rule above, THE LOOP IS OFF: the effect is
+still usable and plays as a cast only (frames past `length` are dropped). The log says why, at start-up and
+at "Re-init .ini files", for example:
+    effects file line 31: loop is FIRST-LAST, the script's frames played again and again after the cast (0 <= FIRST < LAST <= 599): the loop is off (the effect plays as a cast only)
+    effects file line 31: loop_wall_fade and loop_outside = hide need loop_wall = R1-R2 (the wall's band): the loop is off (the effect plays as a cast only)
+    effect script effects\my_arena.txt line 12: (note) a loop part (loop_intro, loop) draws only: sprite, model and sound lines; ...: the loop is off (the effect plays as a cast only)
+(Note, not a refusal: loop_glide, loop_x and loop_z with loop_at = held are not used; the log says so.)
+A DLL older than the loop keys refuses such a section whole ("unknown key"): its spells play their base.
+
+How it runs. When the cast ends at its length the effect keeps its files (they are freed at the battle's
+end) and hands over to ONE routine of the DLL, which draws every running loop (at most 4 of spells at once, and 8 of a battle's own; it needs
+12 free places in the battle's list of 60). The cast ends as always: the battle does not wait for the loop.
+A loop ends at the battle's end, at an end loop_ends gives, when loop_for's frames are played, when it
+fades out with a map change (loop_map), or at "Re-init .ini files". A second cast of an effect whose loop is running ends that loop when the new cast
+starts. Different looping effects run side by side. The log, in the battle:
+    native effect 02a0: loop handed over by actor 0's cast (targets 0010, 1 of them held): intro 40-59 once, then 60-99 again and again; at=centre from (...) to (...) over 0 frame(s) (loop_at held); ends: battle; hidden for summons; wall 0-0, fade 0
+    native effect 02a0: loop first drawn at frame 40 (0 frame(s) after the hand-over): at=centre at (...), the camera's eye at (...), fade 4096/4096; 2 task(s) in the list of 60
+    native effect 02a0: loop ENDING at frame 83: the caster left the stance ...; idle script 0, 7 at the hand-over; now its outro 100-119
+    native effect 02a0: loop ENDED: its outro was played (...)
+    native effect 02a0: loop hidden at frame 71: a summon is shown
+    native effect 02a0: loop ENDED: the battle's end (at frame 83; 640 frame(s) played, 10 pass(es); drawn on ... update(s), hidden on ...)
+    native effect 02a0: loop not started: 4 loops run already; the cast played as always
+    native effects: loops OFF: ... does not start as expected: no loop task in the list of 60
+The last two mean the cast played without a loop (the second: the game's code is not as the DLL expects).
+Read from the code; not seen in the game.
+
+
+Without a cast. A battle can have looping effects from its first picture: `arena_effect = N`, or up to 8 of
+them (`arena_effect = N, N`), in a scene file, or a line of [arena_effects] in FF7_SpellExt_Enemies.ini for the game's own battles. It starts at the
+loop's first frame, without loop_intro, caster or target. While it runs, a cast of the same effect does not
+end it and does not draw it a second time. See FF7_SpellExt_Enemies_README.txt, "An effect that is there
+from the start". Read from the code; not seen in the game.
+
+
+7. A game limit's effect: limit = N
+-----------------------------------
+
+An [effect N] section of FF7_SpellExt_Effects.ini can stand for one of the GAME's limit effects, so that a
+spell plays it with the game's own routine (a limit names a game limit's effect in spell_effects itself,
+with limit N:FRAME, N a limit's number 128-183; it cannot name a limit = section):
+
+    [effect 0x2b0]
+    limit = 0x3b                     ; the game's limit effect 0x00-0x4f (its set-up table has 80 entries)
+    base = 0x00                      ; optional: the effect the spell's record holds (default 0x00, Cure)
+
+    ; FF7_SpellExt_Spells.ini
+    [3040]
+    animation = 0x2b0
+
+limit takes one number, 0x00 to 0x4f. The section takes no play =, copy = or file = lines (it is not a copy and
+not scripted); `base` is as for a native effect (an effect that loads no files: 0x00-0x04 or 0x19). A number
+past 0x4f, two different numbers ("limit is given twice, with two different effects"), or a play =, copy =
+or file = line in the section, is refused with its line:
+    effects file line 40: limit is a game limit's effect number, 0x00 to 0x4f (the 80 entries of the game's table 008fe860)
+    effects file line 40: a game limit's effect (limit =) takes no play =, copy = or file = lines
+
+The effect plays at the spell's effect step in place of the magic effect (a spell cast as magic; cast
+through any other command it plays its base). Some limit effects cannot be played
+that way, and the spell plays its `base` instead; the log says why (checked at start-up, and again at each
+play). The ones the code refuses: 0x02 (its routine reads a byte only a limit's own effect step sets), a
+routine another DLL has changed, one that does not load its own files (a limit's own preload does that, a
+spell's cannot), and a game whose limit-effect code is not as this DLL expects. The log:
+    limit effect 02b0: the game's limit effect 3b (004c4010) at a spell's effect step; the record holds effect 00 (base =)
+    effects file line 40: (note) limit effect 02b0: the game's limit effect 02 cannot play now: ...; its spells play effect 00 (base =) while it cannot
+The effect's hits and damage are the spell's as always. Read from the code; not seen in the game with every
+limit effect (the code knows the bytes of 0x3b by name; any other must pass the checks above).
+
+THE FILES OF skin= AND morph= IN AN OPTION FOLDER
+  The files of skin= and morph= are looked for in an active folder of your mod first (effects\NAME.SKN), then in
+  SpellExtConfig\effects. Put it beside the .P it was made with (magic\NAME.P in the same folder): it is taken only when
+  both have the same number of vertices. A change counts from the next start of the game.

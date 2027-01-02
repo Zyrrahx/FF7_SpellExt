@@ -28,6 +28,10 @@ game yet, this page says so.
   file as shipped renames nothing).
 - **Damage above 9,999 on enemies**: `enemy_damage_limit` (up to 9,999,999 HP) and `enemy_mp_damage_limit` (up to
   65,532 MP) in the game file; defaults are the game's 9999 and 999, and hits on the party keep the game's limits.
+- **Up to 128 summons** for each character, tiered spells on a row of their own, and `one_of`: a spell or summon that
+  draws one of several others.
+- **Statuses of your own** (`FF7_SpellExt_Statuses.ini`): a word such as `zombie` that spells, limits, enemy attacks and
+  gear then use like one of the game's.
 
 ### Items, gear and the item list
 - **New items, weapons, armour and accessories** in the fixed ranges inside the game's own numbers (see
@@ -52,6 +56,10 @@ game yet, this page says so.
   with a full item list is no longer lost; a full materia stock and the Wutai theft handle new materia; a mastered new
   materia no longer makes FFNx's Steam-achievement count (a list sized for the game's 91) write outside its list
   (`achievement_materia_view = yes`, the default).
+- **Past the limits by equipment**: `break_limit` on a weapon, an armour, an accessory or a materia lets its wearer pass
+  the highest HP, MP, stats or damage; `hp_percent`, `mp_percent`, `attack_percent` and `magic_attack_percent` on a
+  materia raise those values.
+- **Weapon models of your own**: `model_file = NAME` gives a weapon its own battle model.
 
 ### New characters
 - Up to **32 new party members**, `[12]` to `[43]` in `FF7_SpellExt_Characters.ini`, four of them seated at a time
@@ -85,6 +93,8 @@ game yet, this page says so.
   in the party layout, a party-slot model of the game's (`model_like`) or a full set of files (`model_files`). The AI
   then takes the character's turns, and when knocked out the character changes back to its own model. A form has no
   size, height or stat changes of its own yet.
+- **Limits that follow one another**: `followed_by = 17 1-1, 18 2-1` in a limit's section lets up to four other new
+  characters answer it with a limit of theirs. Not yet seen in the game.
 
 ### Effects and cameras
 - **Effect copies** (`FF7_SpellExt_Effects.ini`, numbered from 0x100): a spell plays its own copy of one of 38 game
@@ -124,6 +134,8 @@ game yet, this page says so.
   and starts the one you pick from the field you stand in, with Again, Next and Previous rows. By default it is a test
   battle: no rewards, a loss returns to the field and the party is put back (the `battle_menu_*` keys change that).
   It starts battles from fields only, not the world map.
+- **More than six enemies**: `more_enemies = on` allows up to 11 in a battle of your own and 44 kinds in a scene (off in
+  the package: it moves tables that some other mods read). **Waves and moves** play one battle in several phases.
 
 ### Fields and the engine
 - **Bodies in the field for new characters**: `field_entities = party` or `seats` (default off), with the character's
@@ -142,7 +154,12 @@ game yet, this page says so.
   `model_skinning = on` (default off; it needs the master and `wide_skeletons`) lets single vertices of a battle
   model's part follow another bone, from a file in `SpellExtConfig\skins`, so a polygon that crosses a joint bends
   with it instead of tearing. It relies on FFNx keeping a part's vertices in memory.
+  `equipment_break_max_hp`, `_mp`, `_stats` and `_damage` say how far gear or materia with `break_limit` lets its wearer
+  go: HP up to 99,999, MP up to 9,999, strength and magic up to 999. They only move the stop: gear, materia and sources
+  add what they always did.
 - More than 256 texts in one field; name codes for new characters in dialogue.
+- **A world map of your own** on the game's unused map 1, with its own ship (`FF7_SpellExt_Worlds.ini`, see the WorldMap
+  readme), and a walking figure of its own for a new character (`world_model`). The package holds no map.
 
 ### Saves
 - A companion file per save for everything the game's own save cannot hold (see
@@ -200,9 +217,21 @@ The main switches, in `FF7_SpellExt_Game.ini`:
 | `breaking_limits` | `on`, `off` | `off` | The master switch: nothing of Breaking Limits is done without `on` |
 | `wide_skeletons` | `on`, `off`, `all` | `on` once `breaking_limits = on`; ignored without it | Battle models of more than 48 bones |
 | `model_skinning` | `on`, `off` | `off` | Vertices that follow another bone (needs `breaking_limits` and `wide_skeletons`) |
+| `equipment_break_max_hp` | `off`, 10000-99999 | `off` (9999) | Highest maximum HP with `break_limit` gear (needs `breaking_limits`) |
+| `equipment_break_max_mp` | `off`, 1000-9999 | `off` (999) | Highest maximum MP with such gear |
+| `equipment_break_max_stats` | `off`, 256-999 | `off` (255) | Highest strength, magic, attack and magic attack with such gear |
+| `equipment_break_max_damage` | `off`, 10000-9999999 | `off` (9999) | The most one hit does with such gear |
 | `enemies` | `on`, `off` | `off` | Enemies and scenes of your own |
 | `atb_follows_dexterity` | `yes`, `no` | `no` | Dexterity changes in battle change the time gauge's speed |
 | `achievement_materia_view` | `yes`, `no` | `yes` | Keeps FFNx's mastered-materia count from writing outside its list (keep it on) |
+
+What SpellExt adds to the screen has a file of its own, `FF7_SpellExt_UI.ini`. It is optional: without it all of it is
+off.
+
+| Key or section | Values | Default | What it does |
+|---|---|---|---|
+| `enemy_hp_bars` | `on`, `off` | `off` | A small bar over each living enemy shows how much of its HP is left. In 7th Heaven the mod's option "Enemy HP bars" decides instead |
+| `[battle_image NAME]` | a section, up to 4 | none | An animated picture of yours crosses the battle screen again and again |
 
 **Testing aids** change what a save holds (at each load, or in the next battles and chests): use them on a spare
 save only and take them out when done. They include `give_on_load` in the item, gear and materia files,

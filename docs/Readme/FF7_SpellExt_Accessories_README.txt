@@ -92,6 +92,15 @@ status_defense  Statuses it protects against, by name, e.g.
                 Names as in the spell file: death sleep poison sadness fury
                 confusion silence slow stop frog small slow_numb petrify
                 berserk paralysis darkness death_sentence ...  or none.
+                Statuses of your own from FF7_SpellExt_Statuses.ini can stand
+                there too:  status_defense = poison zombie
+                See "On gear and materia" in FF7_SpellExt_Statuses_README.txt.
+                base does not copy a status of your own.
+                The line REPLACES all the piece (or its base) protects
+                against: write every status it shall keep. The Ribbon with
+                zombie as well (one line, in section [306]; for New Threat's Ribbon see
+                "On gear and materia" in FF7_SpellExt_Statuses_README.txt):
+status_defense = sleep poison sadness fury confusion silence frog small slow_numb petrify death_sentence berserk paralysis darkness zombie
 element         Elements it acts on: fire ice lightning earth poison gravity
                 water wind holy restorative cut hit punch shoot shout hidden.
 element_effect  What it does with them: absorb, nullify, halve or none.
@@ -136,6 +145,98 @@ icon            file:NAME.png or file:NAME.tex: the accessory shows the picture
                 why. The Equip menu draws no item icons. Sizes, transparency,
                 the cache, how many, "Re-init .ini files" and the rest:
                 FF7_SpellExt_Items_README.txt, "Icon (a picture of your own)".
+
+
+Break a limit for whoever wears it
+----------------------------------
+break_limit     One or more of hp, mp, stats, damage, attack, magic, separated by
+                commas; or none (the default). Whoever has the accessory equipped may pass
+                these limits, nobody else in the party:
+                    hp      maximum HP above 9999, up to equipment_break_max_hp
+                    mp      maximum MP above 999, up to equipment_break_max_mp
+                    stats   strength, magic, attack and magic attack above
+                            255, up to equipment_break_max_stats
+                    damage  a hit on an enemy above the damage limit, up to
+                            equipment_break_max_damage
+                    attack  the attack half of stats: strength and attack
+                    magic   the other half: magic and magic attack
+                            (both up to equipment_break_max_stats)
+                The four numbers are keys of FF7_SpellExt_Game.ini, with
+                breaking_limits = on; a word whose key is off does nothing.
+                (With party_limits_for = everyone there, all but damage are
+                lifted for the whole party and these words do nothing.)
+- One of the game's own accessories can have it as well:
+      [288]               ; the Power Wrist
+      break_limit = hp, damage
+- It only lifts a ceiling. Nobody gets stronger by the word itself.
+- Take the accessory off and the game's limits are back at once.
+- base does not copy it: an accessory made from one with break_limit has none
+  of its own.
+- A line with a mistake is not read, and the log says so. Read again at
+  "Re-init .ini files" (it shows at the next battle or visit to the menu).
+- With Gameplay Tweaks' "Two Accessories" the second accessory counts too.
+- All about it: FF7_SpellExt_BreakingLimits_README.txt, "Limits for the
+  wearer only". Read from the code; not yet seen in the game.
+
+
+More HP or MP for whoever wears it
+----------------------------------
+hp_percent      A whole number from -90 to 1000, without a % sign, or none
+mp_percent      (the default). Whoever has the accessory equipped has that many
+                percent of the BASE HP (mp_percent: of the BASE MP) more as
+                maximum HP (MP); below 0, less. The base is what the character
+                has without gear and materia.
+    [416]
+    name = Life Ring
+    base = 0
+    description = Maximum HP +50%, maximum MP +20%
+    hp_percent = 50
+    mp_percent = 20
+- One of the game's own can have them as well:
+      [288]               ; the Power Wrist
+      mp_percent = 25
+- All percentages are of the base and simply add up: HP Plus or MP Plus (the
+  game counts at most 100 of each) and every percentage worn. 8000 base HP
+  with HP Plus 50 and hp_percent = 50 is 8000 + 4000 + 4000 = 16000.
+- They do not break the limits of 9999 HP and 999 MP by themselves. That takes
+  break_limit = hp (or mp) on something worn, and equipment_break_max_hp (or
+  equipment_break_max_mp) in FF7_SpellExt_Game.ini.
+- Only a materia can have a list with a number for each level.
+- No screen names them for gear. The new maximum shows beside the character's
+  HP and MP in the menus as soon as the thing is on. The figures that Equip
+  and the shop compare have no HP or MP: say it in the description.
+- base does not copy them: an accessory made from one with hp_percent or
+  mp_percent has none of its own.
+- A line with a mistake is not read, and the log says so. Read again at
+  "Re-init .ini files" (it shows at the next battle or visit to the menu).
+- All about it: FF7_SpellExt_BreakingLimits_README.txt, "More HP or MP
+  for the wearer". Tested outside the game; not yet seen in it.
+
+
+More Attack or Magic attack for whoever wears it
+------------------------------------------------
+attack_percent        A whole number from -90 to 1000, without a % sign, or none
+magic_attack_percent  (the default). Whoever has the accessory equipped has that
+                      many percent more attack (magic attack); below 0, less.
+- It is the Attack or Magic atk the Status page shows, NOT Attack%, the chance
+  to hit. No key here changes Attack%.
+- The sum: the figure as everything else has made it (strength and the weapon,
+  magic and the gear, materia) and that many percent of it; all percentages
+  worn add up first, and the result is cut to a whole number. Attack 143 with
+  30 is 185.
+- It does not break the limit of 255 by itself: that takes break_limit = attack
+  (or magic, or stats) on something worn, and equipment_break_max_stats in
+  FF7_SpellExt_Game.ini. Without it, someone with 255 gains nothing.
+- It counts on the Status page, in battle, and for magic attack in the cures
+  cast from the menu. Damage rises faster than attack: 30 percent more attack
+  is about half as much damage again; 30 percent more magic attack is about a
+  quarter more. Throw does not use attack: no percent of it.
+- The figures that Equip and the shop compare are the pieces' own: a
+  percentage is not in them. Say it in the description.
+- base does not copy it. Only a materia can have a number for each level.
+- A line with a mistake is not read, and the log says so. Read again at
+  "Re-init .ini files" (it shows at the next battle or visit to the menu).
+- Tested outside the game; not yet seen in it.
 
 
 Arrange > Type (where the accessory sorts)

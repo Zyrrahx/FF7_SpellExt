@@ -93,7 +93,8 @@ static LONG st_live;
 struct st_wide { WORD value[2]; BYTE byte[2]; };    /* [0] strength or attack, [1] magic or magic attack; the byte that stood beside it */
 static struct st_wide st_member[256];   /* the primary figures by character ID: right after the main menu swaps two party records, too */
 static struct st_wide st_battle[3];     /* attack and magic attack in battle, by party slot */
-static struct { int slot, uncut[2], materia[2], gear[2]; } st_now;     /* the rebuild going on; slot -1: none */
+static struct { int slot, breaks, uncut[2], materia[2], gear[2]; } st_now;     /* the rebuild going on; slot -1: none; breaks: bit 0 strength and attack, bit 1 magic and magic attack */
+static int lb_most_stat(int slot, int k);   /* (limit breakers) the ceiling of attack (0) or magic attack (1) and the stat it is made of; 0: the game's */
 
 /* What the pieces worn add to stat `type`, not cut to a byte. Each bonus is 0 to 255, as the gear files of SpellExt have it: a kernel
    that keeps a minus as a high byte (-5 as 251) is not told apart from one that adds 251. */
@@ -129,10 +130,14 @@ static void st_rebuild_before(void)
     st_now.slot = -1;
     if (!st_live || slot > 2 || (id = ((const BYTE *)ADDR_PARTY)[slot]) == 0xff)
         return;
-    if (!lb_most((int)slot, 4, st_most)) {      /* (limit breakers) not a wearer: the game's sums; and no wide figure of an earlier rebuild stays beside its byte */
-        st_member[id].value[0] = st_member[id].value[1] = 0;
+    st_now.breaks = 0;
+    for (k = 0; k < 2; k++)         /* (limit breakers) not a wearer: the game's sums; and no wide figure of an earlier rebuild stays beside its byte */
+        if (lb_most_stat((int)slot, k))
+            st_now.breaks |= 1 << k;
+        else
+            st_member[id].value[k] = 0;
+    if (!st_now.breaks)
         return;
-    }
     save = (const BYTE *)ADDR_SAVE_RECORDS + ((const int *)ADDR_SAVE_RECORD_INDEX)[id] * SAVE_RECORD_SIZE;
     add = 15 * ((save[SAVE_RECORD_ACCESSORY] == 0x19) + (second && save[ST_SECOND_ACCESSORY] == 0x19));
     for (k = 0; k < 2; k++) {
@@ -154,8 +159,11 @@ static void st_rebuild_after(void)
         return;
     for (k = 0; k < 2; k++) {
         struct st_wide *w = &st_member[((const BYTE *)ADDR_PARTY)[st_now.slot]];
-        int type = 2 * k, n = st_total(st_now.uncut[k], *(const short *)(PL_PERCENTS + 2 * type), st_now.materia[k], st_most);
+        int type = 2 * k, n;
 
+        if (!(st_now.breaks & 1 << k))
+            continue;
+        n = st_total(st_now.uncut[k], *(const short *)(PL_PERCENTS + 2 * type), st_now.materia[k], st_most);
         w->value[k] = (WORD)n;
         w->byte[k] = record[2 + type] = (BYTE)(n > 255 ? 255 : n);
         *(WORD *)(PL_TOTALS + 2 * type) = w->byte[k];
@@ -172,7 +180,8 @@ static void __cdecl st_derived_hook(void)
     if (st_now.slot < 0)
         return;
     for (k = 0; k < 2; k++)
-        *(WORD *)(record + (k ? 0x0c : 0x08)) = (WORD)st_held(st_now.gear[k] + st_member[((const BYTE *)ADDR_PARTY)[st_now.slot]].value[k], st_most);
+        if (st_now.breaks & 1 << k)
+            *(WORD *)(record + (k ? 0x0c : 0x08)) = (WORD)st_held(st_now.gear[k] + st_member[((const BYTE *)ADDR_PARTY)[st_now.slot]].value[k], st_most);
     st_now.slot = -1;
 }
 
@@ -205,12 +214,11 @@ static void st_battle_begin(const BYTE *record, int slot, BYTE *actor)
 {
     int k;
 
-    if (st_live && !lb_most(slot, 4, st_most)) {        /* (limit breakers) not a wearer: the bytes as the game wrote them */
-        st_battle[slot].value[0] = st_battle[slot].value[1] = 0;
-        return;
-    }
     for (k = 0; st_live && k < 2; k++)
-        st_figure_set(slot, k, *(const WORD *)(record + (k ? 0x0c : 0x08)), actor);
+        if (lb_most_stat(slot, k))
+            st_figure_set(slot, k, *(const WORD *)(record + (k ? 0x0c : 0x08)), actor);
+        else
+            st_battle[slot].value[k] = 0;       /* (limit breakers) not a wearer: the byte as the game wrote it */
 }
 
 static int __cdecl st_weigh_hook(int actor, int value, int field)
@@ -239,14 +247,14 @@ static void __cdecl st_merge_hook(void)
     ((void (__cdecl *)(void))ST_FN_MERGE)();
     if (!count || actor < 0 || actor > 2)
         return;
-    if (!lb_most(actor, 4, st_most)) {          /* (limit breakers) not a wearer: the game's own mean, of the figures as it holds them (255 at most) */
-        st_battle[actor].value[0] = st_battle[actor].value[1] = 0;
-        return;
-    }
     for (k = 0; k < 2; k++) {
         BYTE *a = (BYTE *)ST_ACTORS + actor * ST_ACTOR_SIZE;
         int percent = ((const signed char *)ST_MERGE_PERCENT)[k], w = wide[k] / count, b = bytes[k] / count;
 
+        if (!lb_most_stat(actor, k)) {          /* (limit breakers) not a wearer: the game's own mean, of the figures as it holds them (255 at most) */
+            st_battle[actor].value[k] = 0;
+            continue;
+        }
         w = st_held(w + w * percent / 100, st_most);
         b = b + b * percent / 100;
         if (a[0x0d + k] == (BYTE)(b > 255 ? 255 : b))   /* the game's own mean, of figures it knows cut to 255 */

@@ -34,6 +34,17 @@ reported in `FF7_SpellExt.log` beside `ff7_en.exe`, with the file and line.
 - [ ] **More Enemy Skills than the game's set**. *Played*
 - [ ] **Morph files in effect scripts** (`morph=NAME.MRF`, `shape=`, `tween=smooth`): a model of a native effect takes
       its vertex positions from a set a frame, so it changes shape (a ribbon growing, a beam stretching). *Built*
+- [ ] **Morph files in memory only while needed** (`effect_pose_memory`, 64 MB without a line): read at the cast, the
+      longest unused freed for room, all freed after the battle. *Built*
+- [ ] **Models with a skeleton in effect scripts** (`skin=NAME.SKN`, `clip=`, `keys=`, `speed=`, `play=loop`, `mix=`): a rigged
+      model plays its movements, blended at 30 and 60 pictures a second, each copy in its own pose; made with the Blender
+      add-on `ff7_fx_skin`. *Built, not yet seen in the game*
+- [ ] **`tween=follow` in effect scripts**: a morph file's sets are blended in the pictures between two frames at 30 and
+      60 fps, so a moving body no longer moves in 15 steps a second. *Built*
+- [ ] **More than 16 summons in the Summon list**: up to 128 for each character, scrolling in battle, in the Magic menu
+      and in the Materia menu's Check. Sixteen or fewer look as before. *Built*
+- [ ] **W-Magic and W-Summon with SpellExt's own spells and summons**: both picks, with their MP, uses and Mime. *Built*
+- [ ] **`banner =` on a spell**: the cast banner's words, apart from the name in the menus. *Built*
 - [ ] **`face=yaw` in effect scripts**: a model stays upright and turns about the vertical to face the camera. *Built*
 
 ## 2. Materia
@@ -139,7 +150,7 @@ reported in `FF7_SpellExt.log` beside `ff7_en.exe`, with the file and line.
       `[battle_map]` or `test_battle`, their models served from the enemy folders. *Built*
 - [ ] **Enemy attacks with SpellExt's effects and cameras** (`effect`, `effect_all`, `camera`, `camera_multi` in an
       enemy's `[attack]` or the enemies file's `[attack N]`, in any battle). *Built*
-- [ ] **Fight your own battles from the SpellExt menu** ("Fight: external battles", with `debug = true`): as a test
+- [ ] **Fight your own battles from the SpellExt menu** ("Fight: any battle", with `debug = true`; [MENU] changes between your own battles, the game's, and by enemy): as a test
       battle by default (no rewards, a loss returns to the field, the party put back; `battle_menu_*` keys). *Built*
 - [ ] **Model skinning** (`model_skinning = on`, Breaking Limits): single vertices of a battle model's part follow
       another bone, from a file in `SpellExtConfig/skins/`. *Built*

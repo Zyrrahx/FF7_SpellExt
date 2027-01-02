@@ -196,8 +196,10 @@ uses   = 1, 2, 3, 4, 5        ; uses per battle at each level (the game's rule i
 price  = 1
 ```
 
-`party_vanishes = no` casts it the way magic is cast, with the party left on screen. A character has 16 summon slots
-in all, the game's summons included.
+`party_vanishes = no` casts it the way magic is cast, with the party left on screen.
+
+The Summon list holds up to 128 summons for each character, the game's sixteen included. The game's keep their rows. New
+ones take the rows the character leaves blank among the first sixteen, then the rows below, in file order.
 
 ## Example 8: a camera of your own
 

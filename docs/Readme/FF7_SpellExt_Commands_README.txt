@@ -6,7 +6,7 @@ game loads its kernel data (at start-up) and on "Re-init .ini files", after the 
 are reported in FF7_SpellExt.log with the line number. A new file is only seen after 7th Heaven and the game are
 restarted.
 
-A new command is a row of the battle menu. There are four kinds:
+A new command is a row of the battle menu. There are five kinds:
 
     kind = spell      (the default) OK opens the target cursor and the character casts one spell, as with the
                       Magic command.
@@ -20,6 +20,8 @@ A new command is a row of the battle menu. There are four kinds:
     kind = list       (stage 8) OK opens the command's OWN list of spells, in the battle's Magic list window (the
                       same look, MP costs, help line, cursor and paging), and the character casts the spell chosen,
                       as with the Magic command. The list is the same for every character.
+    kind = mix        OK opens the battle's Item list; two items are picked and make ONE action, decided by the pair
+                      (a recipe of the section): an item's effect or a spell. (read from the code, not yet seen in game)
 
 A section is a free command number. There are 30:
 
@@ -61,7 +63,7 @@ Each section is one number:
     spell       = 3101
 
     [0x27]
-    name        = Mix
+    name        = Potions
     description = Potions only, twice as strong
     kind        = item
     items       = 0x00, 0x01, 0x02
@@ -101,14 +103,21 @@ cannot be a command (0x20-0x25, 0x40 and up).
 Do not give a materia naming 0x26 or more to an older DLL (one before stage 4): it would put the raw number in the
 menu.
 
+A command materia with more levels than commands (one attributes entry and four ap totals: five levels) gives its
+command at every level, and the Ability list of the Materia screen and the shop's Sell list shows the command in white
+at every level (the game alone would show it grey from level 2). A materia made like the game's own (one level more
+than it has commands) looks as it always did. For a list command (kind = list) the same place shows its spells too: see
+"The spells on the Materia screen" below. (Tested outside the game with the game's own code; not yet seen in game.)
+
 
 Keys of every command
 ---------------------
 name            Required. The row's name in the battle menu, the Status screen and the Materia screen. Up to 31
-                characters. A long name is not squeezed to fit its column.
+                characters. A long name is not squeezed to fit its column, except in the Materia screen's Ability list
+                of a materia whose list command has spells to show (there it is drawn narrower, then cut).
 description     The help line. Up to 95 characters. Default: a spell command's extended spell's own description,
                 else none (an empty help line).
-kind            spell (default), physical, item or list.
+kind            spell (default), physical, item, list or mix.
 menu            What OK does. target: the target cursor. target_uncovered: the target cursor as Attack has it.
                 Default: target for a spell command; a physical command's like's own (Attack, Mug and 2x-Cut:
                 target_uncovered; the others: target). Not for an item command (its OK always opens the Item
@@ -136,6 +145,13 @@ support         Optional (stage 6). Which of the support materia of "Support mat
                 on any command).
 w_form          Optional (stage 7). yes: the command is used twice in one turn, with two picks, as W-Magic and
                 W-Item (see "The W- form" below). no (the default): one pick. Any other word: the command is not used.
+master          Optional. yes (the default): Master Command (0x30) gives the command too, if some command materia
+                can give it. no: only its own materia do. Any other word: one log line, and yes stays.
+                See "Master Command" below.
+hp_cost         Optional. N% (1% to 99%, with its %): each use costs the user N per cent of its max HP, rounded
+                down, at least 1, and never leaves it with less than 1 HP (see "An HP cost" below).
+hp_cost_from    Optional, with hp_cost. max (the default): N% of the user's max HP. current: N% of its HP when the
+                action starts.
 
 
 A spell command (kind = spell)
@@ -278,6 +294,67 @@ How it plays (read from the code; not yet seen in game):
 - A Re-init that changes the items line takes effect at the next opening of the list.
 
 
+A mix command (kind = mix) (read from the code, not yet seen in game)
+----------------------------------------------------------------------
+Two items make one action, as FFX's Mix: OK opens the battle's Item list; OK on a first item keeps the list open
+(no target step); OK on a second item opens the target cursor of the RESULT; confirm, and the result happens, with
+its name in the banner. The pair decides the result:
+
+    [0x2e]
+    name        = Mix
+    kind        = mix
+    group       = elementals: 0x1e-0x25
+    mix         = 0x00 + 0x00 -> item 0x02        ; Potion + Potion: X-Potion
+    mix         = 0x14 + elementals -> spell 0x1d ; Grenade + any elemental: Fire3
+    mix_other   = item 0x00                       ; any other pair: Potion
+
+mix             A recipe: SIDE + SIDE -> RESULT. Several lines. Either order matches (A + B is also B + A). The
+                first matching line in the file wins, so put single pairs first, groups after, any last.
+                SIDE is an item number (items 0-127, 448-511, 1024-9999, decimal or 0x hex), a group name of the
+                section, or any (any item the picks allow). A range goes in a group (0x00-0x02 is not a side).
+                RESULT is item N or spell N (the word is needed: 0x1d is Fire3 as a spell and Loco weed as an item;
+                the word says which).
+                item N: an item usable in battle (a game item, one of the items file, a wide item); its effect,
+                gesture, target rule, element, status, camera and name are the item's, as with Item; potency
+                applies. It is never taken from the bag and need not be in it: a result-only item of the items
+                file is the way to give a recipe its own strength, element or status. Refused (that line is turned
+                off, one log line, after the items file is read): a number nothing defines, gear, a limit item, a
+                teaching item, an item the game does not let the battle's Item list use (a Tent, a Source).
+                spell N: kernel magic 0x00-0x35 or a spell of the spell file (3000 and up, not a summon); cast as
+                the Magic command casts it (the cast gesture or the spell's own script, its effect and camera),
+                with NO MP. Its target rule is the spell's, as a Magic row without All: flags with toggle aim at
+                ONE target; multiple without toggle hits all.
+                Two lines with the same two single items (either order) are one too many: the later is left out.
+mix_other       Required. The RESULT of every pair no mix line names. Without it (or with a bad one) the command is
+                not used. If its item is refused after the items file is read, it is turned off: a pair no mix line
+                names then buzzes at the second pick (the log says so with ***).
+group           NAME: items and ranges, as the items key. NAME: letters, digits, _, starting with a letter, at most
+                15, not any (case not counted). Used by the mix lines of its own section, before or after it. A
+                group named twice: the later line is left out; a group with no number left is left out with the
+                mix lines naming it.
+items           Optional, as for an item command: what may be picked, at both picks (the rest dim). Default:
+                every item the Item list allows.
+potency, hp_cost, description: as for an item command (potency: item results only). w_form, spell, spell_all,
+spells, target, menu and the physical keys are refused (the command is not used); mix, mix_other and group are
+refused in any other kind of section. Bad lines are left out with one log line; the rest is kept. At most 1,024 mix
+and mix_other lines and 64 groups in the file.
+
+How it plays:
+- Nothing is taken at the first pick. The same item twice needs two: with one left, its row is dim at the second
+  pick. Cancelling at any point before the confirm changes nothing in the bag (cancel the target: back to the
+  second pick, the first item still noted; cancel the list: out, and the next opening starts at the first pick).
+  At the confirm the second item is taken, a moment later (when the action reaches the battle's queue) the first;
+  both are given back if the action never runs (the character is KO'd, the battle is won first), as with Item.
+  If the first item is gone by then (an enemy took it), the action does nothing and the second is given back.
+- Mime repeats the result for free (no items, no MP), as Mime of Item.
+- Silence does not stop an item result. A spell result under Silence (or a frog's, but Toad) does nothing and the
+  two items are given back. Frog dims the row.
+- All, Quadra Magic, MP Turbo, Mega All, Counter, Sneak Attack and Final Attack are refused (one log line); it
+  cannot take the Attack row; party members only; enemies see the command's own number.
+- A Re-init between the two picks starts again at the first pick; one between the confirm and the action makes the
+  action do nothing (both items given back).
+
+
 A list command (kind = list) (stage 8; read from the code, not yet seen in game)
 --------------------------------------------------------------------------------
 OK opens the command's own list of spells in the battle's Magic list window: the same window, names, MP costs, the
@@ -322,6 +399,19 @@ How it plays (read from the code; not yet seen in game):
 - (stage 9a) The Materia screen's Check on a list command's row shows the command's own list, as that character
   would see it in battle (entries not offered are empty places). Check on Magic shows the Magic list, as before.
 - Enemies see the command's own number, not Magic.
+
+The spells on the Materia screen (tested outside the game; not yet seen in game): the Ability list of a materia that
+gives a list command shows the command's name and below it the spells the materia teaches, white when the materia has
+the level, grey when it does not, as for magic materia. Nothing has to be written for it.
+- Shown are the entries without a condition and those with a materia level (ID:N, ID:materia:N), in the order of
+  their levels. Entries that come another way (a character level, enemy, item, event) are not shown there: the
+  materia cannot tell who has them. The Check shows them.
+- The place holds five lines. A longer list moves up and down by itself, as a long magic list does; the command's
+  name stays on the first line (with two or more commands on one materia the names move with the rest).
+- A spell name wider than the place is drawn narrower, down to 60%, then cut with dots.
+- If another mod has changed the game's code there, the list is left as the game makes it; the log says so
+  ("command panel: NOT on").
+
 The DLL needs one entry of the game's battle menu to follow for this, the command list's input (the log says "the
 list kind ... 0091e6bc ... is followed"), and the Magic list's calls to be its own; if another mod changed one, the
 log says "NOT used" with the place, and the command is not given.
@@ -517,6 +607,64 @@ For a spell or physical command the DLL needs the battle menu's target set-up ca
 006d95ba / 006d95fe are followed"); without them the command is not used (one log line).
 
 
+An HP cost (hp_cost; read from the code, not yet seen in game)
+---------------------------------------------------------------
+Any kind of command can cost its user HP, as the game's commands cost MP:
+
+    [0x2d]
+    name        = Darkside
+    description = A powerful strike that costs 10% of max HP
+    kind        = physical
+    like        = attack
+    script      = 0x2a           ; Deathblow's swing
+    power       = 32             ; twice Attack's
+    hp_cost     = 10%            ; 10% of the user's max HP
+
+hp_cost = N% takes N per cent of the user's max HP (hp_cost_from = current: of its HP when the action starts),
+rounded down, at least 1. A user with 2000 max HP pays 200 with 10%; with 15 max HP, 1.
+- Once an action: a command of 2 or 4 turns (turns = 4), several hits, several targets, Quadra Magic: one cost. A
+  W- command (w_form = yes) is two actions: two costs. Counter and Sneak Attack pay it as any use; Final Attack
+  costs nothing (its user is KO'd, at 0 HP). In the Attack row (a type 0x12 materia) each automatic turn of
+  Berserk or Confuse pays it.
+- Taken when the action is carried out, at its first hit (a miss counts as a hit), not when it is chosen: an action
+  that never runs (the character is KO'd first, the battle ends), or that ends without a hit (a frog's step forward
+  and back, not enough MP, no target left) costs nothing.
+- Never below 1 HP: the cost is lowered to leave 1 HP, so the command never KOs its user; with 1 HP it is used and
+  costs nothing. If a hit of the same action hurts the user itself (it is among its own targets), the cost is
+  lowered again so that 1 HP is left.
+- Shown as the game shows a drain or HP Absorb on the attacker: the user plays the game's own result step and the
+  number appears on it, after the hits of that turn, and the HP shown goes down with it. HP Absorb or a drain in the
+  turn the cost is taken is counted together with it: ONE number shows the difference (a heal, when the absorb is
+  larger).
+  The cost does not fill the limit gauge (the game fills it only for damage from an enemy).
+- Party members only (an enemy cannot use a new command). Mime repeats the command without the cost, as it repeats
+  Magic without taking MP.
+- A character the game cannot hurt at that moment (Peerless) pays nothing: the game's own rule for a drain makes
+  the amount 0.
+Refused (one log line; the command is not used): hp_cost not N% from 1% to 99% (a bare number such as
+hp_cost = 10 is refused: write 10%), hp_cost_from other than max or current, hp_cost_from without hp_cost, and an
+hp_cost command when the DLL's hit hook (the call at 005d9e12) is not in (another mod changed it: the cost could not
+be taken, so the command would be free).
+
+
+Master Command
+--------------
+The materia Master Command (0x30; every materia of its type, low digit 8) gives the new commands as well, not only the
+game's seven:
+- every command in use that some command materia (type with low digit 6, "Adds a command") can give, at whatever
+  level. A command that no materia gives, or only one that replaces Attack, is not given;
+- all kinds, also with w_form = yes. A list command (kind = list) offers what its own materia at its highest level
+  would offer; what has to be learned or needs a character level still has to be learned or reached;
+- they stand behind all other commands, in the order of their numbers, as far as there is room (see below). What
+  does not fit is named in the log, once for each of the three places in the party: "Master Command: party slot 0: the
+  command list is full (16), left out: ...". A command whose own materia is worn keeps its place before them;
+- master = no in a command's section leaves it out, for example a test command, and makes room for the others;
+- a support materia linked to Master Command that works on every command (MP Absorb, HP Absorb, Steal as well, Added
+  Cut) works on them too. Counter, Sneak Attack and Final Attack linked to it choose at random among the game's seven
+  and those of the new ones in the menu that a counter can use (a spell or a physical command, not an item, list or
+  mix command).
+
+
 The command list's limit (16 rows)
 ----------------------------------
 A character's command list is built with room for 16 commands, and the game's routine that adds one does not stop
@@ -567,20 +715,20 @@ An item command (stage 5), at each kernel load and Re-init:
     new commands: item set-up (handler 0x02, 008fee50 -> 005c8fdf) is followed for the item commands
     new commands: the Item list's window entries (0091e64c -> 006d982c, 0091e6cc -> 006d98e3) are followed for the item filter
     new commands: the hit's call 005da663 (-> 00433887, the Resist / Death Force / Shield rule) is followed: an item command's item acts there as Item's
-    new command 27 (Mix): kernel record ... written over ff x8 (a kernel load): 03 ff ff ff ff ff ff ff (OK: the Item list; ...); item: Item's handlers, item numbers allowed (the other rows dimmed): 3, potency 200%
+    new command 27 (Potions): kernel record ... written over ff x8 (a kernel load): 03 ff ff ff ff ff ff ff (OK: the Item list; ...); item: Item's handlers, item numbers allowed (the other rows dimmed): 3, potency 200%
   at the first battle, at the first opening of its list, and at each use (the first 32 lines of a reading):
-    new command 27 (Mix): battle start: its handler list is Item's (009ae9c8[27] = c: 02 0d 09); said once a reading
-    new command 27 (Mix): the Item list: 12 row(s) dimmed (not among its 3 items); the others as the game shows them; said once a reading
-    new command 27 (Mix): actor 0's item 0 reserved at the queue (as the game does for Item; given back if the action never runs)
-    new command 27 (Mix): actor 0 uses item 0 (targets 0001): command type 4, Item's handlers (script 20)
-    new command 27 (Mix): potency 200%: actor 0's hit on actor 0: HP 100 -> 200 (limit 9999)
+    new command 27 (Potions): battle start: its handler list is Item's (009ae9c8[27] = c: 02 0d 09); said once a reading
+    new command 27 (Potions): the Item list: 12 row(s) dimmed (not among its 3 items); the others as the game shows them; said once a reading
+    new command 27 (Potions): actor 0's item 0 reserved at the queue (as the game does for Item; given back if the action never runs)
+    new command 27 (Potions): actor 0 uses item 0 (targets 0001): command type 4, Item's handlers (script 20)
+    new command 27 (Potions): potency 200%: actor 0's hit on actor 0: HP 100 -> 200 (limit 9999)
   and when something is not as expected (the command is then not used, or plays differently, as said):
-    new command 27 (Mix): NOT used: handler 0x02's entry 008fee50 holds ..., not this DLL's item set-up (see the patch line above)
-    new command 27 (Mix): NOT used: the Item list's window entries (...) are not this DLL's: a command with an items line would show every item
-    new command 27 (Mix): NOT used: the reservation routine 004330c0 is not the game's, or the queue's call 00432878 is not this DLL's (an item chosen and never used would be lost)
-    new command 27 (Mix): NOT used: the hit's call 005daae5 is not this DLL's (fixed_damage_hook): its potency could not be applied
+    new command 27 (Potions): NOT used: handler 0x02's entry 008fee50 holds ..., not this DLL's item set-up (see the patch line above)
+    new command 27 (Potions): NOT used: the Item list's window entries (...) are not this DLL's: a command with an items line would show every item
+    new command 27 (Potions): NOT used: the reservation routine 004330c0 is not the game's, or the queue's call 00432878 is not this DLL's (an item chosen and never used would be lost)
+    new command 27 (Potions): NOT used: the hit's call 005daae5 is not this DLL's (fixed_damage_hook): its potency could not be applied
     new commands: the hit's call 005da663 is not the game's (see the patch line above): an item command's item acts as W-Item's against a target's Resist, Death Force and Shield
-    new command 27 (Mix): actor 0: item 3 is not one of the command's items: refused (script -1, ...)
+    new command 27 (Potions): actor 0: item 3 is not one of the command's items: refused (script -1, ...)
     commands file line 6: items: a weapon, armour or accessory number (128-447), ...: that word is left out, the rest is kept
 Support materia (stage 6), at the first reading with a command in use:
     support materia: the calls 005cba19 and 005cba33 of 005cba3f are followed for the new commands (Counter, Sneak Attack, Final Attack, All, Quadra Magic, MP Turbo)
@@ -597,7 +745,7 @@ Support materia (stage 6), at the first reading with a command in use:
     new command 1c (Leech): MP Turbo 1: MP cost 10 -> 12
     new commands: party slot 0: battle start: the All uses of entries 0010 taken (their target flags have no toggle, as for a spell)
   and the refusals, once a reading for each command and support:
-    support: Counter linked to new command 27 (Test Mix): refused: an item command cannot be used by Counter, Sneak Attack or Final Attack (no item to pick); said once a reading
+    support: Counter linked to new command 27 (Potions): refused: an item command cannot be used by Counter, Sneak Attack or Final Attack (no item to pick); said once a reading
     support: All linked to new command 1d (Test Strike): refused: All, Quadra Magic and MP Turbo work on spell commands only (the game pairs them with magic); said once a reading
     support: Magic Counter linked to new command 1c (Leech): nothing: Magic Counter takes a magic materia; link Counter to a command materia; said once a reading
     support: Counter linked to new command 1c (Leech): off (support line 12); said once a reading
@@ -665,6 +813,44 @@ A list command (stage 8), at each kernel load and Re-init:
   and when something is not as expected (the command is then not used):
     new command 2a (Test Tech): NOT used: a list command needs the call 006d9b8c (it holds e8 ...) to be this DLL's: its list could not be lent to the Magic list's window and put back safely
     new command 2a (Test Tech): NOT used: a list command needs the command list's input entry 0091e6bc (it holds ...; the game's 006d91fa, starting 55 8b ec 83 ec 20, called by 006db2b8) to be this DLL's
+An HP cost (hp_cost), at each kernel load and Re-init:
+    new command 2d (Darkside): hp_cost 10% of the user's max HP: taken once an action, at its first hit, never below 1 HP (a party member's, not a Mime repeat's); shown on the user as the game shows a drain (pending HP 009a8b3c, taken off at 005d9e9b)
+  at each use (the first 32 lines of a reading):
+    new command 2d (Darkside): actor 0: HP cost 200 (10% of its max HP 2000), taken once at the action's first hit (HP 1500)
+    new command 2d (Darkside): actor 0 pays 200 HP (cost 200; HP 1500, pending 200): shown on it at the end of the hit's pass, as the game shows a drain
+    new command 2d (Darkside): actor 0 pays 49 HP (cost 200, held to leave 1 HP; HP 50, pending 49): ...
+    new command 2d (Darkside): actor 0's HP cost lowered 200 -> 120 (a later hit of the pass hurt it: HP 121; never below 1)
+    new command 2d (Darkside): actor 0's action had no hit: no HP cost taken (the armed 200)
+    new command 2d (Darkside): actor 1: a Mime repeat: no HP cost (as Mime takes no MP)
+  and the refusals:
+    commands file line 119: hp_cost is a per cent of the user's HP, 1% to 99%, written with its % (hp_cost = 10%): the command is not used
+    commands file line 120: hp_cost_from is max (the user's max HP, the default) or current (its HP when the action is set up): the command is not used
+    commands file line 120: hp_cost_from goes with an hp_cost line (hp_cost = 10%): the command is not used
+    new command 2d (Darkside): NOT used: hp_cost needs the hit call 005d9e12 (the game's: e8 to 005da5da) to be this DLL's; it holds ...: the cost could not be taken
+A mix command (kind = mix), at each kernel load and Re-init:
+    new command 27 (Mix): kernel record ... written over ff x8 (a kernel load): 03 ff ff ff ff ff ff ff (OK: the Item list, two items make one result; the target flags are the result's); mix: 7 line(s) and mix_other, with spell results (Magic's handlers for those), every item may be picked: numbers allowed 10000, potency 100%
+    new command 27 (Mix): mix: 8 line(s) in use with mix_other (4 item result(s), 4 spell result(s)); mix_other in use (a kernel load)
+  at the first battle and at each use (the first 32 lines of a reading):
+    new command 27 (Mix): battle start: its handler list is Item's (009ae9c8[27] = c: 02 0d 09), Magic's (00 0c 09) for an action with a spell result (slot_match_hook); said once a reading
+    new command 27 (Mix): party slot 0's first item 0 noted (no target step; nothing taken yet)
+    new command 27 (Mix): party slot 0: item 0 + item 3 -> item 5 (mix line 50), cursor flags 01
+    new command 27 (Mix): party slot 0: item 20 + item 30 -> spell 29 (mix line 52), cursor flags 03 (the spell's toggle: one target)
+    new command 27 (Mix): actor 0's items 0 and 3 reserved at the queue (0 taken from the bag now); the action carries word 5 (given back if it never runs)
+    new command 27 (Mix): actor 0 uses item 5 (items 0 and 3 used; targets 0001): command type 4, Item's handlers (script 20)
+    new command 27 (Mix): actor 0 casts spell 29 (token 10003; targets 0010): command type 2, script 1d, no MP (its two items used)
+    new command 27 (Mix): actor 0: a Mime or AI action of result item 5: used free, no item taken (as Mime of Item)
+  and the refusals:
+    new command 27 (Mix): actor 0 is silenced: the spell result of token 10003 is refused (script -1); its two items are given back when another party member's action is built or the battle ends
+    new command 27 (Mix): actor 0: item 0 is no longer in the bag at the queue: refused; item 3 given back when another party member's action is built or the battle ends
+    new command 27 (Mix): actor 0: word 4660 is not an item result of this command: refused (script -1); what was reserved is given back when another party member's action is built or the battle ends
+    new command 27 (Mix): party slot 0: item 1 + item 9 has no result (no mix line, and mix_other is turned off): refused (the buzzer; the first item stays noted); said once a reading
+    commands file line 52: mix: a group this section does not define (group = NAME: items), or one left out above: that line is left out, the rest is kept
+    commands file line 52: mix: item 300 cannot be used in battle (its record's restriction bit 0x02) (a kernel load): that line is turned off (never matches), the rest is kept
+    commands file line 40: kind = mix needs mix_other = item N or spell N (what any pair with no mix line gives): the command is not used
+    commands file line 47: w_form: a mix command already takes two picks (OK on two items makes one action): w_form is not a mix command's key: the command is not used
+  and when something is not as expected (the command is then not used):
+    new command 27 (Mix): NOT used: the game's code a mix relies on is not as expected (006e5c52 ..., 006d0af9 .., 006d0be1 .., 0043305c .., the Item list's OK at 006d9a3c ...)
+    new command 27 (Mix): NOT used: it has spell results, which need handler 0x0c's entry 008fee78 (holds ...) and the slot-match call 00436266 to be this DLL's
 A chain script refused (the command is not used):
     commands file line 5: script / script_all 0x19 or 0x1a is the middle of 4x-Cut's chain (0x18 0x19 0x1a 0x1b): ...
     commands file line 5: script / script_all 0x18 is 4x-Cut's first part (then 0x19, 0x1a and 0x1b, ...): it needs 4 turns ...
