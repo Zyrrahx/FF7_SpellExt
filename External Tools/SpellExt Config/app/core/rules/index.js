@@ -4,9 +4,13 @@
 //   spell names, effects and spells readers), materia 50, weapons 60, armour/accessories/items 70-72, characters 80,
 //   limits 90.
 import '../validate.js';
+import './statuses.js';
 import './spells.js';
 import './game.js';
 import './shops.js';
+import './ui.js';
+import './worlds.js';
+import './commands.js';
 import './fields.js';
 import './materia.js';
 import './weapons.js';

@@ -243,14 +243,49 @@ export function comment_stop(s, start, end) {
   return stop;
 }
 
+const EN_ARENA_MAX = 256;
+const whole = (v) => (/^(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,9})$/.test(v) ? Number(v) : null);
+
+// (arena list) the effects of a list with commas: null, or what is wrong
+export function arena_list(v) {
+  const list = [];
+  for (const part of v.split(',').map(x => x.trim())) {
+    const n = whole(part);
+    if (!part) return 'an effect is missing before or after a comma';
+    if (part.toLowerCase() === 'none') return 'none stands alone, not in a list';
+    if (n === null || n < 0x100 || n > 0xffff) return 'each effect of a list is a SpellExt effect, 0x100 to 0xffff';
+    if (list.includes(n)) return 'an effect is in the list twice';
+    if (list.length === 8) return 'more than 8 effects in the list';
+    list.push(n);
+  }
+  return null;
+}
+
+// (arena effect) One [arena_effects] line, "battle N = EFFECT" or "location N = EFFECT": [what is wrong or null, its place]
+function en_arena_entry(key, value) {
+  const [, word, number] = /^(\S+)\s*(.*)$/.exec(key) || [null, '', ''];
+  const location = word.toLowerCase() === 'location';
+  if (!location && word.toLowerCase() !== 'battle') return ['a line here is battle N = EFFECT or location N = EFFECT (battle 268 = 0x5c0, location 12 = 0x5c0, battle 300 = none)', ''];
+  const n = whole(number);
+  if (n === null) return [location ? 'location takes a number, 0 to 89 (location 12 = 0x5c0)' : "battle takes the game's battle number, 0 to 1019 (battle 268 = 0x5c0)", ''];
+  if (location && n > 89) return ['a location is a number 0 to 89', ''];
+  if (!location && n >= 1024 && n <= 16383) return ["battles 1024 to 16383 are scene files' own: write arena_effect in that scene file", ''];
+  if (!location && n > 1019) return ["the game's battles are 0 to 1019", ''];
+  const e = whole(value);
+  const fault = value.includes(',') ? arena_list(value)
+    : value.toLowerCase() === 'none' || (e !== null && e >= 0x100 && e <= 0xffff) ? null : 'the effect (after =) is a SpellExt effect, 0x100 to 0xffff, or none';
+  return [fault, (location ? 'l' : 'b') + n];
+}
+
 // The whole file; each problem logged as the DLL says it. Returns the registry (a Map).
 export function en_registry_parse(r, text) {
   const s = text;
   const g = new Map([['enemies_all', true], ['scenes_all', true], ['enemies_load', []], ['scenes_load', []],
     ['maps', []], ['models', ['', '', '', '', '']], ['models_given', 0], ['problems', 0], ['lines', 0], ['attacks', []]]);
   const given = [0, 0, 0, 0, 0];
+  const arenas = new Set();
   const bump = (k) => g.set(k, g.get(k) + 1);
-  let section = 0;      // 0 none, 1 enemies, 2 scenes, 3 battle_map, 4 models, 5 another, 6 attack N, 7 attack N skipped
+  let section = 0;      // 0 none, 1 enemies, 2 scenes, 3 battle_map, 4 models, 5 another, 6 attack N, 7 attack N skipped, 8 arena_effects
   let line = s.startsWith('\xef\xbb\xbf') ? 3 : 0;         // a UTF-8 byte-order mark
   const file_end = s.length;
   let line_number = 0;
@@ -273,7 +308,8 @@ export function en_registry_parse(r, text) {
       while (inner < inner_end && en_space(s[inner])) inner += 1;
       while (inner_end > inner && en_space(s[inner_end - 1])) inner_end -= 1;
       section = close === stop ? 5 : en_word(s, inner, inner_end, 'enemies') ? 1 : en_word(s, inner, inner_end, 'scenes') ? 2
-        : en_word(s, inner, inner_end, 'battle_map') ? 3 : en_word(s, inner, inner_end, 'models') ? 4 : 5;
+        : en_word(s, inner, inner_end, 'battle_map') ? 3 : en_word(s, inner, inner_end, 'models') ? 4
+          : en_word(s, inner, inner_end, 'arena_effects') ? 8 : 5;
       if (section === 5 && close < stop) {
         const [attack, ident] = en_reg_attack_section(s, inner, inner_end);
         const twice = attack > 0 && g.get('attacks').some(a => a.get('id') === ident);
@@ -297,7 +333,7 @@ export function en_registry_parse(r, text) {
       }
       if (section === 5) {
         // (logged, but not counted as a problem line)
-        r.log_with({ kind: 'note' }, n, "enemies: %s line %d: section %s is not one of this DLL's ([enemies] [scenes] [battle_map] [models] [attack N]): skipped", FILE, n,
+        r.log_with({ kind: 'note' }, n, "enemies: %s line %d: section %s is not one of this DLL's ([enemies] [scenes] [battle_map] [arena_effects] [models] [attack N]): skipped", FILE, n,
           en_copy(s, start, stop - start, 64));
       }
       continue;
@@ -356,6 +392,16 @@ export function en_registry_parse(r, text) {
         r.log(n, 'enemies: %s line %d: [attack %04x]: %s: skipped', FILE, n, A.get('id'), fault);
         bump('problems');
       }
+      continue;
+    }
+    if (section === 8) {
+      let [fault, where] = en_arena_entry(s.slice(start, key_end), s.slice(value, stop));
+      if (!fault && arenas.has(where)) fault = where[0] === 'l' ? 'this location is given twice (the first is kept)' : 'this battle is given twice (the first is kept)';
+      if (!fault && arenas.size === EN_ARENA_MAX) fault = 'more than 256 lines in [arena_effects]';
+      if (fault) {
+        r.log(n, 'enemies: %s line %d: [arena_effects]: %s: skipped', FILE, n, fault);
+        bump('problems');
+      } else arenas.add(where);
       continue;
     }
     if (section === 3) {
@@ -481,7 +527,7 @@ export function section_kind(header) {
   let inner_end = close;
   while (inner < inner_end && en_space(s[inner])) inner += 1;
   while (inner_end > inner && en_space(s[inner_end - 1])) inner_end -= 1;
-  for (const word of ['enemies', 'scenes', 'battle_map', 'models']) {
+  for (const word of ['enemies', 'scenes', 'battle_map', 'models', 'arena_effects']) {
     if (en_word(s, inner, inner_end, word)) return word;
   }
   const [attack] = en_reg_attack_section(s, inner, inner_end);

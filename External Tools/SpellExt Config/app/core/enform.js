@@ -75,7 +75,8 @@ export function section_name(header) {
 // The kind of a section by its name: a scene file's 'scene', 'formation' (formation 0-3) or 'other'; an enemy file's
 // 'enemy', 'attack' (attack NAME) or 'other'
 export function section_kind(fkind, name) {
-  if (fkind === SCENE) return name === 'scene' ? 'scene' : FORMATIONS.includes(name) ? 'formation' : 'other';
+  if (fkind === SCENE) return name === 'scene' ? 'scene' : FORMATIONS.includes(name) ? 'formation'
+    : (/^(waves|spots|dash) [0-3]$/.exec(name) || /^(party_spots|move|area|map) ./.exec(name) || [null, 'other'])[1];
   return name === 'enemy' ? 'enemy' : name.slice(0, 7) === 'attack ' ? 'attack' : 'other';
 }
 

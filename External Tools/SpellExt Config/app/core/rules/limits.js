@@ -30,7 +30,10 @@
 import { lines, trim, parse_number, word_is, next_word, parse_yes_no, is_space, hex_digit } from '../grammar.js';
 import { register } from '../validate.js';
 import { pyFind, pyIn, pyInt } from '../py.js';
-import { apply_key_for_limits, REC_ADDITIONAL_EFFECT, STATUS_FLAGS, SPELL_BYTES_MAX } from './spells.js';
+import { apply_key_for_limits, REC_ADDITIONAL_EFFECT, STATUS_FLAGS } from './spells.js';
+import { cs_names_out, followed_by, use_custom } from './added.js';
+
+export const SPELL_BYTES_MAX = 255;       // bytes of one script_bytes line of a spell
 
 export const FILE = 'FF7_SpellExt_Limits.ini';
 
@@ -196,7 +199,7 @@ export function state_bytes(s, most, value, stop) {
       digits += 1;
     }
     if (out.length === most) {
-      return [most === SPELL_BYTES_MAX ? "a spell's script_bytes may be up to 128 bytes"
+      return [most === SPELL_BYTES_MAX ? "a spell's script_bytes may be up to 255 bytes"
         : most === STATE_SCRIPT_MAX ? 'a state\'s attack script may be up to 48 bytes'
         : most === STATE_LEND_MAX ? 'a state\'s script_NN may be up to 32 bytes'
           : 'a state\'s idle script may be up to 16 bytes', null];
@@ -713,6 +716,7 @@ function _defined_ids(shared) {
 const _spell_apply_key = () => apply_key_for_limits;
 
 export function check(r) {
+  use_custom(r.shared);
   const s = r.text;
   const [defined_ids, knows_characters] = _defined_ids(r.shared);
   const items_defined = r.shared.has('items_defined') ? r.shared.get('items_defined') : null;
@@ -909,6 +913,7 @@ export function check(r) {
         [value, stop] = trim(s, equals + 1, stop);
         if (state_section !== null) problem = state_key(state_section, s, key, key_end, value, stop);
         else if (!owner) problem = character_key(r, c, chars, items_defined, s, key, key_end, value, stop);
+        else if (word_is(s, key, key_end, 'followed_by')) problem = followed_by(s.slice(value, stop), owner.id, knows_characters ? id => defined_ids.has(id) : null);
         else problem = limit_key(lim, s, key, key_end, value, stop, apply_key);
       }
     }
@@ -1092,7 +1097,9 @@ export function limit_key(d, s, key, key_end, value, stop, apply_key) {
     }
   } else if (word_is(s, key, key_end, 'status2')) {
     // a second status change of the limit: the names as for `status`; none = no second change
-    const mask = parse_flags(s, value, stop, STATUS_FLAGS, 0xffffffff);
+    const out = cs_names_out(s, value, stop);
+    if (out.fault !== null) return out.fault;
+    const mask = parse_flags(out.text, value, stop, STATUS_FLAGS, 0xffffffff);
     if (mask === null) return STATUS2_FAULT;
     if (mask & 0x80000000) return 'status2 cannot hold imprisoned (the game reads that bit of a status list as something else)';
   } else if (word_is(s, key, key_end, 'status2_mode')) {

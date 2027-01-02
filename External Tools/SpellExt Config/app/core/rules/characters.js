@@ -18,6 +18,7 @@ import { lines, trim, parse_number, word_is, next_word, parse_yes_no } from '../
 import { register } from '../validate.js';
 import { pyFind } from '../py.js';
 import { gear_wide_kind } from './gearcommon.js';
+import { seat, seat_when, stance_scripts, world_model } from './added.js';
 
 export const FILE = 'FF7_SpellExt_Characters.ini';
 export const NEW_CHARACTER_FIRST_ID = 12;
@@ -39,7 +40,7 @@ export const AI_NAMES = Object.freeze(['cloud', 'barret', 'tifa', 'aeris', 'red'
 export const UNKNOWN = 'unknown key';     // unknown_character_key (17259): compared by pointer in the C
 // `portrait = game:NAME`: the game's own portraits, by the names battle_like takes (MODELS: the character IDs are the
 // portrait numbers), by the menu archive's file names (the exe's table of twelve at 00919c18, which the DLL reads
-// there and never types; checked by tools/work/game_portrait/check_portrait_tables.py), or by number 0-11
+// there and never types; checked by check_portrait_tables.py), or by number 0-11
 export const PORTRAIT_FILES = Object.freeze(['cloud', 'barre', 'tifa', 'earith', 'red', 'yufi', 'ketc', 'bins', 'cido', 'pcloud',
                                              'pcefi', 'choco']);
 export const GAME_PORTRAITS = 12;
@@ -544,6 +545,7 @@ function _copy(c) {
   const d = Object.assign({}, c);
   d.own_curve_set = c.own_curve_set.slice();
   d.curve_set = c.curve_set.slice();
+  if (c.stances) d.stances = new Set(c.stances);
   return d;
 }
 
@@ -591,6 +593,10 @@ export function check(r) {
           if (!ok || p !== stop || v > 3) problem = 'party_slot must be 1, 2 or 3 (or 0 for none)';
         } else if (word_is(s, key, key_end, 'keep_seat')) {
           if (parse_yes_no(s, value, stop) === null) problem = 'expected yes or no';
+        } else if (word_is(s, key, key_end, 'seat')) {
+          problem = seat(s.slice(value, stop));
+        } else if (word_is(s, key, key_end, 'seat_when')) {
+          problem = seat_when(s.slice(value, stop), forget_flag_parse);
         } else if (word_is(s, key, key_end, 'forget_flag')) {
           problem = forget_flag_parse(s, value, stop);     // (copy_of sets it back to none: nothing kept here)
         } else if (word_is(s, key, key_end, 'copy_of')) {
@@ -646,6 +652,13 @@ export function check(r) {
                 }
               }
             }
+          } else if (word_is(s, key, key_end, 'stance_scripts')) {
+            current.stances = current.stances || new Set();
+            problem = stance_scripts(current.stances, s.slice(value, stop));
+          } else if (word_is(s, key, key_end, 'world_model') || word_is(s, key, key_end, 'world_model_when')) {
+            problem = world_model(s.slice(value, stop), word_is(s, key, key_end, 'world_model_when'), forget_flag_parse);
+          } else if (word_is(s, key, key_end, 'world_model_lead')) {
+            problem = forget_flag_parse(s, value, stop);
           } else if (word_is(s, key, key_end, 'field_model_when')) {
             problem = outfit_when_parse(OUTFIT_FIELD, s, value, stop);
           } else if (word_is(s, key, key_end, 'ai_like') || word_is(s, key, key_end, 'ai')) {

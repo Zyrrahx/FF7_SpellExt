@@ -16,6 +16,7 @@ import { lines, trim, parse_number, word_is, next_word, parse_yes_no, hex_digit 
 import { register } from '../validate.js';
 import { pyFind } from '../py.js';
 import * as gc from './gearcommon.js';
+import { gear_key, use_custom } from './added.js';
 
 export const FILE = 'FF7_SpellExt_Weapons.ini';
 export const WEAPON_RECORD_SIZE = 0x2c;
@@ -56,6 +57,8 @@ export function apply_weapon_key(d, s, key, key_end, value, end, shared) {
   let p = value;
   let ok;
   let n;
+  const added = gear_key(0, d, s.slice(key, key_end), s.slice(value, end), gc.is_kernel_gear_item(0, d.id), shared);
+  if (added !== undefined) return added;
   if (gc.is_kernel_gear_item(0, d.id)) {
     // (kernel overrides) a section of one of the game's own weapons: two keys of a new weapon do not apply
     if (word_is(s, key, key_end, 'base')) return "base is not used in a section of one of the game's own weapons ([128] to [255]): the section changes that weapon itself, and every key it does not give keeps the kernel's value. The line is not read";
@@ -201,6 +204,8 @@ export function section_kind(header) {
 }
 
 export function check(r) {
+  use_custom(r.shared);
+  r.shared.delete('stances');
   const s = r.text;
   const used = { fixed: new Set(), fixed_loaded: new Set(), wide: new Set(), kernel: new Set() };
   let d = null;

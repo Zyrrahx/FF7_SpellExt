@@ -28,12 +28,15 @@ export const PREFIX_FILES = new Map([
   ['item', 'FF7_SpellExt_Items.ini'],
   ['character', 'FF7_SpellExt_Characters.ini'],
   ['limits', 'FF7_SpellExt_Limits.ini'],
+  ['statuses', 'FF7_SpellExt_Statuses.ini'],
+  ['commands', 'FF7_SpellExt_Commands.ini'],
+  ['UI', 'FF7_SpellExt_UI.ini'],
 ]);
 
 // Python's patterns: \s as Python's whitespace, . as "anything but \n" (the lines hold no \n), \d as [0-9] (no other
 // decimal digit is a Latin-1 char)
 const _LINE = new RegExp('^\\[' + PY_SPACE_CLASS + '*([0-9]+)\\]' + PY_SPACE_CLASS + '([^\\n]*)$');
-const _FILE_LINE = /^(spell names|test spell|[a-z]+) file line ([0-9]+): ([^\n]*)$/;
+const _FILE_LINE = /^(spell names|test spell|UI|[a-z]+) file line ([0-9]+): ([^\n]*)$/;
 const _SUMMARY = /^(spell names|[a-z]+) file: [^\n]*?([0-9]+) line\(s\) with problems/;
 const _START = /^FF7 SpellExt loaded/;
 const _FORMS = /^forms: [0-9]+ section\(s\), [0-9]+ limit\(s\) name one, ([0-9]+) problem\(s\)/;

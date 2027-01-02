@@ -12,6 +12,7 @@ import { lines, trim, parse_number, word_is, next_word, parse_yes_no, hex_digit 
 import { register } from '../validate.js';
 import { pyFind } from '../py.js';
 import * as gc from './gearcommon.js';
+import { gear_key, use_custom } from './added.js';
 
 export const ARMOUR = 0;
 export const ACCESSORY = 1;
@@ -90,6 +91,9 @@ export function apply_gear_key(d, kind, s, key, key_end, value, end, shared) {
   let p = value;
   let ok;
   let n;
+  const added = gear_key(kind === ITEM ? -1 : kind + 1, d, s.slice(key, key_end), s.slice(value, end),
+    kind !== ITEM && gc.is_kernel_gear_item(kind + 1, d.id), shared);
+  if (added !== undefined) return added;
   if (kind !== ITEM && gc.is_kernel_gear_item(kind + 1, d.id)) {
     // (kernel overrides) a section of one of the game's own pieces: two keys of a new one do not apply
     if (word_is(s, key, key_end, 'base')) {

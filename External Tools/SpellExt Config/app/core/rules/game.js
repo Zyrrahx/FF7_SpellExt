@@ -6,6 +6,7 @@
 import { lines, trim, parse_number, word_is, next_word, parse_yes_no, is_space } from '../grammar.js';
 import { register } from '../validate.js';
 import { pyFind } from '../py.js';
+import { game_key } from './added.js';
 
 export const FILE = 'FF7_SpellExt_Game.ini';
 
@@ -415,6 +416,11 @@ export function check(r) {
     } else if (word_is(s, start, key_end, 'achievement_materia_view')) {
       if (parse_yes_no(s, value, stop) === null) r.log(n, 'game file line %d: achievement_materia_view must be yes or no', n);
     } else {
+      const added = game_key(s.slice(start, key_end), s.slice(value, stop));
+      if (added !== undefined) {
+        if (added !== null) r.log(n, 'game file line %d: %s', n, added);
+        continue;
+      }
       let handled = false;
       for (const helper of [box_key_line, fields_key_line, bl_key_line, enemies_key_line, battle_menu_key_line]) {
         const got = helper(s, start, key_end, value, stop);

@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
- "dll_source_sha1": "86c5448642860b83fcf5b00159d58ac884529aba",
- "dll_source_lines": 80258,
+ "dll_source_sha1": "88911e486bc84e39057c183085b9caaa4f4f13a7",
+ "dll_source_lines": 95044,
  "note": "Hand-written from FF7_SpellExt/src/spellext.c and the readmes in SpellExtConfig/Readme; held to the source by `spellext_config.py schema-check`.",
  "files": {
   "FF7_SpellExt_Game.ini": {
@@ -20,7 +20,16 @@
     "shop_item_number_ok",
     "wide_items_key",
     "wide_rows_key",
-    "parse_yes_no"
+    "parse_yes_no",
+    "battle_music_key_line",
+    "warm_key_line",
+    "omc_key_line",
+    "lb_key_line",
+    "st_key_line",
+    "pl_key_line",
+    "flim_key_line",
+    "sfx_pan_key_line",
+    "warp_menu_key_line"
    ],
    "log_prefix": "game file line %d: ",
    "grammar": "flat",
@@ -780,6 +789,260 @@
         "battle_menu_locked must be allow or refuse: allow is used"
        ],
        "source_line": 49601
+      },
+      {
+       "name": "log",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on (the default) | off: FF7_SpellExt.log. off: only mistakes in the config files, things that failed and crashes are written. (FF7_SpellExt_Reloading_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ],
+       "group": "General"
+      },
+      {
+       "name": "effect_warm",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on (the default) | off: the files of the party's custom spells are read from the disk before the spell needs them, so that a cast stops the game less. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ],
+       "group": "General"
+      },
+      {
+       "name": "effect_follow",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on (the default) | off: at 30 and 60 fps, custom effects stand still on the ground while the camera moves. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "values": [
+        [
+         "on"
+        ],
+        [
+         "off"
+        ]
+       ],
+       "group": "General"
+      },
+      {
+       "name": "effect_pose_memory",
+       "type": "int_or_word",
+       "default": "64",
+       "restart": "hot",
+       "help": "The most memory, in MB, for the shapes of moving models in custom effects (.MRF, .SKN): 16 to 512. They are read when the effect plays and freed after the battle. Raise it if the log says that some do not fit. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "min": 16,
+       "max": 512,
+       "words": [],
+       "pattern": "^[0-9]+( *[mM][bB])?$",
+       "group": "General"
+      },
+      {
+       "name": "gameplay_tweaks_compat",
+       "type": "enum",
+       "default": "yes",
+       "restart": "first_reading",
+       "help": "yes (the default) | no: make room for the Gameplay Tweaks mod where both change the same tables. (FF7_SpellExt_GameplayTweaks_README.txt)",
+       "values": [
+        [
+         "yes",
+         "on"
+        ],
+        [
+         "no",
+         "off"
+        ]
+       ],
+       "group": "General"
+      },
+      {
+       "name": "warp_menu",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on (the default) | off: the warp list of the SpellExt menu (a testing aid: it needs debug = true). (FF7_SpellExt_Warp_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ],
+       "group": "Testing aids"
+      },
+      {
+       "name": "sfx_pan_fix",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on (the default) | off: a battle sound far to one side stays on that side instead of jumping to the other. (FF7_SpellExt_SoundPan_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ],
+       "group": "General"
+      },
+      {
+       "name": "field_limits",
+       "type": "enum",
+       "default": "off",
+       "restart": "first_reading",
+       "help": "on | off (the default; needs breaking_limits = on): up to 32 models and 255 entities a field. Read at start-up only. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "battle_menu_music",
+       "type": "int_or_word",
+       "default": "auto",
+       "restart": "hot",
+       "help": "The music of battles started from the battle menu: auto (the default: the battle's own), field (the field's goes on) or a music number 1 to 98. (FF7_SpellExt_BattleMenu_README.txt)",
+       "words": [
+        "auto",
+        "field"
+       ],
+       "min": 1,
+       "max": 98,
+       "group": "Battle menu"
+      },
+      {
+       "name": "battle_menu_vanilla",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on (the default) | off: the battle menu lists the game's own battles as well. (FF7_SpellExt_BattleMenu_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ],
+       "group": "Battle menu"
+      },
+      {
+       "name": "equipment_break_max_hp",
+       "type": "int_or_word",
+       "default": "off",
+       "restart": "first_reading",
+       "help": "off (the default) or 10000 to 99999: highest maximum HP (the game's: 9999), for whoever wears gear or materia with break_limit = hp. Only the stop moves: nobody gets stronger by this alone. Needs breaking_limits = on; restart the game after a change. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "words": [
+        "off",
+        "no"
+       ],
+       "min": 10000,
+       "max": 99999,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "equipment_break_max_mp",
+       "type": "int_or_word",
+       "default": "off",
+       "restart": "first_reading",
+       "help": "off (the default) or 1000 to 9999: highest maximum MP (the game's: 999), for whoever wears gear or materia with break_limit = mp. Only the stop moves: nobody gets stronger by this alone. Needs breaking_limits = on; restart the game after a change. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "words": [
+        "off",
+        "no"
+       ],
+       "min": 1000,
+       "max": 9999,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "equipment_break_max_stats",
+       "type": "int_or_word",
+       "default": "off",
+       "restart": "first_reading",
+       "help": "off (the default) or 256 to 999: highest strength, magic, attack and magic attack (the game's: 255), for whoever wears gear or materia with break_limit = stats. Only the stop moves: nobody gets stronger by this alone. Needs breaking_limits = on; restart the game after a change. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "words": [
+        "off",
+        "no"
+       ],
+       "min": 256,
+       "max": 999,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "equipment_break_max_damage",
+       "type": "int_or_word",
+       "default": "off",
+       "restart": "first_reading",
+       "help": "off (the default) or 10000 to 9999999: the most one hit on an enemy does, for whoever wears gear or materia with break_limit = damage. Only the stop moves: nobody gets stronger by this alone. Needs breaking_limits = on; restart the game after a change. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "words": [
+        "off",
+        "no"
+       ],
+       "min": 10000,
+       "max": 9999999,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "party_hit_limit",
+       "type": "int_or_word",
+       "default": "off",
+       "restart": "first_reading",
+       "help": "off (the default) or 10000 to 99999: the most one hit on a party member does. Needs breaking_limits = on; restart the game after a change. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "words": [
+        "off",
+        "no"
+       ],
+       "min": 10000,
+       "max": 99999,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "party_limits_for",
+       "type": "enum",
+       "default": "equipped",
+       "restart": "first_reading",
+       "help": "equipped (the default): the HP, MP and stat limits move only for who wears a break_limit piece. everyone: for the whole party. (FF7_SpellExt_BreakingLimits_README.txt)",
+       "values": [
+        [
+         "equipped"
+        ],
+        [
+         "everyone"
+        ]
+       ],
+       "group": "Breaking limits"
       }
      ]
     }
@@ -806,7 +1069,10 @@
     "game file line %d: a limit must be a number from 1 to %d",
     "game file line %d: %lu is above the most allowed; using %lu",
     "game file line %d: atb_follows_dexterity must be yes or no",
-    "test_battle = %ld (scene %ld, formation %ld) is a DLL scene's battle (1024 and up): it needs enemies = on in the game file (read at start-up); test_battle is off"
+    "test_battle = %ld (scene %ld, formation %ld) is a DLL scene's battle (1024 and up): it needs enemies = on in the game file (read at start-up); test_battle is off",
+    "game file line %d: effect_follow must be on or off: on is used",
+    "game file line %d: effect_pose_memory is a whole number of megabytes, %d to %d: %d is used",
+    "game file line %d: log must be on or off: on is used"
    ],
    "returned": [
     "box must be off, on or auto",
@@ -828,7 +1094,19 @@
     "battle_menu_lose must be return or game_over: battle_menu_test decides",
     "battle_menu_restore must be party or off: battle_menu_test decides",
     "battle_menu_fast must be on or off: off is used",
-    "battle_menu_locked must be allow or refuse: allow is used"
+    "battle_menu_locked must be allow or refuse: allow is used",
+    "battle_menu_vanilla must be on or off: on is used",
+    "battle_menu_music must be auto, field or a music number 1 to 98: auto is used",
+    "effect_warm must be on or off: on is used",
+    "gameplay_tweaks_compat must be yes or no: yes is used",
+    "party_limits_for must be equipped or everyone: equipped is used",
+    "equipment_break_max_damage must be off or a number from 10000 to 9999999: off is used",
+    "equipment_break_max_stats must be off or a number from 256 to 999: off is used",
+    "equipment_break_max_hp must be off or a number from 10000 to 99999: off is used",
+    "equipment_break_max_mp must be off or a number from 1000 to 9999: off is used",
+    "field_limits must be on or off: off is used",
+    "sfx_pan_fix must be on or off: on is used",
+    "warp_menu must be on or off: on is used"
    ],
    "not_keys": [
     "off",
@@ -881,7 +1159,8 @@
     "sound_take_name",
     "sound_say",
     "effect_copies_check_files",
-    "effect_copy_point"
+    "effect_copy_point",
+    "nfx_loop_key"
    ],
    "log_prefix": "effects file line %d: ",
    "grammar": "sections",
@@ -961,6 +1240,194 @@
         "base is the effect the record holds while a native effect plays: one that loads no files, 0x00-0x04 or 0x19",
         "base is given twice, with two different effects"
        ]
+      },
+      {
+       "name": "limit",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "A game limit's effect, by its number in the game's table, 0x00 to 0x4f. Not together with play =, copy = or file =; base = may stand beside it: what plays when the limit's effect cannot. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Game limit",
+       "min": 0,
+       "max": 79
+      },
+      {
+       "name": "loop",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "FIRST-LAST: these frames of the script are played again and again after the cast (0 to 599). Without it the effect plays once, as a cast. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop"
+      },
+      {
+       "name": "loop_intro",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "FIRST-LAST: frames played once before the loop; it ends on the frame before the loop's first. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop"
+      },
+      {
+       "name": "loop_outro",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "FIRST-LAST: frames played once when the loop is ended; it begins on the frame after the loop's last. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop"
+      },
+      {
+       "name": "loop_ends",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "What ends the loop: battle (always), ko and frog (the caster's), stance (the caster left the idle it was cast in). (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "item": "word",
+       "words": [
+        "battle",
+        "ko",
+        "frog",
+        "stance"
+       ]
+      },
+      {
+       "name": "loop_hide",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "When the loop is not drawn: summon, limit, or none. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "item": "word",
+       "words": [
+        "summon",
+        "limit",
+        "none"
+       ]
+      },
+      {
+       "name": "loop_sound",
+       "type": "enum",
+       "default": "",
+       "restart": "hot",
+       "help": "no: the loop's sounds on its first pass only. yes: on every pass. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "values": [
+        [
+         "no"
+        ],
+        [
+         "yes"
+        ]
+       ]
+      },
+      {
+       "name": "loop_at",
+       "type": "enum",
+       "default": "",
+       "restart": "hot",
+       "help": "Where it stands: held (where the cast's targets were), arena (the world's origin) or actors (the middle of every actor). (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "values": [
+        [
+         "held"
+        ],
+        [
+         "arena"
+        ],
+        [
+         "actors"
+        ]
+       ]
+      },
+      {
+       "name": "loop_outside",
+       "type": "enum",
+       "default": "",
+       "restart": "hot",
+       "help": "hide: not drawn while the camera is outside the wall (needs loop_wall). show: always drawn. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "values": [
+        [
+         "show"
+        ],
+        [
+         "hide"
+        ]
+       ]
+      },
+      {
+       "name": "loop_map",
+       "type": "enum",
+       "default": "",
+       "restart": "hot",
+       "help": "stay: it goes on over a map change. fade: it goes out with the old map. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "values": [
+        [
+         "stay"
+        ],
+        [
+         "fade"
+        ]
+       ]
+      },
+      {
+       "name": "loop_wall",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "R1-R2: the wall's floor distance from the loop's anchor, least to most, in battle units. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop"
+      },
+      {
+       "name": "loop_wall_fade",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "How far before the wall it fades, in battle units; 0 = off. Needs loop_wall. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "min": 0,
+       "max": 32767
+      },
+      {
+       "name": "loop_for",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "The most frames the loop plays; 0 = no limit. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "min": 0,
+       "max": 32767
+      },
+      {
+       "name": "loop_glide",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "Frames it takes to move to a new place, 0 to 600. Not used with loop_at = held. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "min": 0,
+       "max": 600
+      },
+      {
+       "name": "loop_x",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "How far beside its place it stands, in battle units, -32767 to 32767. Not used with loop_at = held. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "min": -32767,
+       "max": 32767
+      },
+      {
+       "name": "loop_z",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "How far beside its place it stands, in battle units, -32767 to 32767. Not used with loop_at = held. (FF7_SpellExt_EffectsPlayer_README.txt)",
+       "group": "Loop",
+       "min": -32767,
+       "max": 32767
       }
      ]
     },
@@ -1027,7 +1494,8 @@
     "effect copy %04lx: effect %02x with %s",
     "sound handles: %d usable numbers in 53848-58089; the longest runs: %s",
     "sound handle %u%s%s: channel %d, file sfx\\%u.ogg",
-    "sound handles: %d, %d usable (the last handle's dword page protection now %02lx); the channel player %08lx is now %s (checked again at each play)"
+    "sound handles: %d, %d usable (the last handle's dword page protection now %02lx); the channel player %08lx is now %s (checked again at each play)",
+    "effects file line %d: (note) limit effect %04lx: the game's limit effect %02x cannot play now: %s; its spells play effect %02x (base =) while it cannot"
    ],
    "returned": [
     "a section is [effect NUMBER], the copy's own number from 0x100 to 0xffff (or [sound NUMBER], a sound handle)",
@@ -1049,7 +1517,6 @@
     "base is given twice, with two different effects",
     "unknown key (a copy has copy = and file = lines; a native effect play = and base =)",
     "a native effect (play =) takes no copy = or file = lines: it is not a copy of the game's",
-    "base = is for a native effect (play =); a copy names its effect with copy =",
     "this copy has no copy = line (which effect it copies)",
     "this copy renames no file: it would be the effect itself (give file = FROM:TO lines)",
     "this file is not one of the files of the effect copied (the log lists them above)",
@@ -1065,9 +1532,30 @@
     "channel is 1 to 4 (default 4): the channel the sound plays on, which stops what played there before",
     "volume is reserved for a later stage (3): ignored; the sound plays at FFNx's volume (the game's SFX slider)",
     "unknown key (a sound section has name = and channel =)",
-    "this sound's name is already the name of the one above: neither is used"
+    "this sound's name is already the name of the one above: neither is used",
+    "this loop key is given twice in the section: the loop is off (the effect plays as a cast only)",
+    "loop is FIRST-LAST, the script's frames played again and again after the cast (0 <= FIRST < LAST <= 599): the loop is off (the effect plays as a cast only)",
+    "loop_intro is FIRST-LAST, the frames played once before the loop (from the length on, LAST the loop's FIRST - 1): the loop is off (the effect plays as a cast only)",
+    "loop_outro is FIRST-LAST, the frames played once when the loop is ended (FIRST the loop's LAST + 1): the loop is off (the effect plays as a cast only)",
+    "loop_ends is words: battle (always), ko, frog (the caster's shown KO or frog), stance (the caster left the idle it was cast in): the loop is off (the effect plays as a cast only)",
+    "loop_hide is words: summon, limit, or none: the loop is off (the effect plays as a cast only)",
+    "loop_hide is words: summon, limit, or none alone: the loop is off (the effect plays as a cast only)",
+    "loop_sound is no (the loop's sounds on its first pass only) or yes (on every pass): the loop is off (the effect plays as a cast only)",
+    "loop_at is held (the cast's targets' centre), arena (the world's origin) or actors (the middle of every actor): the loop is off (the effect plays as a cast only)",
+    "loop_outside is show or hide (not drawn while the camera is outside the wall): the loop is off (the effect plays as a cast only)",
+    "loop_map is stay (over a map change) or fade (out with the old map): the loop is off (the effect plays as a cast only)",
+    "loop_wall is R1-R2, the wall's floor distance from the loop's anchor, least to most (1 <= R1 <= R2 <= 32767): the loop is off (the effect plays as a cast only)",
+    "loop_for is the frames the loop plays at most, 0 (no limit) to 32767: the loop is off (the effect plays as a cast only)",
+    "loop_glide is frames, 0 to 600: the loop is off (the effect plays as a cast only)",
+    "loop_wall_fade is battle units, 0 (off) to 32767: the loop is off (the effect plays as a cast only)",
+    "loop_x and loop_z are battle units, -32767 to 32767: the loop is off (the effect plays as a cast only)"
    ],
-   "not_keys": [],
+   "not_keys": [
+    "held",
+    "no",
+    "show",
+    "stay"
+   ],
    "runtime_only": [
     "effects file line %d: sound %u cannot be used: %s. Pick one of %s",
     "effects file line %d: effect copy %04lx: the file %s is not found %s: the copy is not used (its spells play effect %02x with its own files)",
@@ -1099,7 +1587,10 @@
     "set_bytes",
     "spell_script_value_problem",
     "spell_bytes_problem",
-    "spell_bytes_refused_command"
+    "hbh_key",
+    "spell_bytes_add_line",
+    "spell_bytes_codes",
+    "spell_bytes_refused"
    ],
    "log_prefix": "spell file line %d: ",
    "grammar": "sections",
@@ -1130,6 +1621,15 @@
        "maxlen": 31,
        "default": "Spell ID",
        "group": "Basics"
+      },
+      {
+       "name": "banner",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "other words for the cast banner only, up to 31 characters: a summon listed as \"Storm\" can announce \"Fury of the Sky\". Menus keep `name`. Without it the banner shows `name`. Not a key of a limit. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Basics",
+       "maxlen": 31
       },
       {
        "name": "description",
@@ -1169,6 +1669,32 @@
         "materia must be any, none, or materia IDs from 0 to 254",
         "a materia level must be from 1 to 20",
         "too many materia for one spell"
+       ]
+      },
+      {
+       "name": "master",
+       "type": "bool",
+       "default": "yes",
+       "restart": "hot",
+       "help": "yes (the default) or no. yes: Master Magic (0x49) gives the spell too, Master Summon (0x5a) for a summon, as soon as the materia line names some magic or summon materia that can give it. See \"Master Magic and Master Summon\" below. (FF7_SpellExt_Spells_README.txt)",
+       "true": [
+        "yes"
+       ],
+       "false": [
+        "no"
+       ],
+       "group": "Basics"
+      },
+      {
+       "name": "family",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "a name of 1 to 23 characters, or none. Only needed where the rows of the Magic list should be others than the materia make them. See \"Rows of the Magic list\" below. Not a key of a limit. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Basics",
+       "maxlen": 23,
+       "words": [
+        "none"
        ]
       },
       {
@@ -1441,13 +1967,13 @@
        "name": "script_bytes",
        "type": "raw",
        "restart": "hot",
-       "help": "The CASTER's own script for this spell (a party member), as bytes in hexadecimal, as a limit's `script`: script_bytes = e8 fc ea 06 c9 07 ca 08 ec 09 e5 ee  3 to 128 bytes, or none (the default). It plays in place of the command's own script (Magic 0x1d, Summon 0x1f) for that one cast; the model's own is back for the next. Numbers below 0x2c are the caster's animations. A cast starts with e8, has one ec and ends with ee, once, and uses only e8 ec ea fc ed fa e5 e6 a4 a5 f4 NN f3 c9 ca ee and animations 00-2b; a hold c9 .. ca needs an animation or f4 01 f3 between them and no ec inside; ed needs an fa after it. A refused value (a line in the log) leaves the key as it was. Not used at the cast (the command's own plays, the log says why): an enemy caster, a frog, a model with fewer animations than the script plays, a slot a state lends, a caster other than script_bytes_model. With script as well, script is not used. Up to 64 spells may carry it. Not for limits (a limit has `script`). (FF7_SpellExt_Spells_README.txt)",
+       "help": "The CASTER's own script for this spell, as bytes in hexadecimal, as a limit's `script`: script_bytes = e8 fc ea 06 c9 07 ca 08 ec 09 e5 ee. 3 to 255 bytes, or none (the default). It plays in place of the command's own script (Magic 0x1d, Summon 0x1f) for that one cast. A line may name the models it is for, by their script file's two letters: script_bytes = xy zw: e8 ... Up to 32 lines: a model plays the line that names it, else the line that names none. A cast starts with e8 before its one effect step (ec, or d6 NN) and ends with ee; what moves the caster, the target or the camera needs its undo after it. A refused line is left out, with the reason in the log. (FF7_SpellExt_Spells_README.txt)",
        "default": "none",
        "group": "Record fields",
        "messages": [
-        "script_bytes is a spell file key: a limit has `script`",
-        "script_bytes: %s; the spell is kept without it"
-       ]
+        "script_bytes is a spell file key: a limit has `script`"
+       ],
+       "repeatable": true
       },
       {
        "name": "script_bytes_model",
@@ -1616,7 +2142,7 @@
        "name": "status",
        "type": "list",
        "restart": "hot",
-       "help": "0x14 status flags (list, 4 bytes): which statuses; none = no status effect. Names: death near_death sleep poison sadness fury confusion confu confuse silence haste slow stop frog small slow_numb petrify regen barrier mbarrier reflect dual shield death_sentence manipulate berserk peerless paralysis darkness dual_drain death_force resist lucky_girl imprisoned. The community wiki warns that inflicting dual_drain without dual crashes the game. (FF7_SpellExt_Spells_README.txt)",
+       "help": "0x14 status flags (list, 4 bytes): which statuses; none = no status effect. Names: death near_death sleep poison sadness fury confusion confu confuse silence haste slow stop frog small slow_numb petrify regen barrier mbarrier reflect dual shield death_sentence manipulate berserk peerless paralysis darkness dual_drain death_force resist lucky_girl imprisoned. The community wiki warns that inflicting dual_drain without dual crashes the game. (FF7_SpellExt_Spells_README.txt) A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "source_line": 12869,
        "words": [
         "death",
@@ -1781,6 +2307,87 @@
         "the offset is not inside the 28-byte record",
         "the value must be a number that fits the field"
        ]
+      },
+      {
+       "name": "battle_mp",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "MP given at each landed hit of the spell, on top of what its formula does, 0 to 9999 (0 or left out: none): base = 0x01 ; Cure2 battle_mp = 50 ; and 50 MP The MP goes to the target the hit lands on and shows at the end of the hit as a second number, the way the game shows MP Absorb; it is held to the target's max MP. When the hit hurts (a damage spell, or healing on a target it harms) the MP is taken instead. A hit that only changes statuses gives it, when the status takes (one that does not is a miss). Nothing on a miss or on a target the hit KOs. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Record fields",
+       "min": 0,
+       "max": 9999
+      },
+      {
+       "name": "hits_on_every_target",
+       "type": "bool",
+       "default": "no",
+       "restart": "hot",
+       "help": "yes or no (the default). For a spell or summon of several hits (additional_effect 0, additional_modifier N): each of the N hits strikes EVERY target, not one of them picked at random: additional_effect = 0 additional_modifier = 5 hits_on_every_target = yes Five hits on six enemies are thirty results. At most 64 (thirteen hits at five enemies are too many); a cast past that has its hits at random targets, with a line in the log. - Damage and hit chance are worked out for each hit. (FF7_SpellExt_Spells_README.txt)",
+       "true": [
+        "yes"
+       ],
+       "false": [
+        "no"
+       ],
+       "group": "Several hits"
+      },
+      {
+       "name": "hit_elements",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "The element of each hit of a spell of several hits, in their order, separated by commas. Example: additional_effect = 0, additional_modifier = 2, hits_on_every_target = yes, hit_elements = none, holy, hit_strengths = 70, 230, status_hits = 1. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Several hits",
+       "item": "element"
+      },
+      {
+       "name": "hit_strengths",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "The strength of each hit of a spell of several hits, in their order, separated by commas. Example: additional_effect = 0, additional_modifier = 2, hits_on_every_target = yes, hit_elements = none, holy, hit_strengths = 70, 230, status_hits = 1. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Several hits",
+       "item": "number"
+      },
+      {
+       "name": "status_hits",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "Which hits carry the spell's statuses: their numbers, from 1. Example: additional_effect = 0, additional_modifier = 2, hits_on_every_target = yes, hit_elements = none, holy, hit_strengths = 70, 230, status_hits = 1. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Several hits",
+       "item": "hit number"
+      },
+      {
+       "name": "status_from",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "an attack of the kernel, 0 to 0x7f, whose statuses the spell has in place of its own: status_from = 0x17 ; DeSpell Its list, whether it puts them on or takes them off, its chance, and whether immunity counts are read from the running game at each hit, so a mod with another DeSpell is followed. Also for a spell of one hit. With status_hits only those hits have them. - The game's DeSpell takes off haste, slow, stop, regen, barrier, mbarrier, reflect, shield, death_force and resist. What the target is immune to stays, and Peerless keeps everything out. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Status",
+       "min": 0,
+       "max": 127
+      },
+      {
+       "name": "one_of",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "one of several other spells of this file is cast in its place, drawn by chance at each cast: [3100] ; what the player picks name = Roulette base = 0x1b mp = 20 one_of = 3101 3102:3 ; 3102 three times as materia = 0x31:1 ; often as 3101 [3101] name = Flame base = 0x1b materia = none ; only by the draw [3102] name = Blaze base = 0x1c materia = none 1 to 8 numbers of spells of this file, each as ID or ID:WEIGHT (1 to 100, without one 1; together at most 256). (FF7_SpellExt_Spells_README.txt)",
+       "group": "Basics",
+       "item": "ID or ID:WEIGHT"
+      },
+      {
+       "name": "special_effect",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "for an effect the game does not start from its effect tables but from its special-effect routine, which picks what to play by the caster's command and number: a party member's Magic cast never matches it, so the effect alone (animation = 0xde, Heartless Angel) starts nothing and the battle waits for ever. With special_effect the cast stays a Magic cast (MP, banner, gesture, cameras, damage as usual); only when its effect loads and starts is the routine shown the command and number it expects, and the effect then finishes the action itself. (FF7_SpellExt_Spells_README.txt)",
+       "group": "Record fields",
+       "words": [
+        "none"
+       ]
       }
      ]
     }
@@ -1796,8 +2403,13 @@
     "WARNING: %s %d (line %d) is reflectable and hits %d times: the game does not cope when some hits are reflected and others land (a death may not be shown). Add `special = -reflectable` to it.",
     "spell %d: flags changed from its base: element %04x, target %02x, status %08lx, special %04x (special is stored inverted)",
     "spell file line %d: spell %d has script_bytes and script: script (0x%x) is not used",
-    "spell file line %d: spell %d: script_bytes not used: only %d spells may carry it",
-    "spell file line %d: spell %d: script_bytes_model is not used: the spell has no script_bytes"
+    "spell file line %d: spell %d: script_bytes_model is not used: the spell has no script_bytes",
+    "spell file line %d: spell %d: script_bytes_model %s: the script_bytes of spell file line %d is for %s now; the spell has no line for every model (write %s: on the line)",
+    "spell file line %d: spell %d: script_bytes_model is not used: every script_bytes line names its models (write %s: before the bytes)",
+    "spell file line %d: spell %d: script_bytes: %s is named by spell file line %d already (a model plays the first line naming it): not used for %s here",
+    "spell file line %d: spell %d: script_bytes: the line names no model an earlier line does not: not used",
+    "spell file line %d: spell %d: script_bytes not used: no memory for its %d line(s) (%d spells and %d lines kept so far)",
+    "spell file line %d: spell %d: script_bytes: %02x shows the results itself; the spell's effect shows its hits too: each number may show twice (time the hit with the ec or d6 instead)"
    ],
    "returned": [
     "a section must be an ID in brackets, like [3000]",
@@ -1829,32 +2441,86 @@
     "the game plays the next number when the cast has several targets (008ff1e8): name that one or another",
     "the game plays its own script there for every model (0x2e-0x32, 0x34-0x3b); 0x34 also skips the silence and frog checks",
     "0x33 is the reaction none; 0x3c-0x49 are limits and follow-ups, written by the DLL at a limit's set-up; a model has 74",
-    "a spell's script_bytes may be up to 128 bytes",
     "a cast is at least 3 bytes (e8, ec, ee)",
-    "a cast starts with e8, the preload of the spell's effect files",
-    "b6 NN aa are an enemy's (a 60-list task and the camera's hold, no party script uses them): write NN as a plain animation byte and drop aa",
     "XX reloads the model (a2 / ac)",
-    "XX jumps (to a mark of the script)",
-    "XX never finishes (fe c0 / ff): the battle would wait on it",
     "f1 holds the script on its own byte after the action: the slot is put back under it",
-    "9e waits on the target and the effects: no game cast does, and a 9e end once locked a battle",
-    "XX is not one of the commands the game's own cast scripts use (e8 ec ea fc ed fa e5 e6 a4 a5 f4 f3 c9 ca ee)",
     "the operands of XX run past the end",
     "animation XX is a limit pack's (2c-33): a spell loads no pack",
-    "animation XX is past 2b: only the body animations that have a weapon track in the party layout, 00-2b",
     "ca jumps to just after a c9: there is none before it",
-    "ee before the last byte: a cast ends with ee, once",
-    "the last command is not ee: a cast ends with ee, once",
     "e8 more than once: a cast has one preload",
-    "ec more than once: a cast has one effect step",
-    "no ec: a cast has one effect step",
     "a byte c9 inside a command's operand (f4 c9) comes before the hold's c9: ca would jump there",
     "nothing between c9 and ca waits a frame: while the effect loads the hold would repeat for ever within one frame (the game's own: c9 f4 01 f3 ca, or c9 07 ca)",
-    "ec inside the hold: the effect step could run again",
-    "ed steps the caster forward, one step more each cast: only fa puts it home (an fa after it)",
     "script_bytes is a spell file key: a limit has `script`",
     "script_bytes_model is a spell file key",
-    "script_bytes_model is the caster's script file in the battle archive's naming, its two letters or its name (xy or XYAB), or none"
+    "script_bytes_model is the caster's script file in the battle archive's naming, its two letters or its name (xy or XYAB), or none",
+    "banner is a spell file key: a limit has none",
+    "battle_mp is a spell file key (the items file has its own): a limit has none",
+    "master is a key of the spells file and of the commands file",
+    "master must be yes or no",
+    "family is a spell file key: a limit has none",
+    "family must be a name of 1 to 23 characters, or none",
+    "hits_on_every_target is a key of the spells file and of the limits file",
+    "hits_on_every_target must be yes or no",
+    "one_of is a key of the spells file only",
+    "special_effect is a spell file key: a limit has none",
+    "a spell's script_bytes may be up to 255 bytes",
+    "XX is not a command: the game plays it as animation XX (write a7 XX)",
+    "XX: its frame count (or interval) is 00: the game divides by it",
+    "d0: its NN is 00-07 (5 or 8 frames): above, the frame count is whatever the last move left",
+    "b9: the game's built-in cameras are 00-66",
+    "ad: its first byte is 00-0f (the model's 16 aim bones)",
+    "d7: its second byte is 00-47 (the game's 72 hit marks, 007c3098): above, a pointer past that table is read",
+    "c6: its NN is 01-7f: every fade (e1, e2, the game's own later in the battle) divides by it as a signed byte",
+    "XX before the last byte: a cast ends with ee (or ff), once",
+    "the last command is not ee (or ff): a cast ends with ee, once",
+    "no e8: a cast preloads the spell's effect files (e8) before its effect step",
+    "more than one effect step (ec, d6): a cast has one",
+    "no effect step: a cast has one, ec (or d6 NN, the effect step NN frames later)",
+    "e8 after the effect step: the preload comes before it",
+    "a8 walks the caster home, but not on a cast at itself: an fa after it puts it home",
+    "XX moves the caster: an fa after it puts it home (an a8 walk back goes before that fa)",
+    "c6: the last c6 is c6 0e (the battle's own stored wait): every later fade of the battle, the game's own too, takes the value left",
+    "ab moves the target: an a6 after it puts it home",
+    "XX holds the target at a bone: an ae after it lets it go",
+    "8e stops the battle's sprites being drawn: an 8f after it draws them again",
+    "b6 holds the camera: an aa after it lets it run (else it stays held until the next record's camera)",
+    "e2 fades the caster out: an e1 after it fades it in",
+    "XX hides the caster: an e7 NN (not 00) or e1 after it shows it",
+    "XX fades over the stored wait (it divides by it): a c6 NN (01-7f) before it",
+    "more than three moves or turns start in one frame: the list of 10 is shared by every actor, and a full one is written at -1",
+    "XX inside the hold: the effect step could run again",
+    "b3 skips to the next b2: there is none after it",
+    "b3: a byte b2 inside an operand comes before its b2: the skip would land there",
+    "b3 .. b2 may skip XX (the preload, the effect step, the end, a hold, a way home, an undo or the stored wait)",
+    "b3 .. b2 and a hold c9 .. ca overlap",
+    "hit_strengths, status_hits and status_from are keys of the spells file: a limit has none",
+    "none takes no model code (script_bytes = none drops the spell's lines)",
+    "a model code is a script file's two letters or its name (xy or XYAB), apart by spaces or commas",
+    "a line may name up to 32 models",
+    "a colon needs a model code before it (a line without a colon is for every model)",
+    "90 recolours a model part chosen only for actors 6-9: for a party actor the part is whatever the last command left",
+    "92 stops the battle clock (00bfb2ec): only the battle's set-up and the summon and limit effects clear it",
+    "93 starts a white-out that never ends (60-list task 005bcd42): a white screen for the rest of the battle",
+    "97 runs the enemies' deaths",
+    "98 is a second name banner with an argument: not traced",
+    "9d starts one of a limit's effects beside the spell's",
+    "9e waits on the target and the effects, then marks the caster finished: the record can end before the rest (a 9e end once locked a battle)",
+    "a3 is a sound operation (0xa4): not traced",
+    "b7 starts the caster's own death",
+    "bc changes the battle's resting camera for the rest of the battle",
+    "bf writes the byte 00bfcdf0 + NN for any NN (past its table)",
+    "c1 always jumps back to just after the first c9: the script never ends",
+    "c3 marks the caster finished and starts its disintegration (an enemy's death)",
+    "c7 starts another actor's script",
+    "ce is an enemy's skip to the next cd: for a party actor it does nothing and the cd plays as an animation",
+    "da changes the effect the effect step plays, after e8 preloaded the spell's",
+    "dc writes a word of the caster's state for any NN (its script position, its finished flag)",
+    "e3 moves the caster's home for the rest of the battle",
+    "eb is the Item / Throw step: it frees the effect files e8 preloaded",
+    "f5 is an enemy's: for a party actor it writes before its table",
+    "f6 is a reaction's: the caster's death when it is due",
+    "f8 starts a model effect program from the script file's header: party files have none",
+    "fe never finishes (fe c0 goes back to the idle): the battle would wait on it"
    ],
    "not_keys": [
     "inflict",
@@ -2754,6 +3420,75 @@
         "party_slot must be 1, 2 or 3 (or 0 for none)"
        ],
        "source_line": 17604
+      },
+      {
+       "name": "seat",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "12, 13, 14 or 15: this seat is the character's own, or none (the default). It is put there before anybody else is seated - at the start, at a new game and at every load - and nobody else is ever given that seat, not even while it is empty. [26] seat = 13 For a character that field scripts name: a script can only say \"seat 13\", never \"section 26\", so that character must sit in 13 in every game. keep_seat adds nothing to it. - A save with somebody else in the seat: the owner takes it, and everybody's record, place in the party, PHS lock and shown / hidden state go with the PERSON. Whoever lost the seat and was in the party gets another seat if one can be had; else it leaves the party. Its record is kept and the PHS offers it as one without a seat. (FF7_SpellExt_Characters_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Joining",
+       "min": 12,
+       "max": 15
+      },
+      {
+       "name": "seat_when",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "BANK:BYTE.BIT SEAT, or none (the default). While that save bit is ON the character sits in seat SEAT (13, 14 or 15) of the game's new-character seats: whoever sat there steps aside, keeping its record, and has the seat back when the bit goes off. It is the game's own way with a flashback character (one who borrows a record nobody uses at that time), done per seat: a field script that names the seat's ID gets this character while the bit is on. seat_when = 3:1.5 13 The bit is written as in forget_flag (the bank as a field script names it: 1, 3, 11, 13 or 15, or B, D, F; a byte 0-255; a bit 0-7), and a field script turns it on and off. Looked at wherever the seats are settled: every party rebuild (a menu, the PHS), the end of a load and the reading of a field; never during a battle. (FF7_SpellExt_Characters_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Joining"
+      },
+      {
+       "name": "stance_scripts",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "NAME SS:II [SS:II ...]. For a weapon with `stance = NAME` in the weapon file (see FF7_SpellExt_Weapons_README.txt, \"Stances\"): while the character wears such a weapon, slot SS of its battle model's script table plays entry II of the model's own script file, for the whole battle. SS and II are hex, one or two digits each: stance_scripts = twohand 00:4a 14:4f This gives a character a different idle, attack or other script for a weapon (a rifle stance, say) without the weapon changing the model. A character may have up to 4 lines, one for each stance name; a weapon whose stance the character has no line for plays the character's own scripts. Copied by copy_of. NAME is 1 to 15 letters, digits or _ (any case: the same name as the weapon's). (FF7_SpellExt_Characters_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Looks",
+       "repeatable": true
+      },
+      {
+       "name": "world_model",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "NAME [MOVES], or none (the default): the character's own walking figure on the world map (all its maps: the world, under water, the snow field, a map of a mod). The game has three: Cloud, Tifa and Cid; everybody else walks as one of them. world_model = WUAA WUEA NAME is the skeleton (WUAA for wuaa.hrc), 3 or 4 letters and digits. MOVES is the first of its ten movement files, whose last letter is counted up: WUEA stands for wuea.a, wueb.a ... wuej.a, in the order of the game's own ten (cloud: bid.a ...). Without MOVES the figure is moved by Cloud's movements and must have his 21 bones. The figure is shown while the character's STORY BIT is on (world_model_lead, below) and the character is in the party. Without world_model_lead it is never shown; the log says so once. (FF7_SpellExt_Characters_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Looks"
+      },
+      {
+       "name": "world_model_when",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "BANK:BYTE.BIT NAME [MOVES], or none (the default): another walking figure while that bit of the save is on, as field_model_when is for the fields. Use the same bit, so that the two agree. Needs world_model. Without MOVES it has world_model's. Looked at when the map is entered and when its menu is closed. If a file of it is missing, the figure of world_model stays. world_model_when = 3:62.0 WSAA Copied by copy_of. (FF7_SpellExt_Characters_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Looks"
+      },
+      {
+       "name": "world_model_lead",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "BANK:BYTE.BIT, or none (the default): the save bit that says \"the story has this character lead now\". A field script of your mod turns it on when it makes the character the leader, and off when somebody else leads (BITON, BITOFF). world_model_lead = 3:254.0 BANK is 1, 3, 11, 13 or 15 (or B, D, F), BYTE 0-255, BIT 0-7; not 3:9 to 3:11 and not 11:192 to 11:255. Take a bit that no script uses. - Bit on and the character in the party: the figure of world_model walks, also when Cloud, Tifa or Cid is in the party, and also against another mod's choice (Gameplay Tweaks' Party Leader Override). - Bit off, or the character not in the party: the game chooses as always (Cloud, else Tifa, else Cid, else Cloud), and another mod's choice stands. - The order of the party in the menu decides nothing. (FF7_SpellExt_Characters_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Looks"
       }
      ]
     }
@@ -2813,7 +3548,9 @@
     "forget_flag: the byte must be 0 to 255",
     "forget_flag: the bit must be 0 to 7",
     "forget_flag: bytes 192-255 of bank 11 hold a character's record (the DLL's own place): not a flag",
-    "forget_flag: bytes 9-11 of bank 3 are the field's copy of the party: not a flag"
+    "forget_flag: bytes 9-11 of bank 3 are the field's copy of the party: not a flag",
+    "the name has 11 characters: with Gameplay Tweaks' \"Two Accessories\" the 11th would be its second accessory byte (+0x1b): the name is cut to 10",
+    "seat must be 12, 13, 14 or 15 (the seat's character ID), or none"
    ],
    "not_keys": [
     "cloud",
@@ -2958,7 +3695,8 @@
     "finish_materia",
     "materia_has_level_values",
     "parse_flags",
-    "parse_yes_no"
+    "parse_yes_no",
+    "hpp_value"
    ],
    "log_prefix": "materia file line %d: ",
    "grammar": "sections",
@@ -3114,7 +3852,7 @@
        "default": "none",
        "restart": "hot",
        "group": "Effects when equipped",
-       "help": "Status names (for Added Effect pairing), from the first 24 of the spell file's list (death ... berserk), or none. Default: none.",
+       "help": "Status names (for Added Effect pairing), from the first 24 of the spell file's list (death ... berserk), or none. Default: none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "status must be status names from the first 24 (death to berserk), or none"
        ],
@@ -3207,6 +3945,134 @@
         "the value does not fit in a byte"
        ],
        "source_line": 36400
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the materia in a slot may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Materia_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      }
+     ]
+    },
+    {
+     "kind": "game_materia",
+     "header": "[0]",
+     "id_range": [
+      0,
+      95
+     ],
+     "title": "The game's own materia",
+     "keys": [
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the materia in a slot may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Materia_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack. Or up to 20 of them, one for each level, the first at level 1; below 0, less. (FF7_SpellExt_Materia_README.txt)",
+       "item": "percent",
+       "group": "Breaking limits"
+      },
+      {
+       "name": "status",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "A status of your own from FF7_SpellExt_Statuses.ini, by the word in its [ ], for Added Effect beside this materia. The game's own statuses of the materia stay as they are. (FF7_SpellExt_Materia_README.txt)",
+       "item": "status",
+       "group": "Effects when equipped"
       }
      ]
     },
@@ -3278,7 +4144,8 @@
     "expected key = value",
     "a section must be a materia ID in brackets, like [96], or [test]",
     "new materia IDs must be from 96 to 254",
-    "this materia ID is already used"
+    "this materia ID is already used",
+    "[0] to [95] are the game's own materia: only break_limit, hp_percent, mp_percent, attack_percent, magic_attack_percent and a custom status can be given there. The line is not read"
    ],
    "not_keys": [
     "magic",
@@ -3314,7 +4181,8 @@
     "parse_yes_no",
     "gear_wide_sections",
     "type_sort_key_is",
-    "type_sort_key"
+    "type_sort_key",
+    "hpp_value"
    ],
    "log_prefix": "weapon file line %d: ",
    "grammar": "sections",
@@ -3440,13 +4308,11 @@
       },
       {
        "name": "status",
-       "type": "int",
+       "type": "text",
        "default": "",
        "restart": "hot",
-       "min": 0,
-       "max": 255,
        "group": "Stats",
-       "help": "The weapon's status-attack byte (255 = none).",
+       "help": "The status its hits can bring: ONE of the game's by name or number (255 = none), or none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ]. (FF7_SpellExt_Weapons_README.txt)",
        "messages": [
         "expected a number from 0 to 255"
        ],
@@ -3631,6 +4497,18 @@
        "source_line": 35294
       },
       {
+       "name": "model_file",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "A model file of the weapon's own, in the battle folder of a mod: 1 to 8 letters, digits or _, without an extension; none = no file of its own. Coloured models only. Missing or damaged: the weapon shows its normal model and the log says why. `model` keeps its meaning (body of characters 1 and 7, muzzle flash, fading). Not taken from the base. (FF7_SpellExt_Weapons_README.txt)",
+       "maxlen": 8,
+       "group": "Who and where",
+       "messages": [
+        "model_file is the name of a file in a mod's battle folder: 1 to 8 letters, digits or _, without an extension; or none. The line is not read"
+       ]
+      },
+      {
        "name": "sort_type",
        "type": "enum",
        "values": [
@@ -3735,6 +4613,88 @@
         "expected yes or no"
        ],
        "source_line": 35335
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the weapon equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Weapons_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "stance",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "NAME or none: a weapon of this stance makes a character that has a stance_scripts line for it play other scripts from its own script file while it wears the weapon. 1 to 15 letters, digits or _. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "maxlen": 15,
+       "group": "Who and where"
       }
      ]
     },
@@ -3839,13 +4799,11 @@
       },
       {
        "name": "status",
-       "type": "int",
+       "type": "text",
        "default": "",
        "restart": "hot",
-       "min": 0,
-       "max": 255,
        "group": "Stats",
-       "help": "The weapon's status-attack byte (255 = none).",
+       "help": "The status its hits can bring: ONE of the game's by name or number (255 = none), or none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ]. (FF7_SpellExt_Weapons_README.txt)",
        "messages": [
         "expected a number from 0 to 255"
        ],
@@ -4030,6 +4988,18 @@
        "source_line": 35294
       },
       {
+       "name": "model_file",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "A model file of the weapon's own, in the battle folder of a mod: 1 to 8 letters, digits or _, without an extension; none = no file of its own. Coloured models only. Missing or damaged: the weapon shows its normal model and the log says why. `model` keeps its meaning (body of characters 1 and 7, muzzle flash, fading). Not taken from the base. (FF7_SpellExt_Weapons_README.txt)",
+       "maxlen": 8,
+       "group": "Who and where",
+       "messages": [
+        "model_file is the name of a file in a mod's battle folder: 1 to 8 letters, digits or _, without an extension; or none. The line is not read"
+       ]
+      },
+      {
        "name": "byte_",
        "type": "raw",
        "default": "",
@@ -4058,6 +5028,88 @@
         "the value does not fit"
        ],
        "source_line": 35391
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the weapon equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Weapons_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "stance",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "NAME or none: a weapon of this stance makes a character that has a stance_scripts line for it play other scripts from its own script file while it wears the weapon. 1 to 15 letters, digits or _. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "maxlen": 15,
+       "group": "Who and where"
       }
      ]
     },
@@ -4176,13 +5228,11 @@
       },
       {
        "name": "status",
-       "type": "int",
+       "type": "text",
        "default": "",
        "restart": "hot",
-       "min": 0,
-       "max": 255,
        "group": "Stats",
-       "help": "The weapon's status-attack byte (255 = none).",
+       "help": "The status its hits can bring: ONE of the game's by name or number (255 = none), or none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ]. (FF7_SpellExt_Weapons_README.txt)",
        "messages": [
         "expected a number from 0 to 255"
        ],
@@ -4367,6 +5417,18 @@
        "source_line": 35294
       },
       {
+       "name": "model_file",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "A model file of the weapon's own, in the battle folder of a mod: 1 to 8 letters, digits or _, without an extension; none = no file of its own. Coloured models only. Missing or damaged: the weapon shows its normal model and the log says why. `model` keeps its meaning (body of characters 1 and 7, muzzle flash, fading). Not taken from the base. (FF7_SpellExt_Weapons_README.txt)",
+       "maxlen": 8,
+       "group": "Who and where",
+       "messages": [
+        "model_file is the name of a file in a mod's battle folder: 1 to 8 letters, digits or _, without an extension; or none. The line is not read"
+       ]
+      },
+      {
        "name": "sort_type",
        "type": "enum",
        "values": [
@@ -4471,6 +5533,88 @@
         "expected yes or no"
        ],
        "source_line": 35335
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the weapon equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Weapons_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "stance",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "NAME or none: a weapon of this stance makes a character that has a stance_scripts line for it play other scripts from its own script file while it wears the weapon. 1 to 15 letters, digits or _. (FF7_SpellExt_Weapons_README.txt)",
+       "words": [
+        "none"
+       ],
+       "maxlen": 15,
+       "group": "Who and where"
       }
      ]
     }
@@ -4527,7 +5671,8 @@
     "the icon file's name has a character a file name cannot have here (: * ? \" < > | ~). The line is not read",
     "the icon file's folders must be inside SpellExtConfig\\files\\icons (no empty folder name, no .., no leading /). The line is not read",
     "the icon file must be a .png or a .tex. The line is not read",
-    "the icon file needs a name before .png or .tex. The line is not read"
+    "the icon file needs a name before .png or .tex. The line is not read",
+    "sort_type and sort_after both given: sort_after is used"
    ],
    "not_keys": [
     "sword",
@@ -4596,7 +5741,8 @@
     "gear_wide_sections",
     "new_item_slot",
     "type_sort_key_is",
-    "type_sort_key"
+    "type_sort_key",
+    "hpp_value"
    ],
    "log_prefix": "armour file line %d: ",
    "grammar": "sections",
@@ -4813,7 +5959,7 @@
        "default": "",
        "restart": "hot",
        "group": "Stats",
-       "help": "One status it protects against (as Ribbon-like armour in the game do), by name, or none. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness ...",
+       "help": "One status it protects against (as Ribbon-like armour in the game do), by name, or none. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness ... A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "armour protects against one status: its name, or none"
        ],
@@ -4986,6 +6132,76 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the armour equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Armour_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
       }
      ]
     },
@@ -5180,7 +6396,7 @@
        "default": "",
        "restart": "hot",
        "group": "Stats",
-       "help": "One status it protects against (as Ribbon-like armour in the game do), by name, or none. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness ...",
+       "help": "One status it protects against (as Ribbon-like armour in the game do), by name, or none. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness ... A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "armour protects against one status: its name, or none"
        ],
@@ -5277,6 +6493,76 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the armour equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Armour_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
       }
      ]
     },
@@ -5486,7 +6772,7 @@
        "default": "",
        "restart": "hot",
        "group": "Stats",
-       "help": "One status it protects against (as Ribbon-like armour in the game do), by name, or none. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness ...",
+       "help": "One status it protects against (as Ribbon-like armour in the game do), by name, or none. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness ... A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "armour protects against one status: its name, or none"
        ],
@@ -5659,6 +6945,76 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the armour equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Armour_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Armour_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
       }
      ]
     }
@@ -5722,7 +7078,11 @@
     "the icon file's name has a character a file name cannot have here (: * ? \" < > | ~). The line is not read",
     "the icon file's folders must be inside SpellExtConfig\\files\\icons (no empty folder name, no .., no leading /). The line is not read",
     "the icon file must be a .png or a .tex. The line is not read",
-    "the icon file needs a name before .png or .tex. The line is not read"
+    "the icon file needs a name before .png or .tex. The line is not read",
+    "break_limit is for weapons, armour, accessories and materia; an item is not worn. The line is not read",
+    "hp_percent, mp_percent, attack_percent and magic_attack_percent are for weapons, armour, accessories and materia; an item is not worn. The line is not read",
+    "battle_mp: expected an amount from 0 to 9999",
+    "sort_type and sort_after both given: sort_after is used"
    ],
    "not_keys": [
     "sword",
@@ -5790,7 +7150,8 @@
     "gear_wide_sections",
     "new_item_slot",
     "type_sort_key_is",
-    "type_sort_key"
+    "type_sort_key",
+    "hpp_value"
    ],
    "log_prefix": "accessory file line %d: ",
    "grammar": "sections",
@@ -5906,7 +7267,7 @@
        "default": "",
        "restart": "hot",
        "group": "Effects",
-       "help": "Statuses it protects against, by name, e.g. status_defense = poison sleep silence. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness death_sentence ... or none.",
+       "help": "Statuses it protects against, by name, e.g. status_defense = poison sleep silence. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness death_sentence ... or none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "unknown status name"
        ],
@@ -6117,6 +7478,76 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the accessory equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Accessories_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
       }
      ]
     },
@@ -6210,7 +7641,7 @@
        "default": "",
        "restart": "hot",
        "group": "Effects",
-       "help": "Statuses it protects against, by name, e.g. status_defense = poison sleep silence. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness death_sentence ... or none.",
+       "help": "Statuses it protects against, by name, e.g. status_defense = poison sleep silence. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness death_sentence ... or none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "unknown status name"
        ],
@@ -6345,6 +7776,76 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the accessory equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Accessories_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
       }
      ]
     },
@@ -6453,7 +7954,7 @@
        "default": "",
        "restart": "hot",
        "group": "Effects",
-       "help": "Statuses it protects against, by name, e.g. status_defense = poison sleep silence. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness death_sentence ... or none.",
+       "help": "Statuses it protects against, by name, e.g. status_defense = poison sleep silence. Names as in the spell file: death sleep poison sadness fury confusion silence slow stop frog small slow_numb petrify berserk paralysis darkness death_sentence ... or none. A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "unknown status name"
        ],
@@ -6664,6 +8165,76 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "break_limit",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "One or more of hp, mp, stats, damage, attack, magic, separated by commas; or none (the default). Whoever has the accessory equipped may pass these limits, up to the equipment_break_max_* lines of FF7_SpellExt_Game.ini. It does not make them stronger by itself. (FF7_SpellExt_Accessories_README.txt)",
+       "item": "word",
+       "words": [
+        "hp",
+        "mp",
+        "stats",
+        "damage",
+        "attack",
+        "magic",
+        "none"
+       ],
+       "group": "Breaking limits"
+      },
+      {
+       "name": "hp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum HP; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "mp_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more maximum MP; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more attack; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
+      },
+      {
+       "name": "magic_attack_percent",
+       "type": "int_or_word",
+       "default": "none",
+       "restart": "hot",
+       "help": "A whole number from -90 to 1000, without a % sign, or none (the default): that many percent more magic attack; below 0, less. (FF7_SpellExt_Accessories_README.txt)",
+       "words": [
+        "none"
+       ],
+       "min": -90,
+       "max": 1000,
+       "group": "Breaking limits"
       }
      ]
     }
@@ -6724,7 +8295,11 @@
     "the icon file's name has a character a file name cannot have here (: * ? \" < > | ~). The line is not read",
     "the icon file's folders must be inside SpellExtConfig\\files\\icons (no empty folder name, no .., no leading /). The line is not read",
     "the icon file must be a .png or a .tex. The line is not read",
-    "the icon file needs a name before .png or .tex. The line is not read"
+    "the icon file needs a name before .png or .tex. The line is not read",
+    "break_limit is for weapons, armour, accessories and materia; an item is not worn. The line is not read",
+    "hp_percent, mp_percent, attack_percent and magic_attack_percent are for weapons, armour, accessories and materia; an item is not worn. The line is not read",
+    "battle_mp: expected an amount from 0 to 9999",
+    "sort_type and sort_after both given: sort_after is used"
    ],
    "not_keys": [
     "sword",
@@ -7150,6 +8725,16 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "battle_mp",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "0-9999: MP restored by each hit of the item that lands, on top of what its formula does (one record restores HP or MP, not both): base = 1 (Hi-Potion) with strength = 25 and battle_mp = 75 restores 500 HP and 75 MP. The MP goes to the target the hit landed on and is shown at the end of the hit as a second number, the way the game shows MP Absorb's; it is held to the target's max MP. Nothing on a miss or for a target that is KO'd; if the hit hurt instead of healing (a target that healing harms, or an item that is not restorative), the MP is TAKEN. (FF7_SpellExt_Items_README.txt)",
+       "min": 0,
+       "max": 9999,
+       "group": "In battle"
       }
      ]
     },
@@ -7500,6 +9085,16 @@
         "the value does not fit"
        ],
        "source_line": 35892
+      },
+      {
+       "name": "battle_mp",
+       "type": "int",
+       "default": "0",
+       "restart": "hot",
+       "help": "0-9999: MP restored by each hit of the item that lands, on top of what its formula does (one record restores HP or MP, not both): base = 1 (Hi-Potion) with strength = 25 and battle_mp = 75 restores 500 HP and 75 MP. The MP goes to the target the hit landed on and is shown at the end of the hit as a second number, the way the game shows MP Absorb's; it is held to the target's max MP. Nothing on a miss or for a target that is KO'd; if the hit hurt instead of healing (a target that healing harms, or an item that is not restorative), the MP is TAKEN. (FF7_SpellExt_Items_README.txt)",
+       "min": 0,
+       "max": 9999,
+       "group": "In battle"
       }
      ]
     }
@@ -7557,7 +9152,11 @@
     "the icon file's name has a character a file name cannot have here (: * ? \" < > | ~). The line is not read",
     "the icon file's folders must be inside SpellExtConfig\\files\\icons (no empty folder name, no .., no leading /). The line is not read",
     "the icon file must be a .png or a .tex. The line is not read",
-    "the icon file needs a name before .png or .tex. The line is not read"
+    "the icon file needs a name before .png or .tex. The line is not read",
+    "break_limit is for weapons, armour, accessories and materia; an item is not worn. The line is not read",
+    "hp_percent, mp_percent, attack_percent and magic_attack_percent are for weapons, armour, accessories and materia; an item is not worn. The line is not read",
+    "battle_mp: expected an amount from 0 to 9999",
+    "sort_type and sort_after both given: sort_after is used"
    ],
    "not_keys": [
     "sword",
@@ -8047,7 +9646,7 @@
        ],
        "default": "none",
        "restart": "hot",
-       "help": "A second status change, beside the one status and status_mode give: the status names as for status; none = no second change (the default). Not imprisoned. Both use the limit's status_chance. status2 = regen",
+       "help": "A second status change, beside the one status and status_mode give: the status names as for status; none = no second change (the default). Not imprisoned. Both use the limit's status_chance. status2 = regen A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "status2 is a list of status names, as for status (regen barrier ...), or none",
         "status2 cannot hold imprisoned (the game reads that bit of a status list as something else)"
@@ -8211,6 +9810,17 @@
        "help": "Up to 24 element sets separated by commas, one for each hit: its element in place of the limit's own. The last one is used for any hits beyond the list. hit_elements = fire, ice lightning, none",
        "restart": "hot",
        "source_line": 26880
+      },
+      {
+       "name": "followed_by",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Other new characters who follow this limit with a limit of their own. Up to four pairs: a character's number and one of its limits, separated by commas; or none (the default). [16 1-1] followed_by = 17 1-1, 18 2-1 When character 16 uses this limit from the menu, 17 follows with its limit 1-1 and then 18 with its 2-1, in that order, before the next turn. - Only new characters (12 and up), each once, and never the limit's own character. Only who is in the party follows. Who is KO'd, asleep, petrified or cannot act for another reason is passed over. - A follower need not have learned the limit. (FF7_SpellExt_Limits_README.txt)",
+       "item": "character limit",
+       "words": [
+        "none"
+       ]
       }
      ],
      "also_keys_of": {
@@ -8469,7 +10079,7 @@
        ],
        "default": "none",
        "restart": "hot",
-       "help": "A second status change, beside the one status and status_mode give: the status names as for status; none = no second change (the default). Not imprisoned. Both use the limit's status_chance. status2 = regen",
+       "help": "A second status change, beside the one status and status_mode give: the status names as for status; none = no second change (the default). Not imprisoned. Both use the limit's status_chance. status2 = regen A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "messages": [
         "status2 is a list of status names, as for status (regen barrier ...), or none",
         "status2 cannot hold imprisoned (the game reads that bit of a status list as something else)"
@@ -8633,6 +10243,17 @@
        "help": "Up to 24 element sets separated by commas, one for each hit: its element in place of the limit's own. The last one is used for any hits beyond the list. hit_elements = fire, ice lightning, none",
        "restart": "hot",
        "source_line": 26880
+      },
+      {
+       "name": "followed_by",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Other new characters who follow this limit with a limit of their own. Up to four pairs: a character's number and one of its limits, separated by commas; or none (the default). [16 1-1] followed_by = 17 1-1, 18 2-1 When character 16 uses this limit from the menu, 17 follows with its limit 1-1 and then 18 with its 2-1, in that order, before the next turn. - Only new characters (12 and up), each once, and never the limit's own character. Only who is in the party follows. Who is KO'd, asleep, petrified or cannot act for another reason is passed over. - A follower need not have learned the limit. (FF7_SpellExt_Limits_README.txt)",
+       "item": "character limit",
+       "words": [
+        "none"
+       ]
       }
      ],
      "also_keys_of": {
@@ -9441,7 +11062,17 @@
     "a form's section takes: model_enemy or model_like, model_script, model_files, weapon",
     "the form has neither model_enemy nor model_like (the model whose files it loads): no limit transforms into it",
     "the form has neither model_script (its script file in the party layout) nor model_files (a full set of its own): the model's own script file is not in the party layout, so no limit transforms into it",
-    "a spell's script_bytes may be up to 128 bytes"
+    "a spell's script_bytes may be up to 255 bytes",
+    "banner is a spell file key: a limit has none",
+    "battle_mp is a spell file key (the items file has its own): a limit has none",
+    "master is a key of the spells file and of the commands file",
+    "master must be yes or no",
+    "family is a spell file key: a limit has none",
+    "family must be a name of 1 to 23 characters, or none",
+    "hits_on_every_target is a key of the spells file and of the limits file",
+    "hits_on_every_target must be yes or no",
+    "one_of is a key of the spells file only",
+    "special_effect is a spell file key: a limit has none"
    ],
    "not_keys": [
     "materia",
@@ -9463,7 +11094,9 @@
     "en_reg_attack_section",
     "en_reg_attack_key",
     "enemies_models_entry",
-    "enemies_read_registry"
+    "enemies_read_registry",
+    "en_arena_entry",
+    "en_arena_list"
    ],
    "log_prefix": "enemies: %s line %d: ",
    "grammar": "sections",
@@ -9532,6 +11165,19 @@
       "min": 1024,
       "max": 16383,
       "help": "WHERE : BATTLE = DLL BATTLE: field 123 : 268 = 1200 (in field 123 the game's battle 268 becomes battle 1200: scene 300, formation 0), world : 140 = 1204 (on the world map), any : 16 = 1028 (anywhere; a line for the place wins over an any line). The game's battle 0 to 65535, the DLL battle 1024 to 16383 (scene x 4 + formation). 256 lines at most. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "arena_effects",
+     "header": "[arena_effects]",
+     "id_range": null,
+     "title": "Arena effects",
+     "keys": [],
+     "free_keys": {
+      "form": "battle 268 = effect",
+      "key_type": "text",
+      "value_type": "text",
+      "help": "battle N = EFFECT or location N = EFFECT: a looping SpellExt effect that stands in the arena of the game's own battle N (0 to 1019), or of every game battle on location N (0 to 89). EFFECT is 0x100 to 0xffff, up to 8 with commas, or none. (FF7_SpellExt_Enemies_README.txt)"
      }
     },
     {
@@ -9630,7 +11276,6 @@
     "enemies: %s line %d: [attack N]: N is an attack ID, 0x00-0x7f (the kernel's) or 0x100-0x7fff (a scene's): the section is skipped",
     "enemies: %s line %d: [attack %04lx] is given twice: the first is kept, this one is skipped",
     "enemies: %s line %d: more than %d [attack N] sections: this one is skipped",
-    "enemies: %s line %d: section %s is not one of this DLL's ([enemies] [scenes] [battle_map] [models] [attack N]): skipped",
     "enemies: %s line %d: a line here is KEY = VALUE: skipped",
     "enemies: %s line %d: [%s] has one key, load = all, or names: skipped",
     "enemies: %s line %d: \"%s\" is no folder or scene name (1 to 31 letters, digits, _ or -): skipped",
@@ -9640,7 +11285,9 @@
     "enemies: %s line %d: more than %d map lines: this one is dropped",
     "enemies: %s line %d: model %d is given twice: the first line is kept",
     "enemies: %s line %d: [attack %04x]: %s: the section is skipped",
-    "enemies: no %s: every enemy folder and scene file is registered, no battle of the game is mapped, no pool model is assigned for the run"
+    "enemies: no %s: every enemy folder and scene file is registered, no battle of the game is mapped, no pool model is assigned for the run",
+    "enemies: %s line %d: section %s is not one of this DLL's ([enemies] [scenes] [battle_map] [arena_effects] [models] [attack N]): skipped",
+    "enemies: %s line %d: [arena_effects]: %s: skipped"
    ],
    "returned": [
     "a map line is WHERE : BATTLE = DLL BATTLE (field 123 : 268 = 1200, world : 140 = 1204, any : 16 = 1004)",
@@ -9658,20 +11305,1305 @@
     "script is a model script, 3 to 0x3f (0 and 1 are idle loops, 2 the death)",
     "no key: nothing to do",
     "effect_all needs effect",
-    "camera_multi needs camera (the camera on one target)"
+    "camera_multi needs camera (the camera on one target)",
+    "a line here is battle N = EFFECT or location N = EFFECT (battle 268 = 0x5c0, location 12 = 0x5c0, battle 300 = none)",
+    "location takes a number, 0 to 89 (location 12 = 0x5c0)",
+    "battle takes the game's battle number, 0 to 1019 (battle 268 = 0x5c0)",
+    "a location is a number 0 to 89",
+    "battles 1024 to 16383 are scene files' own: write arena_effect in that scene file",
+    "the game's battles are 0 to 1019",
+    "the effect (after =) is a SpellExt effect, 0x100 to 0xffff, or none",
+    "an effect is missing before or after a comma",
+    "none stands alone, not in a list",
+    "each effect of a list is a SpellExt effect, 0x100 to 0xffff",
+    "an effect is in the list twice",
+    "more than 8 effects in the list"
    ],
    "not_keys": [],
    "runtime_only": [
     "enemies: model %d (%s..) = %s: the path is too long; nothing is served for it",
     "enemies: [models] model %d (files %s..) is served from %s\\%s\\model\\ for the run (outside the battles of DLL scenes)",
-    "enemies: [models] model %d (files %s..) = %s: %s\\%s\\model\\aa (the skeleton) is MISSING: each file the folder lacks comes from wherever the driver finds it (the archive holds a model of these letters)",
-    "enemies: %s: enemies %s, scenes %s, %d battle map line(s), [models] %d of %d pool models for the run, %d [attack N] section(s), %d problem line(s)"
+    "enemies: [models] model %d (files %s..) = %s: %s\\%s\\model\\aa (the skeleton) is MISSING: each file the folder lacks comes from wherever the driver finds it (the archive holds a model of these letters)"
    ],
    "notes": [
     "Lines end at LF, as in the main files; the comment rule and the trimming take any of en_space's characters (space, tab, CR, LF, VT, FF, 0x1c-0x1f) as a space; a UTF-8 byte-order mark at the start is skipped.",
     "A section that is not one of the five is logged (\"is not one of this DLL's\") but not counted as a problem line: the tool shows it as a note.",
     "The scene and enemy files (scenes\\, enemies\\<folder>\\) have their own grammar (en_parse): only ; starts a comment. Their start-up scan is forecast by sxcfg/enemyscan.py, not by this file's reader."
    ]
+  },
+  "FF7_SpellExt_Statuses.ini": {
+   "title": "Statuses",
+   "readers": [
+    "load_statuses_file",
+    "cs_key"
+   ],
+   "log_prefix": "statuses file line %d: ",
+   "grammar": "sections",
+   "reread": "Read at every start, before the spells and the gear, and again by \"Re-init .ini files\".",
+   "readmes": [
+    "FF7_SpellExt_Statuses_README.txt"
+   ],
+   "help": "A status the game does not have. Each section is one, [NAME]: 1 to 23 letters, digits or _, none of the game's own status names. Up to 8. Spells, limits, weapons, armour, accessories, materia and the `immune` line of an enemy can then name it. (FF7_SpellExt_Statuses_README.txt)",
+   "sections": [
+    {
+     "kind": "status",
+     "header": "[my_status]",
+     "title": "Status",
+     "keys": [
+      {
+       "name": "bit",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "Required. Its place, 16 to 31, another one for each status. (FF7_SpellExt_Statuses_README.txt)",
+       "min": 16,
+       "max": 31,
+       "required": true,
+       "group": "Required"
+      },
+      {
+       "name": "name",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "The name the player sees in battle: 1 to 9 letters, digits or signs, no accents. Default: the word in [ ]. (FF7_SpellExt_Statuses_README.txt)",
+       "maxlen": 9,
+       "words": [
+        "none"
+       ],
+       "group": "Looks"
+      },
+      {
+       "name": "tint",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "The body's colour: red green blue, each 00 to ff; or none (the default). (FF7_SpellExt_Statuses_README.txt)",
+       "words": [
+        "none"
+       ],
+       "group": "Looks"
+      },
+      {
+       "name": "tint_strength",
+       "type": "int",
+       "default": "50",
+       "restart": "hot",
+       "help": "1 to 100, percent, default 50. (FF7_SpellExt_Statuses_README.txt)",
+       "min": 1,
+       "max": 100,
+       "group": "Looks"
+      },
+      {
+       "name": "tint_mode",
+       "type": "enum",
+       "default": "steady",
+       "restart": "hot",
+       "help": "steady (the default) or pulse, as the game's colours come and go. With pulse the strength is 50 at least. (FF7_SpellExt_Statuses_README.txt)",
+       "values": [
+        [
+         "steady"
+        ],
+        [
+         "pulse"
+        ]
+       ],
+       "group": "Looks"
+      },
+      {
+       "name": "healing",
+       "type": "enum",
+       "default": "normal",
+       "restart": "hot",
+       "help": "damage: whatever would give the target HP or MP takes as many. normal: the default. (FF7_SpellExt_Statuses_README.txt)",
+       "values": [
+        [
+         "normal"
+        ],
+        [
+         "damage"
+        ]
+       ],
+       "group": "What it does"
+      },
+      {
+       "name": "regen_rate",
+       "type": "int",
+       "default": "100",
+       "restart": "hot",
+       "help": "0 to 1000, percent, default 100: how fast Regen takes HP from somebody with healing = damage, against how fast it gives them. At 100 one whole Regen takes nearly all of the maximum. (FF7_SpellExt_Statuses_README.txt)",
+       "min": 0,
+       "max": 1000,
+       "group": "What it does"
+      },
+      {
+       "name": "revive",
+       "type": "enum",
+       "default": "normal",
+       "restart": "hot",
+       "help": "ko: what would revive, and a full recovery, kills at once. normal: the default. (FF7_SpellExt_Statuses_README.txt)",
+       "values": [
+        [
+         "normal"
+        ],
+        [
+         "ko"
+        ]
+       ],
+       "group": "What it does"
+      },
+      {
+       "name": "drain",
+       "type": "enum",
+       "default": "normal",
+       "restart": "hot",
+       "help": "Not in the Beta 1.2 download: that DLL calls it an unknown key; it comes with the next one. normal (the default) or reverse. reverse: a drain goes the other way. Who has the status GAINS what the drain would take, shown as healing, and whoever drains LOSES what they would gain, and can be KO'd by it. HP and MP drains, by the party and by enemies. In New Threat a drain gives a quarter of its damage, so the one who drains loses a quarter. HP Absorb and MP Absorb on other attacks stay as they are. (FF7_SpellExt_Statuses_README.txt)",
+       "values": [
+        [
+         "normal"
+        ],
+        [
+         "reverse"
+        ]
+       ],
+       "group": "What it does"
+      },
+      {
+       "name": "immune",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "The game's statuses that do not land on somebody who has this one, by name; those already there go when it lands. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "status",
+       "group": "What it does"
+      },
+      {
+       "name": "blocked_by",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "The game's statuses that keep it away, by name. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "status",
+       "group": "Who keeps it away"
+      },
+      {
+       "name": "enemies",
+       "type": "enum",
+       "default": "not_immune_to_death",
+       "restart": "hot",
+       "help": "not_immune_to_death (the default): an enemy that is immune to Death does not get it. all: every enemy can. (FF7_SpellExt_Statuses_README.txt)",
+       "values": [
+        [
+         "not_immune_to_death"
+        ],
+        [
+         "all"
+        ]
+       ],
+       "group": "Who keeps it away"
+      },
+      {
+       "name": "inflicted_by_spells",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Spells, by number (the spell file's, and the game's 0 to 0x7f), whoever casts them, that bring it: NUMBER or NUMBER:CHANCE (1 to 100, without it always), separated by spaces; or none. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "NUMBER or NUMBER:CHANCE",
+       "words": [
+        "none"
+       ],
+       "repeatable": true,
+       "group": "What brings it"
+      },
+      {
+       "name": "inflicted_by_attacks",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Enemies' own attacks, by the id of their [attack] section, that bring it: NUMBER or NUMBER:CHANCE (1 to 100, without it always), separated by spaces; or none. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "NUMBER or NUMBER:CHANCE",
+       "words": [
+        "none"
+       ],
+       "repeatable": true,
+       "group": "What brings it"
+      },
+      {
+       "name": "inflicted_by_items",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Items, by number (15 is the Remedy), that bring it: NUMBER or NUMBER:CHANCE (1 to 100, without it always), separated by spaces; or none. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "NUMBER or NUMBER:CHANCE",
+       "words": [
+        "none"
+       ],
+       "repeatable": true,
+       "group": "What brings it"
+      },
+      {
+       "name": "cured_by_spells",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Spells, by number (the spell file's, and the game's 0 to 0x7f), whoever casts them, that cure it: NUMBER or NUMBER:CHANCE (1 to 100, without it always), separated by spaces; or none. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "NUMBER or NUMBER:CHANCE",
+       "words": [
+        "none"
+       ],
+       "repeatable": true,
+       "group": "What cures it"
+      },
+      {
+       "name": "cured_by_attacks",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Enemies' own attacks, by the id of their [attack] section, that cure it: NUMBER or NUMBER:CHANCE (1 to 100, without it always), separated by spaces; or none. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "NUMBER or NUMBER:CHANCE",
+       "words": [
+        "none"
+       ],
+       "repeatable": true,
+       "group": "What cures it"
+      },
+      {
+       "name": "cured_by_items",
+       "type": "list",
+       "default": "none",
+       "restart": "hot",
+       "help": "Items, by number (15 is the Remedy), that cure it: NUMBER or NUMBER:CHANCE (1 to 100, without it always), separated by spaces; or none. (FF7_SpellExt_Statuses_README.txt)",
+       "item": "NUMBER or NUMBER:CHANCE",
+       "words": [
+        "none"
+       ],
+       "repeatable": true,
+       "group": "What cures it"
+      }
+     ]
+    }
+   ],
+   "messages": [
+    "statuses file line %d: %s: its lines are not used",
+    "statuses file line %d: before the first [name]: not used",
+    "statuses file line %d: %s"
+   ],
+   "returned": [
+    "bit must be a number from 16 to 31",
+    "another section has this bit",
+    "tint must be none or three bytes: red green blue, 00 to ff each, like 90 30 c0",
+    "tint_strength must be a percentage from 1 to 100",
+    "regen_rate must be a percentage from 0 to 1000",
+    "an unknown status name: the line is not used"
+   ],
+   "not_keys": [],
+   "runtime_only": []
+  },
+  "FF7_SpellExt_UI.ini": {
+   "title": "Screen",
+   "readers": [
+    "load_ui_file",
+    "bi_key_line",
+    "ehb_key_line"
+   ],
+   "log_prefix": "UI file line %d: ",
+   "grammar": "sections",
+   "reread": "Read at start-up and by \"Re-init .ini files\".",
+   "readmes": [
+    "FF7_SpellExt_BattleImage_README.txt"
+   ],
+   "help": "What SpellExt adds to the screen: enemy HP bars (enemy_hp_bars = on, at the top of the file) and animated pictures ([battle_image NAME], up to 4).",
+   "sections": [
+    {
+     "kind": "top",
+     "header": null,
+     "title": "Top of the file",
+     "keys": [
+      {
+       "name": "enemy_hp_bars",
+       "type": "enum",
+       "default": "off",
+       "restart": "hot",
+       "help": "on | off (the default): an HP bar over every enemy in battle.",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "battle_image",
+     "header": "[battle_image my_picture]",
+     "title": "Battle picture",
+     "keys": [
+      {
+       "name": "file",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "The PNG's name, without a folder, at most 53 letters. It lies in SpellExtConfig\\files\\images. (FF7_SpellExt_BattleImage_README.txt)",
+       "required": true,
+       "maxlen": 53
+      },
+      {
+       "name": "frames",
+       "type": "int",
+       "default": "1",
+       "restart": "hot",
+       "help": "How many pictures the sheet holds. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 1,
+       "max": 256
+      },
+      {
+       "name": "columns",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "How many of them stand in one row; without the line all of them. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 1,
+       "max": 256
+      },
+      {
+       "name": "frame_ms",
+       "type": "int",
+       "default": "100",
+       "restart": "hot",
+       "help": "How long each one shows, in thousandths of a second. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 10,
+       "max": 10000
+      },
+      {
+       "name": "height",
+       "type": "int",
+       "default": "100",
+       "restart": "hot",
+       "help": "Height on the screen, which is 480 high. The width follows from the picture. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 8,
+       "max": 480
+      },
+      {
+       "name": "y",
+       "type": "int_or_word",
+       "default": "window",
+       "restart": "hot",
+       "help": "window: stands on the command window. A number: the picture's lower edge, counted from the top. (FF7_SpellExt_BattleImage_README.txt)",
+       "words": [
+        "window"
+       ],
+       "min": 8,
+       "max": 480
+      },
+      {
+       "name": "from",
+       "type": "enum",
+       "default": "left",
+       "restart": "hot",
+       "help": "The side it comes from. (FF7_SpellExt_BattleImage_README.txt)",
+       "values": [
+        [
+         "left"
+        ],
+        [
+         "right"
+        ]
+       ]
+      },
+      {
+       "name": "cross",
+       "type": "int",
+       "default": "30",
+       "restart": "hot",
+       "help": "Seconds from one side to the other. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 1,
+       "max": 3600
+      },
+      {
+       "name": "wait",
+       "type": "int",
+       "default": "30",
+       "restart": "hot",
+       "help": "Seconds away until it comes again. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 0,
+       "max": 3600
+      },
+      {
+       "name": "first",
+       "type": "int",
+       "default": "5",
+       "restart": "hot",
+       "help": "Seconds from the battle's start to the first time. (FF7_SpellExt_BattleImage_README.txt)",
+       "min": 0,
+       "max": 3600
+      },
+      {
+       "name": "layer",
+       "type": "enum",
+       "default": "behind",
+       "restart": "hot",
+       "help": "behind: over the fight, under all windows. over: over the windows too. (FF7_SpellExt_BattleImage_README.txt)",
+       "values": [
+        [
+         "behind"
+        ],
+        [
+         "over"
+        ]
+       ]
+      },
+      {
+       "name": "enabled",
+       "type": "enum",
+       "default": "on",
+       "restart": "hot",
+       "help": "on | off. (FF7_SpellExt_BattleImage_README.txt)",
+       "values": [
+        [
+         "on",
+         "yes"
+        ],
+        [
+         "off",
+         "no"
+        ]
+       ]
+      },
+      {
+       "name": "summons",
+       "type": "enum",
+       "default": "hide",
+       "restart": "hot",
+       "help": "hide: it goes away while a summon or another long effect stops the battle, and comes back. stay: it stays and moves on through them. (FF7_SpellExt_BattleImage_README.txt)",
+       "values": [
+        [
+         "hide"
+        ],
+        [
+         "stay"
+        ]
+       ]
+      }
+     ]
+    }
+   ],
+   "messages": [
+    "UI file line %d: unknown section (this file has [battle_image NAME]): its lines are not used",
+    "UI file line %d: %s",
+    "UI file line %d: unknown key"
+   ],
+   "returned": [
+    "battle_image: file is the name of a .png in SpellExtConfig\\files\\images (at most 53 characters): the line is not used",
+    "battle_image: file is a plain file name, without a folder: the line is not used",
+    "enemy_hp_bars must be on or off: off is used"
+   ],
+   "not_keys": [],
+   "runtime_only": []
+  },
+  "FF7_SpellExt_Worlds.ini": {
+   "title": "World maps",
+   "readers": [
+    "world_own_parse",
+    "world_own_key"
+   ],
+   "log_prefix": "world map: ",
+   "grammar": "worlds",
+   "reread": "Read at the start of the game only (darkness_strength each time the map is entered).",
+   "readmes": [
+    "FF7_SpellExt_WorldMap_README.txt"
+   ],
+   "help": "A world map of your own, in the place of the one the game never uses (number 1). Only ; starts a comment in this file. FF7_SpellExt_Worlds_EXAMPLE.ini in the Readme folder explains every key. (FF7_SpellExt_WorldMap_README.txt)",
+   "sections": [
+    {
+     "kind": "world_maps",
+     "header": "[world_maps]",
+     "title": "Which map",
+     "keys": [],
+     "free_keys": {
+      "form": "1 = NAME",
+      "key_type": "int",
+      "min": 1,
+      "max": 1,
+      "value_type": "text",
+      "maxlen": 63,
+      "help": "1 = NAME: the name of the [world_map NAME] section map number 1 has: letters, digits, _ and -. Only number 1, the one world map the game does not use. (FF7_SpellExt_Worlds_EXAMPLE.ini)"
+     }
+    },
+    {
+     "kind": "world_map",
+     "header": "[world_map mymap]",
+     "title": "World map",
+     "keys": [
+      {
+       "name": "enter_from",
+       "type": "list",
+       "default": "",
+       "restart": "restart",
+       "help": "FIELD:K, more with commas: leaving that field for the world map with entry number K leads here. K is 1 to 59, not 30, 31, 36 to 39, 42 or 56. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "item": "FIELD:K",
+       "repeatable": true,
+       "group": "Getting there"
+      },
+      {
+       "name": "surface_k",
+       "type": "int",
+       "default": "",
+       "restart": "restart",
+       "help": "Where the party goes when the map cannot be entered and no place on the surface is known, with the Highwind. As K above. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "min": 1,
+       "max": 59,
+       "group": "Getting there"
+      },
+      {
+       "name": "surface_foot_k",
+       "type": "int",
+       "default": "",
+       "restart": "restart",
+       "help": "The same without the Highwind. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "min": 1,
+       "max": 59,
+       "group": "Getting there"
+      },
+      {
+       "name": "script",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "The map's script, 0x7000 bytes. It must be there. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "required": true,
+       "group": "Files"
+      },
+      {
+       "name": "exits",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "Which field each exit number leads to (as field.tbl, 0x600 bytes). (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "group": "Files"
+      },
+      {
+       "name": "names",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "Region names and texts (as mes, at most 4096 bytes, at least 32 texts). (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "group": "Files"
+      },
+      {
+       "name": "encounters",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "Random battles (as enc_w.bin, 0x8a0 bytes). Without the line: none. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "group": "Files"
+      },
+      {
+       "name": "battle",
+       "type": "int",
+       "default": "",
+       "restart": "restart",
+       "help": "battle N = M: battle N (1 to 1023) of the encounters file is SpellExt battle M (1024 to 16383). Up to 32 lines. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "prefix": true,
+       "min": 1024,
+       "max": 16383,
+       "group": "Files"
+      },
+      {
+       "name": "music",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "music\\vgmstream\\NAME.ogg. Without the line: the game's own for this map. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "group": "Sound and look"
+      },
+      {
+       "name": "music_number",
+       "type": "int",
+       "default": "15",
+       "restart": "restart",
+       "help": "The number the track borrows: 1 to 98, not 13. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "min": 1,
+       "max": 98,
+       "group": "Sound and look"
+      },
+      {
+       "name": "sky",
+       "type": "enum",
+       "default": "none",
+       "restart": "restart",
+       "help": "none | overworld (then darkness = none). (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "values": [
+        [
+         "none"
+        ],
+        [
+         "overworld"
+        ]
+       ],
+       "group": "Sound and look"
+      },
+      {
+       "name": "darkness",
+       "type": "enum",
+       "default": "",
+       "restart": "restart",
+       "help": "shade | fog (only with an external world mesh in FFNx) | none. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "values": [
+        [
+         "shade"
+        ],
+        [
+         "fog"
+        ],
+        [
+         "none"
+        ]
+       ],
+       "group": "Sound and look"
+      },
+      {
+       "name": "darkness_strength",
+       "type": "int",
+       "default": "",
+       "restart": "restart",
+       "help": "0 to 100, for shade. Read again each time the map is entered. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "min": 0,
+       "max": 100,
+       "group": "Sound and look"
+      },
+      {
+       "name": "minimap",
+       "type": "enum",
+       "default": "hidden",
+       "restart": "restart",
+       "help": "hidden | game. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "values": [
+        [
+         "hidden"
+        ],
+        [
+         "game"
+        ]
+       ],
+       "group": "Sound and look"
+      },
+      {
+       "name": "ship",
+       "type": "text",
+       "default": "none",
+       "restart": "restart",
+       "help": "none | cid (the game's Highwind) | NAME MOVEMENT: the skeleton and the movement of the map's flying ship, files in the mod's world folder, without endings. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "words": [
+        "none",
+        "cid"
+       ],
+       "group": "Airship"
+      },
+      {
+       "name": "ship_size",
+       "type": "int",
+       "default": "768",
+       "restart": "restart",
+       "help": "The Highwind is 768. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "min": 512,
+       "max": 4096,
+       "group": "Airship"
+      },
+      {
+       "name": "ship_script",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "The map's script while the ship is there. Missing: no ship, and script is used. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "group": "Airship"
+      },
+      {
+       "name": "ship_low",
+       "type": "int",
+       "default": "500",
+       "restart": "restart",
+       "help": "How low the ship may fly, as a world height. 500: the game's own limit. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "min": -7500,
+       "max": 500,
+       "group": "Airship"
+      },
+      {
+       "name": "ship_under",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "A bridge the ship may fly under: floor, highest flight under it, highest way in, then the four corners (x z, clockwise): eleven whole numbers. Up to 4 lines. Needs ship_low. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "repeatable": true,
+       "group": "Airship"
+      },
+      {
+       "name": "model_16",
+       "type": "text",
+       "default": "none",
+       "restart": "restart",
+       "help": "NAME SIZE MOVEMENT [MOVEMENT ...], or none: one extra model for the map's scripts (number 16): its skeleton, its size (512 to 4096) and up to 8 movements. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "words": [
+        "none"
+       ],
+       "group": "Extra model"
+      },
+      {
+       "name": "model_16_far",
+       "type": "enum",
+       "default": "no",
+       "restart": "restart",
+       "help": "yes: drawn while it is within 32,000 units of the party. no: only on loaded land. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "values": [
+        [
+         "yes"
+        ],
+        [
+         "no"
+        ]
+       ],
+       "group": "Extra model"
+      },
+      {
+       "name": "models_script",
+       "type": "text",
+       "default": "",
+       "restart": "restart",
+       "help": "The map's script while the ship and this model are there. Missing or bad: the model is not used. (FF7_SpellExt_Worlds_EXAMPLE.ini)",
+       "group": "Extra model"
+      }
+     ]
+    }
+   ],
+   "messages": [],
+   "returned": [
+    "a plain file name is wanted (letters, digits, _ - .)",
+    "ship_size is 512 to 4096 (the Highwind: 768); the game loads nothing smaller than 512",
+    "music_number is 1 to 98, not 13",
+    "sky is none or overworld",
+    "darkness is shade, fog or none",
+    "darkness_strength is 0 to 100",
+    "minimap is hidden or game",
+    "surface_k is 1 to 59, but not 30, 31, 36 to 39, 42 or 56 (the game gives those another map or stage)",
+    "surface_foot_k is 1 to 59, but not 30, 31, 36 to 39, 42 or 56 (the game gives those another map or stage)",
+    "battle N = M: N is 1 to 1023, M 1024 to 16383",
+    "more than 32 battle lines"
+   ],
+   "not_keys": [
+    "world_maps",
+    "world_map"
+   ],
+   "runtime_only": []
+  },
+  "FF7_SpellExt_Commands.ini": {
+   "title": "Commands",
+   "readers": [
+    "command_file_read",
+    "command_physical_key",
+    "command_items_key",
+    "command_learning_key",
+    "command_resolve",
+    "command_mix_key"
+   ],
+   "log_prefix": "commands file line %d: ",
+   "grammar": "sections",
+   "reread": "Read at start-up and by \"Re-init .ini files\", after the spells and the items.",
+   "readmes": [
+    "FF7_SpellExt_Commands_README.txt"
+   ],
+   "help": "A battle command of your own. A section is its number, [0x1c] to [0x1f] or [0x26] to [0x3f]; a command materia gives it to a character (kind = command, uses = the number). (FF7_SpellExt_Commands_README.txt)",
+   "sections": [
+    {
+     "kind": "command",
+     "header": "[0x1c]",
+     "id_range": [
+      28,
+      63
+     ],
+     "title": "Command",
+     "keys": [
+      {
+       "name": "name",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "The command's name in the battle menu. (FF7_SpellExt_Commands_README.txt)",
+       "maxlen": 31,
+       "required": true,
+       "group": "Basics"
+      },
+      {
+       "name": "description",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "The help line. Up to 95 characters. Default: a spell command's extended spell's own description, else none (an empty help line). (FF7_SpellExt_Commands_README.txt)",
+       "maxlen": 95,
+       "group": "Basics"
+      },
+      {
+       "name": "kind",
+       "type": "enum",
+       "default": "spell",
+       "restart": "hot",
+       "help": "What the command is. spell (the default): OK opens the target cursor and the character casts one spell. physical: a weapon attack made like one of the game's weapon commands. item: the battle's Item list under the command's own name. list: its own list of spells. mix: two items are picked and make one result. (FF7_SpellExt_Commands_README.txt)",
+       "values": [
+        [
+         "spell"
+        ],
+        [
+         "physical"
+        ],
+        [
+         "item"
+        ],
+        [
+         "list"
+        ],
+        [
+         "mix"
+        ]
+       ],
+       "group": "Basics"
+      },
+      {
+       "name": "menu",
+       "type": "enum",
+       "default": "target",
+       "restart": "hot",
+       "help": "What OK does. target: the target cursor. target_uncovered: the target cursor as Attack has it. Not for an item or list command. (FF7_SpellExt_Commands_README.txt)",
+       "values": [
+        [
+         "target"
+        ],
+        [
+         "target_uncovered"
+        ]
+       ],
+       "group": "Basics"
+      },
+      {
+       "name": "target",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "Not for an item or list command (the chosen item or spell aims, as with Item and Magic). The target flags, as the spell file names them (selectable enemy multiple toggle one_row short_range all_rows random), or a number. A spell command: 0 to 0xfe, default the spell's own target byte. A physical command: also weapon (= 0xff, the weapon's own, as Attack), default its like's own (Attack's is weapon). (FF7_SpellExt_Commands_README.txt)",
+       "item": "target word",
+       "group": "Basics"
+      },
+      {
+       "name": "support",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "Optional (stage 6). Which of the support materia of \"Support materia\" below the command takes: counter, sneak_attack, final_attack, all, quadra, mega_all, mp_turbo, or none; separated by spaces or commas; several support lines add up. Without a support line the command takes every one that applies to its kind (spell: all seven; physical: counter, sneak_attack, final_attack, mega_all; item: none; list: all, quadra, mega_all, mp_turbo). (FF7_SpellExt_Commands_README.txt)",
+       "item": "word",
+       "words": [
+        "counter",
+        "sneak_attack",
+        "final_attack",
+        "all",
+        "quadra",
+        "mega_all",
+        "mp_turbo",
+        "none"
+       ],
+       "group": "Basics"
+      },
+      {
+       "name": "w_form",
+       "type": "bool",
+       "default": "no",
+       "restart": "hot",
+       "help": "Optional (stage 7). yes: the command is used twice in one turn, with two picks, as W-Magic and W-Item (see \"The W- form\" below). no (the default): one pick. Any other word: the command is not used. (FF7_SpellExt_Commands_README.txt)",
+       "true": [
+        "yes"
+       ],
+       "false": [
+        "no"
+       ],
+       "group": "Basics"
+      },
+      {
+       "name": "master",
+       "type": "bool",
+       "default": "yes",
+       "restart": "hot",
+       "help": "Optional. yes (the default): Master Command (0x30) gives the command too, if some command materia can give it. no: only its own materia do. Any other word: one log line, and yes stays. See \"Master Command\" below. (FF7_SpellExt_Commands_README.txt)",
+       "true": [
+        "yes"
+       ],
+       "false": [
+        "no"
+       ],
+       "group": "Basics"
+      },
+      {
+       "name": "hp_cost",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "Optional. N% (1% to 99%, with its %): each use costs the user N per cent of its max HP, rounded down, at least 1, and never leaves it with less than 1 HP (see \"An HP cost\" below). (FF7_SpellExt_Commands_README.txt)",
+       "pattern": "^[0-9]{1,2} *%$",
+       "group": "Cost"
+      },
+      {
+       "name": "hp_cost_from",
+       "type": "enum",
+       "default": "max",
+       "restart": "hot",
+       "help": "Optional, with hp_cost. max (the default): N% of the user's max HP. current: N% of its HP when the action starts. (FF7_SpellExt_Commands_README.txt)",
+       "values": [
+        [
+         "max"
+        ],
+        [
+         "current"
+        ]
+       ],
+       "group": "Cost"
+      },
+      {
+       "name": "spell",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "The spell a spell command casts (required for one). (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 65535,
+       "group": "Spell"
+      },
+      {
+       "name": "spell_all",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "Optional. Another spell, cast instead when more than one target is chosen. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 65535,
+       "group": "Spell"
+      },
+      {
+       "name": "spells",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "Required for a list command: its spells in the order shown, with commas. A condition may follow: ID:N (the command's materia at level N), ID:level:N (the character's level), ID:enemy:ATTACK, ID:item:N or ID:event:N (learned). (FF7_SpellExt_Commands_README.txt)",
+       "item": "ID or ID:condition",
+       "repeatable": true,
+       "group": "List (kind = list)"
+      },
+      {
+       "name": "learned_text",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "(stage 9b) Optional. The message when an entry is learned (see \"Entries learned\"). (FF7_SpellExt_Commands_README.txt)",
+       "maxlen": 60,
+       "group": "List (kind = list)"
+      },
+      {
+       "name": "items",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "Optional. The items the command may use: item numbers and ranges, decimal or 0x hex, separated by commas or spaces: 0x00, 0x01, 0x02 or 0x00-0x02 (no space inside a range; at most six characters a number). Several items lines add up. The numbers are items 0-127 (the game's 0-104 and SpellExt's 105-127), SpellExt's items 448-511 and the wide items 1024-9999. A word that names a weapon, armour or accessory (128-447), a number that is no item (512-1023, 10000 and up), a range that reaches one, a backwards range or something that is not a number is left out with one log line; the rest is kept. (FF7_SpellExt_Commands_README.txt)",
+       "item": "number or range",
+       "repeatable": true,
+       "group": "Item and Mix"
+      },
+      {
+       "name": "potency",
+       "type": "int",
+       "default": "100",
+       "restart": "hot",
+       "help": "Item commands: per cent of what each item does, 1 to 1000 (200 = twice). Default 100. (FF7_SpellExt_Commands_README.txt)",
+       "min": 1,
+       "max": 1000,
+       "group": "Item and Mix"
+      },
+      {
+       "name": "mix",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "A recipe: SIDE + SIDE -> item N or spell N. Several lines; either order matches; the first matching line wins. (FF7_SpellExt_Commands_README.txt)",
+       "repeatable": true,
+       "group": "Item and Mix"
+      },
+      {
+       "name": "mix_other",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "Required for a mix command: the result of every pair no mix line names, item N or spell N. (FF7_SpellExt_Commands_README.txt)",
+       "group": "Item and Mix"
+      },
+      {
+       "name": "group",
+       "type": "text",
+       "default": "",
+       "restart": "hot",
+       "help": "NAME: items and ranges. A name for several items, for the mix lines. (FF7_SpellExt_Commands_README.txt)",
+       "repeatable": true,
+       "group": "Item and Mix"
+      },
+      {
+       "name": "like",
+       "type": "enum",
+       "default": "attack",
+       "restart": "hot",
+       "help": "The attack a physical command is like: it gives the cursor, the target flags, the cameras and the gesture. Default: attack. (FF7_SpellExt_Commands_README.txt)",
+       "values": [
+        [
+         "attack"
+        ],
+        [
+         "mug"
+        ],
+        [
+         "deathblow"
+        ],
+        [
+         "morph"
+        ],
+        [
+         "slash_all"
+        ],
+        [
+         "2x_cut",
+         "2x-cut"
+        ],
+        [
+         "flash"
+        ],
+        [
+         "4x_cut",
+         "4x-cut"
+        ]
+       ],
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "turns",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "1 to 4: how many times the attack is made (2x-Cut has 2, 4x-Cut 4). Default: the like's. With 2 or more the camera keeps running between turns (as 2x-Cut's). The script plays again at each turn (4x-Cut's 0x18 steps on to 0x19, 0x1a, 0x1b; 2x-Cut's 0x16 to 0x17). (FF7_SpellExt_Commands_README.txt)",
+       "min": 1,
+       "max": 4,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "power",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "The strength of a physical command. Default: 16. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 255,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "damage_formula",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "One byte, as the spell file's (0x11 = the physical formula). Default: the weapon's. Refused: class 0xA, a byte the loaded game has no formula routine for, and like = flash. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 255,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "accuracy",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "0 to 255. Default: the weapon's. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 255,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "element",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "The spell file's element names, or none. Default: the weapon's. Keep cut, hit or punch for a sword, club or fist: without them the weapon-reach rule (a short-range weapon cannot reach a flying enemy from the back row) does not apply. (FF7_SpellExt_Commands_README.txt)",
+       "item": "element",
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "status",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "The spell file's status names, or none (none takes the weapon's own status off). Default: the weapon's. Not imprisoned; not with like = flash. (FF7_SpellExt_Commands_README.txt)",
+       "item": "status",
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "status_mode",
+       "type": "enum",
+       "default": "inflict",
+       "restart": "hot",
+       "help": "inflict (default), cure or toggle; with status only. (FF7_SpellExt_Commands_README.txt)",
+       "values": [
+        [
+         "inflict"
+        ],
+        [
+         "cure"
+        ],
+        [
+         "toggle"
+        ]
+       ],
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "status_chance",
+       "type": "int_or_word",
+       "default": "always",
+       "restart": "hot",
+       "help": "always (default) or 0-100 (%); with status only; not with like = flash. (FF7_SpellExt_Commands_README.txt)",
+       "words": [
+        "always"
+       ],
+       "min": 0,
+       "max": 100,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "special",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "The spell file's special names (the whole field, as there). Default: the weapon's. (FF7_SpellExt_Commands_README.txt)",
+       "item": "special",
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "flags",
+       "type": "list",
+       "default": "",
+       "restart": "hot",
+       "help": "The whole set of: steal (a steal attempt on each hit that lands, as Mug), no_number (no damage number is shown: as Flash, such a hit also makes no flinch and no counter; a full cure still shows its number), morph (a kill gives the enemy's morph item, as Morph), no_reach (no weapon-reach rule), keep_camera (the camera keeps running between turns), or none. Default: the like's (Mug: steal; Flash: no_number; Morph: morph; 2x-Cut and 4x-Cut: keep_camera). (FF7_SpellExt_Commands_README.txt)",
+       "item": "word",
+       "words": [
+        "steal",
+        "no_number",
+        "morph",
+        "no_reach",
+        "keep_camera",
+        "none"
+       ],
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "script",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "A physical command: the attack script it plays. Default: the one of like. (FF7_SpellExt_Commands_README.txt)",
+       "min": 20,
+       "max": 45,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "script_all",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "Optional. The script at more than one target, instead (not one of those seven). Chosen when the targets are chosen, so a weapon whose reach leaves only one target still plays it. The same chain scripts are refused as for script. (FF7_SpellExt_Commands_README.txt)",
+       "min": 20,
+       "max": 45,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "impact_effect",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "0 to 255. Default: the weapon's. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 255,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "impact_sound",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "0 to 0x1ff, the hit sound (the critical and miss sounds stay the weapon's). Default: the weapon's. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 511,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "camera_single",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "0 to 0xffff, the camera at one target (0xffff = the weapon's; your own cameras 0x190 and up as for spells). Default: the like's. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 65535,
+       "group": "Weapon attack (kind = physical)"
+      },
+      {
+       "name": "camera_multi",
+       "type": "int",
+       "default": "",
+       "restart": "hot",
+       "help": "The same at several targets. (FF7_SpellExt_Commands_README.txt)",
+       "min": 0,
+       "max": 65535,
+       "group": "Weapon attack (kind = physical)"
+      }
+     ]
+    },
+    {
+     "kind": "learning",
+     "header": "[learning]",
+     "title": "Learning",
+     "keys": [
+      {
+       "name": "request",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "The two save bytes a field script writes to ask for a lesson: request = BANK:BYTE names the lesson's byte, and the byte after it is the character's. none (the default) reads no request. BANK is 1, 3, 11 (B), 13 (D) or 15 (F), the save's banks as a field script names them; BYTE 0 to 254. Bytes 191-255 of bank 11 and 8-11 of bank 3 are refused (a character's record, the field's copy of the party). (FF7_SpellExt_Commands_README.txt)",
+       "words": [
+        "none"
+       ]
+      },
+      {
+       "name": "test_lesson",
+       "type": "text",
+       "default": "none",
+       "restart": "hot",
+       "help": "TESTING AID: test_lesson = LESSON:CHARACTER (as a request: the character 0-15 or 255). At the end of every load the lesson is taken as if a field script had asked for it. none or remove when done. (FF7_SpellExt_Commands_README.txt)",
+       "words": [
+        "none"
+       ],
+       "testing_aid": true
+      }
+     ]
+    }
+   ],
+   "messages": [],
+   "returned": [],
+   "not_keys": [
+    "inflict",
+    "none",
+    "all",
+    "mp_turbo"
+   ],
+   "runtime_only": []
   }
  },
  "en_files": {
@@ -9874,8 +12806,131 @@
        "help": "(kind = surrounded) the direction of party place 0 (the leader), 0 to 359 degrees; places 1 and 2 at +120 and +240. Read and checked for every kind. (FF7_SpellExt_Enemies_README.txt)",
        "min": 0,
        "max": 359
+      },
+      {
+       "name": "far_plane",
+       "type": "int",
+       "default": "",
+       "restart": "next_battle",
+       "help": "The distance from the camera past which the battle draws nothing. The game's own is 64000; a large stage needs more. (FF7_SpellExt_Enemies_README.txt)",
+       "min": 64000,
+       "max": 400000
+      },
+      {
+       "name": "stage_model",
+       "type": "text",
+       "default": "",
+       "restart": "next_battle",
+       "help": "NAME or NAME:FOLDER: the battle draws the stage in SpellExtConfig\\stages\\NAME\\ instead of the carrier location's own. Each name is 1 to 15 letters, digits, _ or -. (FF7_SpellExt_Enemies_README.txt)",
+       "pattern": "^[A-Za-z0-9_-]{1,15}(:[A-Za-z0-9_-]{1,15})?$"
+      },
+      {
+       "name": "stage_section",
+       "type": "int",
+       "default": "",
+       "restart": "next_battle",
+       "help": "The section of the stage the battle stands at: a number its stage.ini names. Needs stage_model. (FF7_SpellExt_Enemies_README.txt)",
+       "min": 1,
+       "max": 16
+      },
+      {
+       "name": "camera_records",
+       "type": "text",
+       "default": "",
+       "restart": "next_battle",
+       "help": "One to three camera records split by |, each six numbers: the eye x y z, then the point it looks at x y z. They replace the three records `camera` gives. (FF7_SpellExt_Enemies_README.txt)"
+      },
+      {
+       "name": "arena_effect",
+       "type": "list",
+       "default": "none",
+       "restart": "next_battle",
+       "help": "A looping effect that stands in the arena from the start: an [effect N] number, 0x100 to 0xffff; up to 8 with commas; or none. (FF7_SpellExt_Enemies_README.txt)",
+       "item": "effect",
+       "words": [
+        "none"
+       ]
+      },
+      {
+       "name": "party_spots",
+       "type": "text",
+       "default": "",
+       "restart": "next_battle",
+       "help": "The name of a [party_spots NAME] section: where the party stands at the start. Not with kind = surrounded. (FF7_SpellExt_Enemies_README.txt)"
+      },
+      {
+       "name": "music",
+       "type": "int",
+       "default": "",
+       "restart": "next_battle",
+       "help": "The music the battle starts with, by the game's number: 7 the normal battle, 10 the boss battle. Without it: what the field or the world map gives. (FF7_SpellExt_Enemies_README.txt)",
+       "min": 1,
+       "max": 98
       }
      ]
+    },
+    {
+     "kind": "waves",
+     "header": "[waves 0]",
+     "title": "Waves",
+     "keys": [],
+     "free_keys": {
+      "help": "The waves of the formation of the same number: which rows come when. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "spots",
+     "header": "[spots 0]",
+     "title": "Spots",
+     "keys": [],
+     "free_keys": {
+      "help": "Named places of the formation of the same number. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "party_spots",
+     "header": "[party_spots line]",
+     "title": "Party spots",
+     "keys": [],
+     "free_keys": {
+      "help": "Where the party stands, for 3, 2 and 1 members. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "move",
+     "header": "[move fall_back]",
+     "title": "Move",
+     "keys": [],
+     "free_keys": {
+      "help": "A move of the party or the enemies that a wave makes. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "area",
+     "header": "[area hill]",
+     "title": "Area",
+     "keys": [],
+     "free_keys": {
+      "help": "A part of the stage a move ends in. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "dash",
+     "header": "[dash 0]",
+     "title": "Cover dash",
+     "keys": [],
+     "free_keys": {
+      "help": "The cover the enemies of the formation of the same number run between. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
+    },
+    {
+     "kind": "map",
+     "header": "[map night]",
+     "title": "Battle map",
+     "keys": [],
+     "free_keys": {
+      "help": "A map the battle may change to. This tool does not check its keys; the DLL does, when the battle starts. (FF7_SpellExt_Enemies_README.txt)"
+     }
     },
     {
      "kind": "other",
@@ -9936,7 +12991,12 @@
     "%.320s line %d: too many keys",
     "%.320s: more than %d sections with the generated file's",
     "%.320s: \"%.320s\" is not a number",
-    "%.320s: %.320s is outside %.320s..%.320s"
+    "%.320s: %.320s is outside %.320s..%.320s",
+    "%.320s: arena_effect: %s",
+    "%.320s: stage_model needs an ordinary carrier location, and stage %d is not one (the game has code of its own for 37, 57, 58 and 78)",
+    "%.320s: stage_section needs stage_model (the folder whose stage.ini names the sections)",
+    "scene %.320s [waves %d]: move_var asks for a move by its place among the [move NAME] sections, and the scene has %d: at most %d",
+    "scene %.320s: section [%.320s]: a waves section is [waves 0] to [waves 3], for the formation of that number"
    ],
    "runtime_only": [
     "enemies: battle %ld (%s) refused: the Battle Square plays no DLL scene; the game's own battle %u (scene %u, formation %u) plays",
@@ -9949,8 +13009,10 @@
     "The tool forecasts with the game folder's data/lang-en/battle/scene.bin and kernel2.bin; without them a scene attack's base and an item by name are \"not forecast\" (a tool line), never passed."
    ],
    "logged_notes": [
-    "enemies: scene %.31s: listed but used by no formation, so never loaded (%d): %.700s"
-   ]
+    "enemies: scene %.31s: listed but used by no formation, so never loaded (%d): %.700s",
+    "enemies: scene %.31s [formation %d]: stage_model %s%s%s: SpellExtConfig\\stages\\%s\\ has no aa: location %d's own stage plays"
+   ],
+   "returned": []
   },
   "enemy": {
    "title": "Enemy (enemies\\FOLDER\\enemy.ini over enemies\\FOLDER\\generated.ini)",
@@ -10163,7 +13225,7 @@
        "type": "list",
        "default": "none",
        "restart": "next_battle",
-       "help": "Status names (any case), or none: death near_death sleep poison sadness fury confusion silence haste slow stop frog small slow_numb petrify regen barrier mbarrier reflect dual shield death_sentence manipulate berserk peerless paralysis darkness dual_drain death_force resist lucky_girl imprisoned. (FF7_SpellExt_Enemies_README.txt)",
+       "help": "Status names (any case), or none: death near_death sleep poison sadness fury confusion silence haste slow stop frog small slow_numb petrify regen barrier mbarrier reflect dual shield death_sentence manipulate berserk peerless paralysis darkness dual_drain death_force resist lucky_girl imprisoned. (FF7_SpellExt_Enemies_README.txt) A status of your own from FF7_SpellExt_Statuses.ini may stand here too, by the word in its [ ].",
        "item": "status",
        "messages": [
         "%.320s: \"%.320s\" is no %.320s (%.320s)"
@@ -10453,6 +13515,49 @@
        "messages": [
         "%.320s: effect_all needs effect, a SpellExt effect (0x100 and up), in [attack %.320s]"
        ]
+      },
+      {
+       "name": "hits",
+       "type": "int",
+       "default": "",
+       "restart": "next_battle",
+       "help": "How many hits the attack has. With hits alone each hit goes to one of the targets, picked at random. (FF7_SpellExt_Enemies_README.txt)",
+       "min": 1,
+       "max": 30
+      },
+      {
+       "name": "hits_on_every_target",
+       "type": "enum",
+       "default": "no",
+       "restart": "next_battle",
+       "help": "yes: each hit goes to every target. Needs hits = 2 or more. (FF7_SpellExt_Enemies_README.txt)",
+       "values": [
+        [
+         "yes"
+        ],
+        [
+         "no"
+        ]
+       ]
+      },
+      {
+       "name": "hit_elements",
+       "type": "list",
+       "default": "",
+       "restart": "next_battle",
+       "help": "The element of the 1st hit, the 2nd, ... (8 at most; the last one goes on), in place of element. Needs hits. (FF7_SpellExt_Enemies_README.txt)",
+       "item": "element",
+       "max_entries": 8
+      },
+      {
+       "name": "show",
+       "type": "text",
+       "default": "none",
+       "restart": "next_battle",
+       "help": "Two numbers, the kind of a spell and its number, here Haste: show = 0x02 0x13; or none. The attack then looks and sounds like that spell; its name, damage and cameras stay its own. (FF7_SpellExt_Enemies_README.txt)",
+       "words": [
+        "none"
+       ]
       }
      ]
     }
@@ -10483,7 +13588,6 @@
     "%.320s: \"%.320s\" is not element:rate",
     "%.320s: \"%.320s\" is no element (%.320s)",
     "%.320s: \"%.320s\" is no rate (%.320s)",
-    "enemy %.320s: %d attacks, an enemy record holds 16",
     "enemy %.320s: drops and steals together hold 4 items",
     "%.320s: at most 3",
     "%.320s: \"%.320s\" is not one of its attacks (%.320s)",
@@ -10513,7 +13617,17 @@
     "%.320s line %d: too many keys",
     "%.320s: more than %d sections with the generated file's",
     "%.320s: \"%.320s\" is not a number",
-    "%.320s: %.320s is outside %.320s..%.320s"
+    "%.320s: %.320s is outside %.320s..%.320s",
+    "%.320s: \"%.320s\" is attack %d of the enemy: manipulate takes one of the first 16",
+    "%.320s: hit_elements is one element for each hit, in their order: 1 to %d, no more than hits (the last one goes on)",
+    "%.320s: hit_elements needs hits, how many hits the attack has, in [attack %.320s]",
+    "%.320s: hits_on_every_target is yes or no",
+    "%.320s: hits_on_every_target needs hits, 2 or more, in [attack %.320s]",
+    "%.320s: show and an effect of 0x100 and up cannot both be the picture, in [attack %.320s]",
+    "%.320s: show is two numbers, the kind of the spell (2 magic, 0xd enemy skill) and its number, or none",
+    "%.320s: show: that spell is not one the DLL has checked (%.320s)",
+    "%.320s: too many words",
+    "enemy %.320s: %d attacks, an enemy has %d at most"
    ],
    "returned": [
     "a debug text (a0) has no 00 before the end of the block",

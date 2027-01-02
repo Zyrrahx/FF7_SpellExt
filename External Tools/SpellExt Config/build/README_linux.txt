@@ -4,6 +4,35 @@ SpellExt Config (Linux, x86-64)
 The editor of the SpellExt .ini files (FINAL FANTASY VII, the SpellExt mod), as a program of its own.
 No install, no Python, no browser needed. Extract the zip anywhere and run ./spellext-config.
 
+What's new in 0.12.0
+  - Brought up to SpellExt Beta 1.2: every key it reads is known here, with its help text, and is checked by the
+    DLL's own rules and words. Before, many good lines were marked as unknown keys, and a scene that used one of
+    them was shown as refused.
+  - One key is ahead of the 1.2 download: drain, in the Statuses file. It comes with the next SpellExt; the 1.2 DLL
+    calls it an unknown key and goes on.
+  - New pages for files the app did not know: Statuses (your own statuses), Commands (your own battle commands),
+    Screen (enemy HP bars and animated pictures) and World maps.
+  - Your own statuses are known wherever the DLL takes them: spells, limits, weapons, armour, accessories, materia
+    and an enemy's immune line.
+  - The game's own materia, [0] to [95], can have a section in the Materia file (break_limit, the percent keys and a
+    status of your own).
+  - New keys, among others: a spell's script_bytes for named models (up to 32 lines), one_of, hits_on_every_target,
+    hit_elements, hit_strengths, status_hits, status_from, battle_mp, banner, family, master; an effect's limit =
+    and its loop keys; gear's break_limit, percent keys, model_file and stance; a character's seat, stance_scripts
+    and world_model; a limit's followed_by; equipment_break_max_* and more in the game file.
+  - Scenes: stage_model, stage_section, camera_records, far_plane, arena_effect, party_spots and music in a formation;
+    hits, hit_elements, hits_on_every_target and show in an enemy's attack; up to 32 attacks an enemy. The sections
+    of a moving battle ([waves N], [spots N], [party_spots NAME], [move NAME], [area NAME], [dash N], [map NAME])
+    open as plain lines: their keys are not checked here, only by the DLL.
+  - Scenes with more enemies (needs Breaking Limits more_enemies = on in FF7_SpellExt_Game.ini): a formation's
+    rows take 1 to 11 enemies, and a scene's "enemies =" lists 1 to 44 enemy folders, of which one formation may
+    use up to 11 different ones (each battle loads only the folders its own rows use). A battle may hold up to 127
+    attack records (32 without the key) and enemy AI of up to 65,535 bytes. "Check this scene" builds all four
+    battles with the DLL's own rules and words, and the 3D view draws up to 11 enemies. Scenes of 1 to 3 enemies
+    build exactly as before. A row of model 370 + S on stage S (0-5) is refused: those models share the stage's
+    file names. The [models] testing aid keeps 365 to 369.
+  - The Arrange > Type keys sort_type and sort_after in the Items, Weapons, Armour and Accessories files.
+
 What's new in 0.11.0
   - The Portrait block, on a character's page in the Characters file (the sections [12] to [43] that are not
     commented out). It shows the picture the game's main menu will draw for that character, and the smaller one

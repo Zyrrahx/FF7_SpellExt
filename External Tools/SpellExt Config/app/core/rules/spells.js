@@ -27,7 +27,8 @@ import { lines, trim, parse_number, word_is, next_word, parse_yes_no, is_space, 
 import { register, Problem, cfmt } from '../validate.js';
 import { pyFind, pyLower, PyIndexError } from '../py.js';
 // (limits.js imports this module too: these two are only used inside functions, so the cycle is safe)
-import { FORM_OPERANDS, state_bytes } from './limits.js';
+import { spell_bytes_add_line } from './spellbytes.js';
+import { spell_key, loop_key, loop_settle, is_custom, cs_unknown, cs_names_out, use_custom } from './added.js';
 
 export const SPELL_FILE = 'FF7_SpellExt_Spells.ini';
 export const SPELL_TEST_FILE = 'FF7_SpellExt_Spells_Test.ini';
@@ -76,48 +77,18 @@ export const SPELL_SPECIAL_NO_REFLECT = 0x200;   // the record's special word (s
 export const SCRIPT_REFUSED = 'script must be 0x1c-0x21, 0x23, 0x25, 0x27, 0x29, 0x2b or 0x2d (0x%lx: %s); ' +
                               'the spell is kept without it';
 
-// script_bytes (Option B): the caster's own script carried by the spell, lent into its slot 0x1d / 0x1f for one cast
-export const SPELL_BYTES_MAX = 128;       // as a limit's `script` (the DLL's copy is 256 bytes: the position is a byte)
-export const SPELL_BYTES_SPELLS = 64;     // spells that may carry script_bytes (the DLL's table); the 65th is kept without it
-// the commands a cast may use (spell_bytes_allowed): those of the game's own cast scripts, and the hold c9 / ca;
-// animation bytes 00-2b besides
-export const SPELL_BYTES_CAST = Object.freeze([0xe8, 0xec, 0xea, 0xfc, 0xed, 0xfa, 0xe5, 0xe6, 0xa4, 0xa5, 0xf4, 0xf3,
-  0xc9, 0xca, 0xee]);
-export const SPELL_BYTES_BYTES_MAX = "a spell's script_bytes may be up to 128 bytes";
+// script_bytes: the caster's own script carried by the spell, lent into its slot 0x1d / 0x1f for one cast. A line may name
+// the models it is for (`xy zw: e8 ...`); rules/spellbytes.js holds the walk of the bytes.
 export const SPELL_BYTES_LIMIT_KEY = "script_bytes is a spell file key: a limit has `script`";
 export const SPELL_BYTES_MODEL_LIMIT_KEY = "script_bytes_model is a spell file key";
-export const SPELL_BYTES_REFUSED = "script_bytes: %s; the spell is kept without it";
 export const SPELL_BYTES_BOTH = "spell file line %d: spell %d has script_bytes and script: script (0x%x) is not used";
-export const SPELL_BYTES_FULL = "spell file line %d: spell %d: script_bytes not used: only %d spells may carry it";
 export const SPELL_BYTES_MODEL_UNUSED = "spell file line %d: spell %d: script_bytes_model is not used: the spell has no script_bytes";
+export const SPELL_BYTES_MODEL_NAMED = "spell file line %d: spell %d: script_bytes_model is not used: every script_bytes line names its models (write %s: before the bytes)";
+export const SPELL_BYTES_MODEL_APPLIED = "spell file line %d: spell %d: script_bytes_model %s: the script_bytes of spell file line %d is for %s now; the spell has no line for every model (write %s: on the line)";
+export const SPELL_BYTES_CODE_TAKEN = "spell file line %d: spell %d: script_bytes: %s is named by spell file line %d already (a model plays the first line naming it): not used for %s here";
+export const SPELL_BYTES_LINE_EMPTY = "spell file line %d: spell %d: script_bytes: the line names no model an earlier line does not: not used";
 export const SPELL_BYTES_MODEL = "script_bytes_model is the caster's script file in the battle archive's naming, its two letters " +
   "or its name (xy or XYAB), or none";
-export const SPELL_BYTES_SHORT = "a cast is at least 3 bytes (e8, ec, ee)";
-export const SPELL_BYTES_FIRST = "a cast starts with e8, the preload of the spell's effect files";
-export const SPELL_BYTES_B6_AA = "b6 NN aa are an enemy's (a 60-list task and the camera's hold, no party script uses them): write " +
-  "NN as a plain animation byte and drop aa";
-export const SPELL_BYTES_RELOAD = "XX reloads the model (a2 / ac)";
-export const SPELL_BYTES_JUMP = "XX jumps (to a mark of the script)";
-export const SPELL_BYTES_NEVER = "XX never finishes (fe c0 / ff): the battle would wait on it";
-export const SPELL_BYTES_F1 = "f1 holds the script on its own byte after the action: the slot is put back under it";
-export const SPELL_BYTES_W9E = "9e waits on the target and the effects: no game cast does, and a 9e end once locked a battle";
-export const SPELL_BYTES_OTHER = "XX is not one of the commands the game's own cast scripts use (e8 ec ea fc ed fa e5 e6 a4 a5 f4 " +
-  "f3 c9 ca ee)";
-export const SPELL_BYTES_OPERANDS = "the operands of XX run past the end";
-export const SPELL_BYTES_PACK = "animation XX is a limit pack's (2c-33): a spell loads no pack";
-export const SPELL_BYTES_PAST_2B = "animation XX is past 2b: only the body animations that have a weapon track in the party layout, " +
-  "00-2b";
-export const SPELL_BYTES_CA_FIRST = "ca jumps to just after a c9: there is none before it";
-export const SPELL_BYTES_EE_EARLY = "ee before the last byte: a cast ends with ee, once";
-export const SPELL_BYTES_EE_LAST = "the last command is not ee: a cast ends with ee, once";
-export const SPELL_BYTES_E8_TWICE = "e8 more than once: a cast has one preload";
-export const SPELL_BYTES_EC_TWICE = "ec more than once: a cast has one effect step";
-export const SPELL_BYTES_EC_NONE = "no ec: a cast has one effect step";
-export const SPELL_BYTES_C9_OPERAND = "a byte c9 inside a command's operand (f4 c9) comes before the hold's c9: ca would jump there";
-export const SPELL_BYTES_NO_WAIT = "nothing between c9 and ca waits a frame: while the effect loads the hold would repeat for ever " +
-  "within one frame (the game's own: c9 f4 01 f3 ca, or c9 07 ca)";
-export const SPELL_BYTES_EC_HOLD = "ec inside the hold: the effect step could run again";
-export const SPELL_BYTES_ED = "ed steps the caster forward, one step more each cast: only fa puts it home (an fa after it)";
 
 const isLetterDigit = c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 
@@ -366,7 +337,8 @@ export function effect_file_parse(r, s) {
         problem(n, 'too many effect sections, copies and native effects together (1024 at most): the section is skipped');
         continue;
       }
-      c = { number: num, base: -1, line: n, usable: true, renames: [], play: false, play_base: -1, play_base_line: 0 };
+      c = { number: num, base: -1, line: n, usable: true, renames: [], play: false, play_base: -1, play_base_line: 0,
+        limit: -1, limit_line: 0, loop: { line: 0, bad: false, got: new Map() } };
       copies.push(c);
       continue;
     }
@@ -452,19 +424,41 @@ export function effect_file_parse(r, s) {
         c.play_base = num;
         c.play_base_line = n;
       }
+    } else if (word_is(s, start, key_end, 'limit')) {
+      // (limit effects) a game limit's effect, by its number in the game's table
+      const [ok, p, num] = parse_number(s, value, stop);
+      if (!ok || p !== stop || num >= 0x50) {
+        problem(n, 'limit is a game limit\'s effect number, 0x00 to 0x4f (the 80 entries of the game\'s table 008fe860)');
+        c.usable = false;
+      } else if (c.limit >= 0 && c.limit !== num) {
+        problem(n, 'limit is given twice, with two different effects');
+        c.usable = false;
+      } else {
+        c.limit = num;
+        c.limit_line = n;
+      }
     } else {
+      // (persistent effect) a loop key: one that does not read turns the loop off, never the effect
+      const why = loop_key(c.loop, s.slice(start, key_end), s.slice(value, stop), n);
+      if (why) problem(n, why);
+      if (why !== undefined) continue;
       problem(n, 'unknown key (a copy has copy = and file = lines; a native effect play = and base =)');
       c.usable = false;
     }
   }
   for (const x of copies) {
-    if (x.play) {
+    if (x.limit >= 0) {
+      if (x.play || x.base >= 0 || x.renames.length) {
+        problem(x.limit_line, 'a game limit\'s effect (limit =) takes no play =, copy = or file = lines');
+        x.usable = false;
+      }
+    } else if (x.play) {
       if (x.base >= 0 || x.renames.length) {
         problem(x.line, 'a native effect (play =) takes no copy = or file = lines: it is not a copy of the game\'s');
         x.usable = false;
       }
     } else if (x.play_base >= 0) {
-      problem(x.play_base_line, 'base = is for a native effect (play =); a copy names its effect with copy =');
+      problem(x.play_base_line, 'base = is for a native effect (play =) or a game limit\'s effect (limit =); a copy names its effect with copy =');
       x.usable = false;
     } else if (x.base < 0) {
       problem(x.line, 'this copy has no copy = line (which effect it copies)');
@@ -473,6 +467,8 @@ export function effect_file_parse(r, s) {
       problem(x.line, 'this copy renames no file: it would be the effect itself (give file = FROM:TO lines)');
       x.usable = false;
     }
+    const why = loop_settle(x.loop, x.play);
+    if (why) problem(x.loop.line, why);
   }
   // the game decides: "effect %02x cannot be copied: %s" (the base's loader in the exe), "this file is not one of the
   // files of the effect copied (the log lists them above)" (the base's list), and the files being found
@@ -567,7 +563,8 @@ export class SpellDraft {
     this.flag_remove = [0, 0, 0, 0];
     this.script = 0;              // `script =` (0: not given), the DLL's spell.script
     this.script_line = 0;         // the line that set it (for the tool's reflect note)
-    this.script_bytes = null;     // `script_bytes =`: the accepted bytes (an array), or null
+    this.bytes_lines = [];        // `script_bytes =`: the accepted lines, each {line, models: ['ZO'], bytes}
+    this.key_line = 0;            // the line apply_key is reading (the combined text's number)
     this.script_bytes_model = ''; // `script_bytes_model =`: two letters, upper case ('' = not given)
   }
 
@@ -598,82 +595,6 @@ export function spell_script_value_problem(value) {
   return "0x33 is the reaction none; 0x3c-0x49 are limits and follow-ups, written by the DLL at a limit's set-up; a model has 74";
 }
 
-// spell_bytes_say: `text` with its first XX replaced by `value` in hexadecimal (two digits).
-export function spell_bytes_say(text, value) {
-  const i = text.indexOf('XX');
-  if (i < 0) return text;
-  const digits = '0123456789abcdef';
-  return text.slice(0, i) + digits[value >> 4 & 15] + digits[value & 15] + text.slice(i + 2);
-}
-
-// spell_bytes_refused_command: why command byte `op` is not one of a cast's (the likely mistakes by name).
-export function spell_bytes_refused_command(op) {
-  if (op === 0xb6 || op === 0xaa) return SPELL_BYTES_B6_AA;
-  if (op === 0xa2 || op === 0xac) return spell_bytes_say(SPELL_BYTES_RELOAD, op);
-  if (op === 0xc1 || op === 0xb3 || op === 0xce) return spell_bytes_say(SPELL_BYTES_JUMP, op);
-  if (op === 0xfe || op === 0xff) return spell_bytes_say(SPELL_BYTES_NEVER, op);
-  if (op === 0xf1) return SPELL_BYTES_F1;
-  if (op === 0x9e) return SPELL_BYTES_W9E;
-  return spell_bytes_say(SPELL_BYTES_OTHER, op);
-}
-
-// spell_bytes_problem: null if the bytes `b` (an array) may be a spell's script_bytes, else why not. Walked command by
-// command with form_operands.
-export function spell_bytes_problem(b) {
-  const length = b.length;
-  if (length < 3) return SPELL_BYTES_SHORT;
-  if (length > SPELL_BYTES_MAX) return SPELL_BYTES_BYTES_MAX;
-  if (b[0] !== 0xe8) return SPELL_BYTES_FIRST;
-  const at = [];                 // where each command (or animation byte) starts
-  let e8 = 0, ec = 0, c9 = 0, first_ca = -1, last_ca = -1;
-  for (let i = 0; i < length;) {
-    const op = b[i];
-    let n = 1;
-    if (op < 0x8e) {
-      if (op >= 0x2c && op <= 0x33) return spell_bytes_say(SPELL_BYTES_PACK, op);
-      if (op > 0x2b) return spell_bytes_say(SPELL_BYTES_PAST_2B, op);
-    } else {
-      if (!SPELL_BYTES_CAST.includes(op)) return spell_bytes_refused_command(op);
-      n += FORM_OPERANDS[op - 0x8e];
-      if (i + n > length) return spell_bytes_say(SPELL_BYTES_OPERANDS, op);
-      e8 += op === 0xe8 ? 1 : 0;
-      ec += op === 0xec ? 1 : 0;
-      c9 += op === 0xc9 ? 1 : 0;
-      if (op === 0xca) {
-        if (!c9) return SPELL_BYTES_CA_FIRST;
-        if (first_ca < 0) first_ca = i;
-        last_ca = i;
-      }
-      if (op === 0xee && i !== length - 1) return SPELL_BYTES_EE_EARLY;
-    }
-    at.push(i);
-    i += n;
-  }
-  const last = at[at.length - 1];
-  if (b[last] !== 0xee || last !== length - 1) return SPELL_BYTES_EE_LAST;
-  if (e8 !== 1) return SPELL_BYTES_E8_TWICE;
-  if (ec !== 1) return ec ? SPELL_BYTES_EC_TWICE : SPELL_BYTES_EC_NONE;
-  if (first_ca >= 0) {
-    // ca (while an effect loads) searches the bytes from 0 for the first BYTE c9, operands included
-    const first_c9 = b.indexOf(0xc9);
-    if (!at.includes(first_c9)) return SPELL_BYTES_C9_OPERAND;
-    let waits = false, armed = false;
-    for (const k of at) {
-      const op = b[k];
-      if (k <= first_c9 || k >= first_ca) continue;
-      if (op <= 0x2b) waits = true;
-      else if (op === 0xf4) armed = b[k + 1] >= 1;
-      else if (op === 0xf3 && armed) waits = true;
-    }
-    if (!waits) return SPELL_BYTES_NO_WAIT;
-    if (at.some(k => b[k] === 0xec && first_c9 < k && k < last_ca)) return SPELL_BYTES_EC_HOLD;
-  }
-  for (let j = 0; j < at.length; j++) {
-    if (b[at[j]] === 0xed && !at.slice(j + 1).some(m => b[m] === 0xfa)) return SPELL_BYTES_ED;
-  }
-  return null;
-}
-
 // apply_key: null, or what was wrong (the DLL's string). The limits file's reader calls it too (spellext.c 26989),
 // with spell_file_reading false: then an effect copy number is refused.
 export function apply_key(d, s, key, key_end, value, end, shared, spell_file_reading) {
@@ -682,6 +603,8 @@ export function apply_key(d, s, key, key_end, value, end, shared, spell_file_rea
   let ok;
   let number;
   if (word_is(s, key, key_end, 'name') || word_is(s, key, key_end, 'description')) return null;
+  const added = spell_key(s.slice(key, key_end), s.slice(value, end), spell_file_reading);
+  if (added !== undefined) return added;
   if (word_is(s, key, key_end, 'base')) {
     [ok, p, number] = parse_number(s, p, end);
     if (!ok || p !== end || number > 0x7f) return 'base must be a kernel attack ID from 0 to 0x7f';
@@ -720,6 +643,7 @@ export function apply_key(d, s, key, key_end, value, end, shared, spell_file_rea
     const [name, names, offset, size] = FLAG_FIELDS[i];
     if (!word_is(s, key, key_end, name)) continue;
     const limit = size === 4 ? 0xffffffff : (1 << (8 * size)) - 1;
+    const own = offset === REC_STATUS;        // the custom statuses' names too
     let signed_words = 0;
     let plain_words = 0;
     let q = value;
@@ -742,8 +666,12 @@ export function apply_key(d, s, key, key_end, value, end, shared, spell_file_rea
         if (w === null) break;
         let we;
         [q, we] = w;
+        if (own && is_custom(s.slice(q + 1, we))) {
+          q = we;
+          continue;
+        }
         const mask = parse_flags(s, q + 1, we, names, limit);
-        if (!mask) return 'unknown name in the list';
+        if (!mask) return own ? cs_unknown(s.slice(q + 1, we)) : 'unknown name in the list';
         if (s[q] === '+') {
           d.flag_add[i] = (d.flag_add[i] | mask) >>> 0;
           d.flag_remove[i] = (d.flag_remove[i] & ~mask) >>> 0;
@@ -756,14 +684,18 @@ export function apply_key(d, s, key, key_end, value, end, shared, spell_file_rea
       if (offset === REC_STATUS && d.flag_add[i] && d.status_mode < 0) d.status_mode = 0;
       return null;
     }
-    let mask = parse_flags(s, value, end, names, limit);
+    const out = own ? cs_names_out(s, value, end) : { text: s, found: 0, fault: null };
+    if (out.fault !== null) return out.fault;
+    let mask = parse_flags(out.text, value, end, names, limit);
     if (mask === null) return 'unknown name in the list';
     if (offset === REC_SPECIAL) mask = ~mask & 0xffff;
     if (offset === REC_STATUS && mask === 0) {
       mask = 0xffffffff;
       d.set_bytes(REC_STATUS_CHANGE, 1, 0xff);
-      d.status_mode = -1;
-      d.status_chance = -1;
+      if (!out.found) {
+        d.status_mode = -1;
+        d.status_chance = -1;
+      }
     } else if (offset === REC_STATUS && d.status_mode < 0) {
       d.status_mode = 0;
     }
@@ -841,17 +773,13 @@ export function apply_key(d, s, key, key_end, value, end, shared, spell_file_rea
     return null;
   }
   if (word_is(s, key, key_end, 'script_bytes')) {
-    // the caster's own script as bytes (Option B); a refused value leaves the key as it was
+    // a line of the caster's own script as bytes; a refused one leaves the spell's other lines as they were
     if (!spell_file_reading) return SPELL_BYTES_LIMIT_KEY;
     if (word_is(s, value, end, 'none')) {
-      d.script_bytes = null;
+      d.bytes_lines = [];
       return null;
     }
-    let [why, b] = state_bytes(s, SPELL_BYTES_MAX, value, end);
-    if (why === null) why = spell_bytes_problem(b);
-    if (why !== null) return cfmt(SPELL_BYTES_REFUSED, why);
-    d.script_bytes = b;
-    return null;
+    return spell_bytes_add_line(d.bytes_lines, d.key_line, s, value, end);
   }
   if (word_is(s, key, key_end, 'script_bytes_model')) {
     // the bytes play only on a caster whose script file is XY..AB (its two letters, or the whole name)
@@ -980,24 +908,39 @@ export function finish_spell(r, d, used, where) {
   r.shared.get('spells_loaded').push(d.id);
 }
 
-// finish_spell's part for script_bytes (a spell that loads): its entry in the DLL's table of 64 (the 65th is kept
-// without it, one line); with `script` as well, the bytes are used and `script` is not (one line); a
-// script_bytes_model without script_bytes is not used (one line).
+// finish_spell's part for script_bytes (a spell that loads): script_bytes_model and the lines' model names settled
+// (spell_bytes_settle), and with `script` as well the bytes are used and `script` is not.
 export function spell_bytes_take(r, d, where) {
-  const [f, ln] = where(d.line);
-  if (!r.shared.has('spells_with_bytes')) r.shared.set('spells_with_bytes', []);
-  const carried = r.shared.get('spells_with_bytes');
-  if (d.script_bytes !== null && carried.length >= SPELL_BYTES_SPELLS) {
-    r.log_with({ file: f }, ln, SPELL_BYTES_FULL, d.line, d.id, SPELL_BYTES_SPELLS);
-    d.script_bytes = null;
-  } else if (d.script_bytes !== null) {
-    if (d.script) {
-      r.log_with({ file: f }, ln, SPELL_BYTES_BOTH, d.line, d.id, d.script);
-      d.script = 0;
-    }
-    carried.push(d.id);
-  } else if (d.script_bytes_model) {
-    r.log_with({ file: f }, ln, SPELL_BYTES_MODEL_UNUSED, d.line, d.id);
+  const log = (line, fmt, ...args) => {
+    const [f, ln] = where(line);
+    r.log_with({ file: f }, ln, fmt, line, d.id, ...args);
+  };
+  const code = d.script_bytes_model;
+  if (!d.bytes_lines.length) {
+    if (code) log(d.line, SPELL_BYTES_MODEL_UNUSED);
+    return;
+  }
+  const every = d.bytes_lines.find(e => !e.models.length);
+  if (code && every === undefined) log(d.line, SPELL_BYTES_MODEL_NAMED, pyLower(code));
+  else if (code) {
+    if (d.bytes_lines.length > 1) log(d.line, SPELL_BYTES_MODEL_APPLIED, code, every.line, code, pyLower(code));
+    every.models = [code];
+  }
+  const taken = new Map();
+  const kept = d.bytes_lines.filter((e) => {
+    if (!e.models.length) return true;
+    e.models = e.models.filter((m) => {
+      if (!taken.has(m)) { taken.set(m, e.line); return true; }
+      log(e.line, SPELL_BYTES_CODE_TAKEN, m, taken.get(m), m);
+      return false;
+    });
+    if (!e.models.length) log(e.line, SPELL_BYTES_LINE_EMPTY);
+    return e.models.length > 0;
+  });
+  d.bytes_lines = kept;
+  if (kept.length && d.script) {
+    log(d.line, SPELL_BYTES_BOTH, d.script);
+    d.script = 0;
   }
 }
 
@@ -1050,8 +993,8 @@ export function check_spells(r) {
 
   const where = line => (test_first && line >= test_first ? [SPELL_TEST_FILE, line - test_first + 1] : [null, line]);
 
+  use_custom(r.shared);
   r.shared.set('spells_loaded', []);
-  r.shared.set('spells_with_bytes', []);
   const used = new Set();
   let d = null;
   for (const ln of lines(s)) {
@@ -1077,6 +1020,7 @@ export function check_spells(r) {
       } else {
         const [ks, ke] = trim(s, start, equals);
         const [vs, ve] = trim(s, equals + 1, stop);
+        d.key_line = n;
         problem = apply_key(d, s, ks, ke, vs, ve, r.shared);
         if (problem === null && d.script && word_is(s, ks, ke, 'script')) d.script_line = n;
       }

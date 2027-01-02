@@ -1638,6 +1638,7 @@ export class Host {
       }
       if (entry === null) s.kind = null;
       else if (entry.grammar === 'flat') s.kind = 'flat';
+      else if (s.header === null && entry.sections.some(x => x.kind === 'top' && x.header === null)) s.kind = 'top';   // keys before the first section (the UI file)
       else if (s.header === null) s.kind = null;
       else s.kind = validate.section_kind(reader_name, s.header);
       if (s.kind && Object.prototype.hasOwnProperty.call(slots.KINDS, s.kind) && !s.commented) {

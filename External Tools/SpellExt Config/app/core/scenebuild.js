@@ -53,10 +53,11 @@ export const EN_KINDS = ['normal', 'preemptive', 'back', 'side', 'pincer', 'surr
 export const EN_ENEMY_KEYS = ['name', 'model', 'level', 'hp', 'mp', 'str', 'def', 'mag', 'mdef', 'spd', 'eva', 'luck', 'exp', 'ap',
   'gil', 'elements', 'immune', 'drops', 'steals', 'manipulate', 'back_multiplier', 'morph', 'ai'];
 export const EN_SCENE_ATTACK_KEYS = ['id', 'name', 'base', 'power', 'script', 'camera', 'accuracy', 'element', 'status',
-  'status_chance', 'target', 'mp', 'formula', 'effect', 'impact', 'sound', 'effect_all', 'camera_multi'];
+  'status_chance', 'target', 'mp', 'formula', 'effect', 'impact', 'sound', 'effect_all', 'camera_multi', 'hits', 'hit_elements',
+  'hits_on_every_target', 'show'];
 export const EN_KERNEL_ATTACK_KEYS = ['id', 'script', 'camera', 'effect', 'effect_all', 'camera_multi'];
 export const EN_FORMATION_KEYS = ['stage', 'camera', 'rows', 'kind', 'escape_counter', 'flags', 'next', 'party_radius',
-  'party_front'];
+  'party_front', 'far_plane', 'stage_model', 'camera_records', 'stage_section', 'party_spots', 'arena_effect'];
 const sortedJoin = (a) => a.slice().sort(pyCmp).join(' ');
 export const EN_JOINED_ELEMENTS = EN_ELEMENTS.join(' ');
 export const EN_JOINED_STATUSES = EN_STATUSES.join(' ');
@@ -65,7 +66,7 @@ export const EN_JOINED_KINDS = EN_KINDS.join(' ');
 export const EN_SORTED_ENEMY_KEYS = sortedJoin(EN_ENEMY_KEYS);
 export const EN_SORTED_ATTACK_KEYS = sortedJoin(EN_SCENE_ATTACK_KEYS);
 export const EN_SORTED_KERNEL_KEYS = sortedJoin(EN_KERNEL_ATTACK_KEYS);
-export const EN_SORTED_FORMATION_KEYS = sortedJoin(EN_FORMATION_KEYS);
+export const EN_SORTED_FORMATION_KEYS = sortedJoin([...EN_FORMATION_KEYS, 'music']);
 export const EN_SUR_KIND = 5;
 export const EN_SUR_RADIUS_DEFAULT = 600;
 export const EN_SUR_RADIUS_MIN = 200;
@@ -137,7 +138,40 @@ export const F_ELEMENTS_8 = "%.320s: at most 8 element entries";
 export const F_ELEMENT_RATE = "%.320s: \"%.320s\" is not element:rate";
 export const F_NO_ELEMENT = "%.320s: \"%.320s\" is no element (%.320s)";
 export const F_NO_RATE = "%.320s: \"%.320s\" is no rate (%.320s)";
-export const F_ACTIONS_16 = "enemy %.320s: %d attacks, an enemy record holds 16";
+export const F_ACTIONS_16 = "enemy %.320s: %d attacks, an enemy has %d at most";
+export const F_MANIPULATE_16 = "%.320s: \"%.320s\" is attack %d of the enemy: manipulate takes one of the first 16";
+export const F_IMMUNE_WORDS = "%.320s: too many words";
+export const F_SHOW = "%.320s: show is two numbers, the kind of the spell (2 magic, 0xd enemy skill) and its number, or none";
+export const F_SHOW_SPELL = "%.320s: show: that spell is not one the DLL has checked (%.320s)";
+export const F_SHOW_EFFECT = "%.320s: show and an effect of 0x100 and up cannot both be the picture, in [attack %.320s]";
+export const F_HIT_NEEDS = "%.320s: hit_elements needs hits, how many hits the attack has, in [attack %.320s]";
+export const F_HIT_ELEMENTS = "%.320s: hit_elements is one element for each hit, in their order: 1 to %d, no more than hits (the last one goes on)";
+export const F_HITS_EVERY = "%.320s: hits_on_every_target is yes or no";
+export const F_HITS_EVERY_NEEDS = "%.320s: hits_on_every_target needs hits, 2 or more, in [attack %.320s]";
+export const F_STAGE_MODEL = "%.320s: stage_model is NAME or NAME:SECTION, each 1 to %d letters, digits, _ or - (a folder of SpellExtConfig\\stages, like mystage:s1)";
+export const F_STAGE_CARRIER = "%.320s: stage_model needs an ordinary carrier location, and stage %d is not one (the game has code of its own for 37, 57, 58 and 78)";
+export const F_STAGE_SECTION = "%.320s: stage_section needs stage_model (the folder whose stage.ini names the sections)";
+export const F_RECORDS = "%.320s: camera_records is 1 to %d records split by |, each eye x y z focus x y z";
+export const F_RECORD_LONG = "%.320s: camera record %d is too long";
+export const F_RECORD_SIX = "%.320s: camera record %d has %d numbers: a record is six, eye x y z focus x y z";
+export const F_RECORD_EYE = "%.320s: camera record %d's eye is its focus (it looks nowhere)";
+export const F_ARENA = "%.320s: arena_effect: %s";
+export const F_SPOTS_DLL = "%.320s: party_spots works in a DLL scene (number 256 and up) only";
+export const F_SPOTS_RING = "%.320s: kind = surrounded places the party on its ring: no party_spots (PLAN_CHECK m8)";
+export const F_SPOTS_NAME = "%.320s: party_spots = NAME (a [party_spots NAME] section)";
+export const F_SPOTS_NONE = "%.320s: there is no [party_spots %.320s]";
+export const N_STAGE_AA = "enemies: scene %.31s [formation %d]: stage_model %s%s%s: SpellExtConfig\\stages\\%s\\ has no aa: location %d's own stage plays";
+// (this tool) the sections of a moving battle and a battle map: read by the DLL, their keys not checked here
+export const N_NOT_CHECKED = "scene %.31s: this tool does not check the keys of %s (the DLL does, when the battle starts)";
+const NOT_CHECKED = /^(waves|spots|dash) [0-3]$|^(party_spots|move|area|map) /;
+// (show) the spells an enemy's attack may look like: kind, number (enemy_shows)
+const EN_SHOWS = [[2, 2], [2, 3], [2, 8], [2, 0xb], [2, 0xd], [2, 0xe], [2, 0x13], [2, 0x15], [2, 0x17], [0xd, 0x14], [0xd, 0x16]];
+export const EN_JOINED_SHOWS = "2 2 Cure3, 2 3 Regen, 2 8 Life2, 2 0xb Sleepel, 2 0xd Silence, 2 0xe Berserk, 2 0x13 Haste, 2 0x15 Stop, 2 0x17 DeSpell, 0xd 0x14 Death Sentence, 0xd 0x16 Shadow Flare";
+export const EN_HIT_ELEMENTS_MOST = 8;
+export const EN_ACTIONS_MOST = 32;      // (more attacks) [attack] sections of one enemy: 16 in its record, the rest beside it
+export const EN_STAGE_NAME_MAX = 15;
+export const EN_CAMERA_RECORDS_MAX = 3;
+export const EN_ARENA_LIST_MAX = 8;
 export const F_ITEMS_4 = "enemy %.320s: drops and steals together hold 4 items";
 export const F_MANIPULATE_3 = "%.320s: at most 3";
 export const F_MANIPULATE = "%.320s: \"%.320s\" is not one of its attacks (%.320s)";
@@ -482,6 +516,7 @@ export class Env {
     this.scene_count = this.game ? this.game.scenes : 0;
     this.rows_most = rows_most || 0;   // (more enemies) the rows a formation may hold: 6 (0 counts as 6), or 11
     this.pool_first = ENEMIES_POOL_FIRST;
+    this.custom_statuses = new Set();  // (custom status) names an enemy's `immune` may hold
   }
 
   exists(rel) { return this.folder.is_file(rel); }
@@ -725,6 +760,14 @@ export class Builder {
         } else r[13] = n;
       }
     }
+    k = Doc.get(s, 'show');
+    if (k !== null && !en_lower_is(k[1], 'none')) {
+      const [count, w] = words_of(k[1], false, 4);
+      if (count !== 2) fail(where_of(k), F_SHOW, at(k));
+      const pair = w.slice(0, 2).map(x => number(en_copy(x, 24), at(k), 0, 0xff, k));
+      if (!EN_SHOWS.some(x => x[0] === pair[0] && x[1] === pair[1])) fail(where_of(k), F_SHOW_SPELL, at(k), EN_JOINED_SHOWS);
+      if (a.effect) fail(where_of(k), F_SHOW_EFFECT, at(k), key);
+    }
     k = Doc.get(s, 'sound');
     if (k !== null) put16(r, 6, en_lower_is(k[1], 'none') ? 0xffff : number(k[1], at(k), 0, 0xfffe, k));
     k = Doc.get(s, 'formula');
@@ -756,9 +799,89 @@ export class Builder {
       k = Doc.get(s, 'status_chance');
       if (k !== null) r[17] = number(k[1], at(k), 0, 63, k);
     }
+    const hits = Doc.get(s, 'hits');
+    if (hits !== null) {                        // (enemy hits) additional effect 0 with N: the game's own way
+      r[18] = 0;
+      r[19] = number(hits[1], at(hits), 1, 30, hits);
+    }
+    k = Doc.get(s, 'hit_elements');
+    if (k !== null) {
+      const [count, w] = words_of(k[1], true, 16);
+      if (hits === null) fail(where_of(k), F_HIT_NEEDS, at(k), key);
+      if (count < 1 || count > EN_HIT_ELEMENTS_MOST || count > r[19]) fail(where_of(k), F_HIT_ELEMENTS, at(k), EN_HIT_ELEMENTS_MOST);
+      for (let i = 0; i < count; i++) en_bits(en_copy(w[i], 32), EN_ELEMENTS, EN_JOINED_ELEMENTS, at(k), 'element', k);
+    }
+    k = Doc.get(s, 'hits_on_every_target');
+    if (k !== null) {
+      if (!en_lower_is(k[1], 'yes') && !en_lower_is(k[1], 'no')) fail(where_of(k), F_HITS_EVERY, at(k));
+      if (en_lower_is(k[1], 'yes') && (hits === null || r[19] < 2)) fail(where_of(k), F_HITS_EVERY_NEEDS, at(k), key);
+    }
     this.attack_extras(d, s, key, a);
     k = Doc.get(s, 'name');
     return [a.id, r, en_encode(k[1], at(k), 32, k)];
+  }
+
+  // (arena effect, arena list) one effect, none, or a list of them
+  arena_effect(k) {
+    if (en_lower_is(k[1], 'none')) return;
+    const v = cstr(k[1]);
+    if (!v.includes(',')) {
+      number(k[1], at(k), 0x100, 0xffff, k);
+      return;
+    }
+    const list = [];
+    for (const part of v.split(',').map(x => x.trim())) {
+      const n = /^(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,9})$/.test(part) ? Number(part) : -1;
+      const why = !part ? 'an effect is missing before or after a comma' : en_lower_is(part, 'none') ? 'none stands alone, not in a list'
+        : n < 0x100 || n > 0xffff ? 'each effect of a list is a SpellExt effect, 0x100 to 0xffff'
+          : list.includes(n) ? 'an effect is in the list twice' : list.length === EN_ARENA_LIST_MAX ? 'more than 8 effects in the list' : null;
+      if (why !== null) fail(where_of(k), F_ARENA, at(k), why);
+      list.push(n);
+    }
+  }
+
+  // (camera records) written over the stand-in's: a record not given is record 0's copy, then 12 bytes ff
+  camera_records(k, img, co) {
+    const pieces = cstr(k[1]).split('|');
+    const records = [];
+    pieces.forEach((piece, i) => {
+      if (i === EN_CAMERA_RECORDS_MAX) fail(where_of(k), F_RECORDS, at(k), EN_CAMERA_RECORDS_MAX);
+      if (piece.length >= 256) fail(where_of(k), F_RECORD_LONG, at(k), i);
+      const [count, w] = words_of(piece, true, 7);
+      if (count !== 6) fail(where_of(k), F_RECORD_SIX, at(k), i, count);
+      const v = w.slice(0, 6).map(x => number(en_copy(x, 64), at(k), -32768, 32767, k));
+      if (v[0] === v[3] && v[1] === v[4] && v[2] === v[5]) fail(where_of(k), F_RECORD_EYE, at(k), i);
+      records.push(v);
+    });
+    for (let i = 0; i < EN_CAMERA_RECORDS_MAX; i++) (records[i] || records[0]).forEach((v, j) => put16(img, co + 12 * i + 2 * j, v));
+    img.fill(0xff, co + 36, co + 48);
+  }
+
+  // (stage model, stage section)
+  stage_model(k, ks, carrier, name, f) {
+    let parts = null;
+    if (k !== null) {
+      parts = cstr(k[1]).trim().split(':').map(ascii_lower);
+      if (parts.length > 2 || !parts.every(x => /^[a-z0-9_-]{1,15}$/.test(x))) fail(where_of(k), F_STAGE_MODEL, at(k), EN_STAGE_NAME_MAX);
+      if ([37, 57, 58, 78].includes(carrier)) fail(where_of(k), F_STAGE_CARRIER, at(k), carrier);
+      if (f === this.r.formation && !this.env.exists('stages/' + parts[0] + '/aa') && (parts.length < 2 || !this.env.exists('stages/' + parts.join('/') + '/aa'))) {
+        this.note(cfmt(N_STAGE_AA, name, f, parts[0], parts.length > 1 ? ':' : '', parts[1] || '', parts[0], carrier), k[2], k[3]);
+      }
+    }
+    if (ks !== null) {
+      if (k === null) fail(where_of(ks), F_STAGE_SECTION, at(ks));
+      number(ks[1], at(ks), 1, 16, ks);
+    }
+  }
+
+  // (movement M1) a formation's party_spots names a section of the scene file; its places are the DLL's to check
+  party_spots(k, doc, dll, ring) {
+    if (k === null) return;
+    const pname = cstr(k[1]).trim();
+    if (!dll) fail(where_of(k), F_SPOTS_DLL, at(k));
+    if (ring) fail(where_of(k), F_SPOTS_RING, at(k));
+    if (!es.en_name_ok(pname)) fail(where_of(k), F_SPOTS_NAME, at(k));
+    if (doc.sec('party_spots ' + ascii_lower(pname)) === null) fail(where_of(k), F_SPOTS_NONE, at(k), pname);
   }
 
   load_enemy(folder, E) {
@@ -826,7 +949,7 @@ export class Builder {
         r[16 + i] = EN_RATE_VALUES[EN_RATE_NAMES.indexOf(rate)];
       }
     }
-    if (E.actions.length > 16) fail(here, F_ACTIONS_16, E.folder, E.actions.length);
+    if (E.actions.length > EN_ACTIONS_MOST) fail(here, F_ACTIONS_16, E.folder, E.actions.length, EN_ACTIONS_MOST);
     E.actions.forEach((a, i) => {
       r[24 + i] = a.script & 0xff;
       put16(r, 40 + 2 * i, a.id);
@@ -870,6 +993,7 @@ export class Builder {
           });
           fail(where_of(k), F_MANIPULATE, at(k), word, keys);
         }
+        if (j >= 16) fail(where_of(k), F_MANIPULATE_16, at(k), word, j + 1);
         put16(r, 116 + 2 * i, E.actions[j].id);
       }
     }
@@ -888,7 +1012,14 @@ export class Builder {
     r[131] = 0xff;
     let bits = 0;
     k = Doc.get(s, 'immune');
-    if (k !== null && !en_words_none(k[1])) bits = en_bits(k[1], EN_STATUSES, EN_JOINED_STATUSES, at(k), 'status', k);
+    if (k !== null && !en_words_none(k[1])) {
+      // (custom status) their names are taken out, the rest is the game's
+      const [count, w] = words_of(k[1], true, 40);
+      const rest = w.slice(0, 40).filter(x => !this.env.custom_statuses.has(x.toLowerCase()));
+      const own = rest.length < Math.min(count, 40);
+      if (own && count > 40) fail(where_of(k), F_IMMUNE_WORDS, at(k));
+      if (!own || rest.length) bits = en_bits(own ? rest.join(' ') : k[1], EN_STATUSES, EN_JOINED_STATUSES, at(k), 'status', k);
+    }
     const values = [];
     ['hp', 'exp', 'gil'].forEach((w4, i) => {
       const kk = Doc.get(s, w4);
@@ -1193,8 +1324,12 @@ export class Builder {
     }
     if (forms === null) [forms, lists] = this.formation_lists(doc, name, here);
     for (let f = 0; f < 4; f++) {
-      const keyed = [null, null, null, null, null, null, null, null, null];
+      const keyed = new Array(EN_FORMATION_KEYS.length).fill(null);
       for (const kk of lists[f]) {
+        if (kk[0] === 'music') {                // (battle music)
+          number(kk[1], at(kk), 1, 98, kk);
+          continue;
+        }
         if (!EN_FORMATION_KEYS.includes(kk[0])) fail(where_of(kk), F_FORM_KEY, at(kk), kk[0], EN_SORTED_FORMATION_KEYS);
         keyed[EN_FORMATION_KEYS.indexOf(kk[0])] = kk;
       }
@@ -1229,6 +1364,8 @@ export class Builder {
       r.party_radius[f] = k !== null ? number(k[1], at(k), EN_SUR_RADIUS_MIN, EN_SUR_RADIUS_MAX, k) : EN_SUR_RADIUS_DEFAULT;
       k = keyed[8];
       r.party_front[f] = k !== null ? number(k[1], at(k), 0, 359, k) : 0;
+      if (keyed[9] !== null) number(keyed[9][1], at(keyed[9]), 64000, 400000, keyed[9]);
+      if (keyed[14] !== null) this.arena_effect(keyed[14]);
       k = keyed[6];
       if (k === null || en_lower_is(k[1], 'none')) n = 0xffff;
       else {
@@ -1252,6 +1389,8 @@ export class Builder {
         camera.copy(img, co, 0, 0x30);
         if (f === r.formation) r.stand_bytes = 1;
       }
+      if (keyed[11] !== null) this.camera_records(keyed[11], img, co);
+      this.stage_model(keyed[10], keyed[12], img[so] | img[so + 1] << 8, name, f);
       const kr = keyed[2];
       const [rows, rw] = words_of(kr[1], false, EN_ROWS_MOST);
       const rows_most = env.rows_most > EN_ROWS_GAME ? Math.min(env.rows_most, EN_ROWS_MOST) : EN_ROWS_GAME;
@@ -1298,6 +1437,12 @@ export class Builder {
         const [, , count_at] = en_sur_assign(rows, row_x, row_z, r.party_front[f]);
         for (let i = 0; i < 3; i++) if (count_at[i] > EN_SUR_PER_PLACE) fail(where_of(kr), F_SURROUNDED, name, f, i, count_at[i], EN_SUR_PER_PLACE);
       }
+      this.party_spots(keyed[13], doc, dll, r.surrounded[f]);
+    }
+    const skipped = doc.sections.filter(([n]) => NOT_CHECKED.test(n));
+    if (skipped.length) {
+      const k0 = skipped[0][1][0];
+      this.note(cfmt(N_NOT_CHECKED, name, skipped.map(([n]) => '[' + n + ']').join(', ')), k0 ? k0[2] : undefined, k0 ? k0[3] : 0);
     }
     // the AI: the image's area (three entry offsets, then each type's entry at an even offset), as the game's scenes;
     // (more types) under more_enemies = on a battle of 4-11 types, or whose AI does not fit the area's 4090 bytes, keeps it
@@ -1505,7 +1650,9 @@ export class Cache {
     const [items, why] = item_names(game, shared);
     const known = scan.enemies;
     const rows_most = sget(shared, 'rows_most') || 0;
-    const world = JSON.stringify([known.map(k => ascii_lower(k)), game ? game.stamp() : null, items, why, rows_most]);
+    const own = sget(shared, 'custom_statuses') || new Set();
+    const env_of = (rec) => Object.assign(new Env(rec, known, game, items, why, rows_most), { custom_statuses: own });
+    const world = JSON.stringify([known.map(k => ascii_lower(k)), game ? game.stamp() : null, items, why, rows_most, [...own]]);
     const out = [];
     for (const [number, name] of scan.scenes) {
       if (only && !only.has(name)) continue;
@@ -1515,13 +1662,13 @@ export class Cache {
         continue;
       }
       const rec = new Recorder(folder);
-      let r = new Builder(new Env(rec, known, game, items, why, rows_most)).build(name, number, number * 4);
+      let r = new Builder(env_of(rec)).build(name, number, number * 4);
       if (r.list_count > EN_TYPES_GAME) {
         // (more types) 4-44 names: every battle of the scene is built as the DLL builds it at its own load (each loads
         // only its formation's enemies); the first refusal is the scene's answer, else formation 0's build with the
         // other three beside it (r.battles)
         r.battles = [r];
-        for (let f = 1; f < 4; f++) r.battles.push(new Builder(new Env(rec, known, game, items, why, rows_most)).build(name, number, number * 4 + f));
+        for (let f = 1; f < 4; f++) r.battles.push(new Builder(env_of(rec)).build(name, number, number * 4 + f));
         const bad = r.battles.find(x => !x.ok);
         if (bad !== undefined) {
           bad.battles = r.battles;

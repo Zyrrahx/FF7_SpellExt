@@ -11,8 +11,11 @@ import { lines, trim, parse_number, word_is, next_word, parse_yes_no, hex_digit 
 import { register } from '../validate.js';
 import { pyFind, pyIn } from '../py.js';
 import * as gc from './gearcommon.js';
+import { gear_key, use_custom } from './added.js';
 
 export const FILE = 'FF7_SpellExt_Materia.ini';
+export const MATERIA_GAME_KEYS = "[0] to [95] are the game's own materia: only break_limit, hp_percent, mp_percent, attack_percent, magic_attack_percent and a custom status can be given there. The line is not read";
+export const MATERIA_GAME_TWICE = 'this materia ID is already used: an earlier section of this file has it. The section is not read';
 export const MATERIA_COUNT_ORIGINAL = 96;
 export const MATERIA_COUNT_EXTENDED = 256;
 export const NEW_MATERIA_FIRST = 96;
@@ -48,6 +51,9 @@ export function apply_materia_key(d, s, key, key_end, value, end) {
   let p = value;
   let ok;
   let n;
+  const added = gear_key(3, d, s.slice(key, key_end), s.slice(value, end), false, null);
+  if (added !== undefined) return added;
+  if (d.id < NEW_MATERIA_FIRST) return MATERIA_GAME_KEYS;
   if (word_is(s, key, key_end, 'name') || word_is(s, key, key_end, 'description')) {
     // nothing
   } else if (word_is(s, key, key_end, 'base')) {
@@ -199,7 +205,7 @@ export function apply_materia_key(d, s, key, key_end, value, end) {
 }
 
 export function finish_materia(r, d, used) {
-  if (d === null) return 0;
+  if (d === null || d.id < NEW_MATERIA_FIRST) return 0;
   if (d.base < 0 && d.type === null) {
     r.log(d.line, 'materia file line %d: materia %d has neither kind (or type) nor base; skipped', d.line, d.id);
     return 0;
@@ -230,12 +236,13 @@ export function section_kind(header) {
   const s = header;
   if (s.length >= 2 && word_is(s, 1, s.length - 1, 'test') && s[s.length - 1] === ']') return 'test';
   const ident = gc.section_number(s, 0, s.length);
-  if (ident === null || ident < NEW_MATERIA_FIRST || ident > MATERIA_COUNT_EXTENDED - 2) return null;
-  return 'materia';
+  if (ident === null || ident > MATERIA_COUNT_EXTENDED - 2) return null;
+  return ident < NEW_MATERIA_FIRST ? 'game_materia' : 'materia';
 }
 
 export function check(r) {
   const s = r.text;
+  use_custom(r.shared);
   r.shared.set('_materia_loaded', new Set());
   const used = new Set();
   let d = null;
@@ -254,7 +261,11 @@ export function check(r) {
       if (!in_test) {
         const ident = gc.section_number(s, start, stop);
         if (ident === null) problem = 'a section must be a materia ID in brackets, like [96], or [test]';
-        else if (ident < NEW_MATERIA_FIRST || ident > MATERIA_COUNT_EXTENDED - 2) problem = 'new materia IDs must be from 96 to 254';
+        else if (ident < NEW_MATERIA_FIRST) {
+          if (used.has(ident)) problem = MATERIA_GAME_TWICE;
+          else d = new Draft(ident, n);
+          used.add(ident);
+        } else if (ident > MATERIA_COUNT_EXTENDED - 2) problem = 'new materia IDs must be from 96 to 254';
         else if (used.has(ident)) problem = 'this materia ID is already used';
         else d = new Draft(ident, n);
       }
